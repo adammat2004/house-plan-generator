@@ -105,6 +105,15 @@ export function focusOf(plan: PlanDocument, selection: Selection): NonNullable<A
     if (wall) return { kind: "wall", id: wall.wallId, side: wall.side, label: `${wall.name}${wall.floorLabel ? `, ${wall.floorLabel.toLowerCase()}` : ""}` };
     return { kind: "wall", id: selection.id, label: "Inside wall" };
   }
+  if (selection.kind === "element") {
+    for (const level of plan.levels) {
+      const element = level.elements?.[selection.id];
+      if (!element) continue;
+      const wall = outsideWall(plan, element.wallId);
+      return { kind: "element", id: element.id, label: wall ? `${elementName(element)} on the ${wall.name.toLowerCase()}` : elementName(element), ...(wall ? { side: wall.side } : {}) };
+    }
+    return null;
+  }
   if (selection.kind === "room") {
     const room = levelOf(plan, selection.id)?.rooms[selection.id];
     return room ? { kind: "room", id: room.id, label: room.name } : null;

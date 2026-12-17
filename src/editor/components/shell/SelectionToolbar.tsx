@@ -59,7 +59,7 @@ export function SelectionToolbar() {
   );
 }
 
-const LABEL: Record<NonNullable<Selection>["kind"], string> = { room: "Room", wall: "Wall", opening: "Door or window", furniture: "Furniture", stairs: "Stairs", house: "House" };
+const LABEL: Record<NonNullable<Selection>["kind"], string> = { room: "Room", wall: "Wall", opening: "Door or window", furniture: "Furniture", stairs: "Stairs", house: "House", element: "Porch, chimney or dormer" };
 
 function Action({ label, onClick, children, disabled, testId, active }: { label: string; onClick: () => void; children: ReactNode; disabled?: boolean; testId?: string; active?: boolean }) {
   return (
@@ -154,6 +154,8 @@ function actionsFor(selection: NonNullable<Selection>, level: ReturnType<typeof 
           <Delete label="Delete" />
         </>
       );
+    case "element":
+      return level.elements?.[selection.id] ? <Delete label="Remove" /> : null;
     case "stairs": {
       const stairs = editor.current().staircases?.[selection.id];
       if (!stairs) return null;

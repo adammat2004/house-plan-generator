@@ -149,7 +149,8 @@ test("Exterior: pick a wall, add a porch, and the assistant hears about the wall
   await page.getByTestId("assistant-input").fill("brick on this wall");
   await page.getByTestId("assistant-send").click();
   await expect(page.getByTestId("assistant-reply")).toHaveText("Noted.");
-  expect(context).toMatchObject({ tab: "exterior", focus: { kind: "wall", label: "Front wall" } });
+  // The porch just added is what's picked.
+  expect(context).toMatchObject({ tab: "exterior", focus: { kind: "element", label: "Porch on the front wall" } });
 
   // Interior shows the plan furnished, with the rooms to pick from.
   await page.getByTestId("mode-interior").click();
