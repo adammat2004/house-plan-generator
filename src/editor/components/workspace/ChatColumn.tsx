@@ -78,6 +78,7 @@ export function ChatColumn() {
 function AssistantChat({ mode, canEdit }: { mode: Mode; canEdit: boolean }) {
   const turns = useAssistantState((s) => s.turns);
   const running = useAssistantState((s) => s.running);
+  const pending = useDocumentState(() => assistant.hasPending());
   const progress = turns.at(-1)?.steps.length ?? 0;
   const log = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -94,7 +95,8 @@ function AssistantChat({ mode, canEdit }: { mode: Mode; canEdit: boolean }) {
       </div>
       <Composer
         mode={mode}
-        disabled={!canEdit}
+        disabled={!canEdit || pending}
+        placeholder={canEdit && pending ? "Accept or discard the changes first" : undefined}
         busy={running}
         examples={EXAMPLES[mode]}
         label="Ask the assistant"
@@ -176,6 +178,7 @@ function TalkingAbout() {
 function Composer({
   mode,
   disabled,
+  placeholder,
   busy,
   examples,
   label,
@@ -184,6 +187,7 @@ function Composer({
 }: {
   mode: Mode;
   disabled: boolean;
+  placeholder?: string;
   busy: boolean;
   examples: string[];
   label: string;
@@ -217,7 +221,7 @@ function Composer({
       >
         <textarea
           aria-label={label}
-          placeholder={disabled ? "Open a plan to make changes" : PLACEHOLDER[mode]}
+          placeholder={placeholder ?? (disabled ? "Open a plan to make changes" : PLACEHOLDER[mode])}
           rows={2}
           value={text}
           maxLength={1000}
