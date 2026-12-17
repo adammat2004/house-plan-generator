@@ -37,6 +37,15 @@ export function selectionBounds(level: Level, plan: PlanDocument, selection: Sel
       const s = plan.staircases?.[selection.id];
       return s ? staircasePlan(plan, s).bounds : null;
     }
+    case "element": {
+      const element = level.elements?.[selection.id];
+      const axis = element && deriveLevelGeometry(level).axes.get(element.wallId);
+      if (!element || !axis) return null;
+      const a = pointAtParam(axis, element.offset);
+      const b = pointAtParam(axis, element.offset + element.width);
+      const h = axis.wall.thickness / 2;
+      return { minX: Math.min(a.x, b.x) - h, minY: Math.min(a.y, b.y) - h, maxX: Math.max(a.x, b.x) + h, maxY: Math.max(a.y, b.y) + h };
+    }
     case "house":
       return null;
   }

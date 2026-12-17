@@ -297,12 +297,24 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
   for (const box of model.boxes) {
     if (box.furnitureId && modelled.has(box.furnitureId)) continue;
     const own = box.finish ? facing(box.finish.exterior, box.finish.colour) : null;
-    group.add(
-      boxMesh(box, { interior, top, exterior: own?.material ?? exterior, paint, exteriorTiled: own ? own.tiled : exteriorMap, frame, glass, door, frontDoor, outsideWalls: model.externalWallIds, roof, stair, deck, pot, furniture: furnitureMaterial }),
-    );
+    const mesh = boxMesh(box, { interior, top, exterior: own?.material ?? exterior, paint, exteriorTiled: own ? own.tiled : exteriorMap, frame, glass, door, frontDoor, outsideWalls: model.externalWallIds, roof, stair, deck, pot, furniture: furnitureMaterial });
+    // What a click on it picks: a porch, chimney or dormer, or the outside wall it's part of.
+    if (box.elementId) mesh.userData.elementId = box.elementId;
+    else if (box.outward && box.wallId) mesh.userData.outsideWallId = box.wallId;
+    group.add(mesh);
   }
   if (model.roofs?.length) group.add(roofMesh(model.roofs, roof, frame, exterior, exteriorMap));
-  if (model.elementRoofs?.length) group.add(roofMesh(model.elementRoofs, roof, frame, exterior, exteriorMap));
+  // Each porch's and dormer's roof on its own, so it can be picked and moved with the rest of it.
+  const elementRoofs = new Map<string, RoofPiece[]>();
+  for (const piece of model.elementRoofs ?? []) {
+    const key = piece.elementId ?? "";
+    elementRoofs.set(key, [...(elementRoofs.get(key) ?? []), piece]);
+  }
+  for (const [elementId, pieces] of elementRoofs) {
+    const mesh = roofMesh(pieces, roof, frame, exterior, exteriorMap);
+    if (elementId) mesh.traverse((o) => (o.userData.elementId = elementId));
+    group.add(mesh);
+  }
 
   // Floors as thin slabs following each room's outline.
   for (const floor of model.floors) {

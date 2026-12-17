@@ -50,3 +50,12 @@ export function snapshot3d(): string | null {
 export function exportModel(): Promise<Blob> | null {
   return current?.exportGlb() ?? null;
 }
+
+/** Shows where a new porch, chimney or dormer would land under the pointer; null when it isn't over the house. */
+export function previewPart(...args: Parameters<HouseViewer["previewPart"]>): ReturnType<HouseViewer["previewPart"]> {
+  return current?.previewPart(...args) ?? null;
+}
+
+export function endPartPreview() {
+  current?.endPreview();
+}

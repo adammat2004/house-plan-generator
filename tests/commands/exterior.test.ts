@@ -62,6 +62,17 @@ describe("porches, chimneys and dormers", () => {
     expect(level(gone)).not.toHaveProperty("elements");
   });
 
+  it("moves to another outside wall on the same floor, and refuses an inside one", () => {
+    const doc = porch(newHouse(12, 9));
+    const east = facing(doc, "east");
+    const moved = apply(doc, { type: "updateElement", elementId: "porch", changes: { wallId: east, offset: 2 } });
+    expect(level(moved).elements?.porch).toMatchObject({ wallId: east, offset: 2, width: 2.4 });
+    expect(reject(doc, { type: "updateElement", elementId: "porch", changes: { wallId: east, offset: 8 } })[0].code).toBe("opening-out-of-bounds");
+    const split = addWall(doc, "split", [6, 0.15], [6, 8.85]);
+    expect(reject(split, { type: "updateElement", elementId: "porch", changes: { wallId: "split", offset: 1 } })[0].message).toMatch(/outside wall/);
+    expect(reject(doc, { type: "updateElement", elementId: "porch", changes: { wallId: "nope" } })[0].code).toBe("not-found");
+  });
+
   it("makes an id when none is given", () => {
     const doc = newHouse(12, 9);
     const result = applyCommand(doc, { type: "addElement", element: { kind: "chimney", wallId: facing(doc, "east"), offset: 4, width: 0.9, depth: 0.6 } });

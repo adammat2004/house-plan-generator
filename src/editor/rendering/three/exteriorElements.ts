@@ -11,6 +11,7 @@ import { roofHeight, type RoofPiece } from "./roofModel";
  */
 
 export interface ElementGeometry {
+  /** Every piece carries its element's `elementId`. */
   boxes: Box[];
   /** Small pitched roofs (gabled porches and dormers), drawn apart from the house roof. */
   roofs: RoofPiece[];
@@ -60,9 +61,13 @@ export function elementGeometry(level: Level, context: ElementContext): ElementG
     const axis = axes.get(element.wallId);
     if (!axis || axis.wall.role !== "external") continue;
     const frame = wallFrame(axis);
+    const [boxes, roofs] = [out.boxes.length, out.roofs.length];
     if (element.kind === "porch") porch(element, frame, context, out);
     else if (element.kind === "chimney") chimney(element, frame, context, out);
     else dormer(element, frame, context, out);
+    // Tagged, so the 3D view can pick and move each one as a whole.
+    for (let i = boxes; i < out.boxes.length; i++) out.boxes[i].elementId = element.id;
+    for (let i = roofs; i < out.roofs.length; i++) out.roofs[i].elementId = element.id;
   }
   return out;
 }

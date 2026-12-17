@@ -34,6 +34,8 @@ export interface RoofPiece {
   eaves: Record<RectSide, boolean>;
   /** Sides without an eave are gable ends: upright triangles of wall, flush with the wall below. */
   gable?: boolean;
+  /** For a porch's or dormer's own roof: which element it tops. */
+  elementId?: string;
 }
 
 /** Distance in from one side of the rectangle. */

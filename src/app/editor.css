@@ -2569,3 +2569,36 @@
 .simple-card .action-row {
   padding: var(--space-3) var(--space-4);
 }
+
+/* Parts are dragged out of the bar onto the house. */
+.add-part {
+  touch-action: none;
+}
+
+.add-part.is-carried {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  cursor: grabbing;
+}
+
+.element-row.is-picked {
+  margin: 0 -10px;
+  padding-right: 10px;
+  padding-left: 10px;
+  border-radius: var(--r-md);
+  background: var(--accent-soft);
+}
+
+.element-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.element-name:hover {
+  text-decoration: underline;
+}

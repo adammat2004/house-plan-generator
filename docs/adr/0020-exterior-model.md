@@ -55,8 +55,12 @@ Nothing for services is built. The model is shaped so they can be added without 
 - Walls already have a thickness. `domain/exterior/buildUp.ts` derives their layers (facing, cavity, insulation, structure, service void, lining) from role, thickness and finish, and the layers add up exactly. Cable and pipe runs would sit in the service layer, and quantities and costs would come from layer areas. If a wall type ever needs to be chosen rather than derived, it becomes an optional `Wall.buildUp`.
 - New element kinds join the `elementSchema` union. A service run would be a new kind of record on the level, hosted the same way.
 
+### Elevations and photos (added 2026-12-17)
+
+- **Elevations** (`rendering/drawing/elevations.ts`) carry each wall's own facing, each window's style, glazing bars and shutters, and porches, chimneys and dormers as pieces built by the same `elementGeometry` as 3D, against the same roof. Elements on the side being drawn are painted over the house (a dormer stands in front of its roof slope); the rest go behind it. A wall carries on past the floor slab to the wall above, so storeys don't show a gap. On screen, brick, timber and stone get faint coursing; the PDF hatches them the same way.
+- **Photos.** `domain/design/exteriorFacts.ts` turns the model into words-ready facts: the facing over most of the house (by wall length), sides or floors faced otherwise, the windows' main style, shutters, and elements by side (front, rear, left, right as seen from the front). The prompt names only what the camera's angle can see, and dormers only where the roof can hold one. The fields are optional and the photo key only changes once the model is used, so earlier photos stay current.
+
 ## Not done
 
-- Elevation drawings and AI photo prompts still use only the house-wide look. Per-wall finishes and elements are not in them yet.
 - Elements are edited from the wall inspector. You can't select or drag them on the plan or in 3D.
 - A porch's gable meets a single-storey house's eave by running into it. There is no flashing or valley geometry.
