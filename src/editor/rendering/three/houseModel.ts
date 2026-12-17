@@ -60,6 +60,8 @@ export interface Box {
   /** For furniture: what it's made of, and which piece it belongs to. */
   tone?: FurnitureTone;
   furnitureId?: Id;
+  /** For the pieces of a porch, chimney or dormer: which one. */
+  elementId?: Id;
   /** For furniture in a room with its own interior style: that style. */
   style?: InteriorStyle;
   /** For outside wall pieces and cladding with a facing of their own: that facing, in place of the house's. */

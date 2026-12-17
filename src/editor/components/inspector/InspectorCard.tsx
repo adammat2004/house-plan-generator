@@ -24,6 +24,8 @@ export function InspectorCard({ roomFocusKey }: { roomFocusKey: number | null })
   else if (selection?.kind === "room" && level.rooms[selection.id]) body = <RoomInspector key={selection.id} level={level} roomId={selection.id} focusKey={roomFocusKey} />;
   else if (selection?.kind === "house" && selection.id === level.id) body = <HouseInspector level={level} />;
   else if (selection?.kind === "furniture" && level.furniture[selection.id]) body = <FurnitureInspector level={level} item={level.furniture[selection.id]} />;
+  // A porch, chimney or dormer picked in Exterior: the wall it's on, which lists it.
+  else if (selection?.kind === "element" && level.elements?.[selection.id] && level.walls[level.elements[selection.id].wallId]) body = <WallInspector level={level} wallId={level.elements[selection.id].wallId} />;
   else if (selection?.kind === "stairs" && plan.staircases?.[selection.id]) body = <StairsInspector key={selection.id} plan={plan} staircase={plan.staircases[selection.id]} />;
   if (!body) return null;
 

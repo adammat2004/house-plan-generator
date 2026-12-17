@@ -36,7 +36,8 @@ import { createHistory, pushHistory, redoHistory, undoHistory, type History } fr
 import { newIdPrefix } from "./ids";
 
 /** "house" selects the envelope as a whole; its id is the level id. "stairs" are a staircase, by its id. */
-export type EntityKind = "wall" | "opening" | "room" | "house" | "furniture" | "stairs";
+/** "element" is a porch, chimney or dormer, picked in Exterior. */
+export type EntityKind = "wall" | "opening" | "room" | "house" | "furniture" | "stairs" | "element";
 export type Selection = { kind: EntityKind; id: Id } | null;
 export type ToolId = "select" | "wall" | "room" | "door" | "window" | "furniture" | "outline" | "stairs" | "erase";
 
@@ -596,6 +597,7 @@ export function createEditorActions({ documents, session, project }: EditorStore
       (s.kind === "opening" && !!level.openings[s.id]) ||
       (s.kind === "room" && !!level.rooms[s.id]) ||
       (s.kind === "furniture" && !!level.furniture[s.id]) ||
+      (s.kind === "element" && !!level.elements?.[s.id]) ||
       (s.kind === "house" && level.id === s.id) ||
       (s.kind === "stairs" && !!doc.staircases?.[s.id]);
     const { selection, hover } = session.getState();
@@ -1024,7 +1026,10 @@ export function createEditorActions({ documents, session, project }: EditorStore
 
     /** Which workspace tab is open. Only the tab: shell/tools.ts `openMode` also sets up the canvas for it. */
     setMode(mode: Mode) {
-      if (session.getState().mode !== mode) session.setState({ mode });
+      const s = session.getState();
+      if (s.mode === mode) return;
+      // Porches, chimneys and dormers are picked only in Exterior.
+      session.setState({ mode, ...(s.selection?.kind === "element" ? { selection: null } : {}) });
     },
 
     setWorkspace(workspace: Workspace) {

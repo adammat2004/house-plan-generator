@@ -14,11 +14,12 @@ import {
   WINDOW_STYLE_LABEL,
   WINDOW_STYLES,
 } from "@/domain/exterior/catalog";
-import type { ElementKind, ExteriorElement, Id, Level, NewElement, WallFinish, Window } from "@/domain/plan/types";
+import type { ElementKind, ExteriorElement, Id, Level, WallFinish, Window } from "@/domain/plan/types";
 import { Button, NumberField, Segmented, SelectField, Toggle } from "@/components/ui/controls";
 import { TrashIcon } from "@/components/ui/icons";
 import { useProjectState } from "../../state/editor";
 import { MM_FIELD, run, Section } from "./frame";
+import { commitPart, newElement } from "../workspace/outsideParts";
 
 const HOUSE = "house";
 const NATURAL = "natural";
@@ -48,15 +49,8 @@ export function elementSpot(level: Level, wallId: Id, kind: ElementKind, width: 
   return null;
 }
 
-function newElement(kind: ElementKind, wallId: Id, offset: number): NewElement {
-  const width = ELEMENT_LIMITS[kind].width.default;
-  if (kind === "porch") return { kind, wallId, offset, width, depth: ELEMENT_LIMITS.porch.depth.default, roof: "gabled" };
-  if (kind === "chimney") return { kind, wallId, offset, width, depth: ELEMENT_LIMITS.chimney.depth.default };
-  return { kind, wallId, offset, width, roof: "gabled" };
-}
-
 /** An outside wall's own facing, and the porches, chimneys and dormers on it. */
-export function WallExterior({ level, wallId, ground, top }: { level: Level; wallId: Id; ground: boolean; top: boolean }) {
+export function WallExterior({ level, wallId, ground, top, picked = null, onPick }: { level: Level; wallId: Id; ground: boolean; top: boolean; picked?: Id | null; onPick?: (elementId: Id) => void }) {
   const wall = level.walls[wallId];
   const appearance = useProjectState((p) => p.appearance);
   const pitched = appearance?.roofForm === "hipped" || appearance?.roofForm === "gabled";
@@ -69,7 +63,8 @@ export function WallExterior({ level, wallId, ground, top }: { level: Level; wal
   const add = (kind: ElementKind) => {
     const offset = elementSpot(level, wallId, kind, ELEMENT_LIMITS[kind].width.default);
     if (offset === null) return `There's no room for a ${ELEMENT_LABEL[kind].toLowerCase()} on this wall.`;
-    return run({ type: "addElement", element: newElement(kind, wallId, offset) });
+    const element = newElement(kind, wallId, offset);
+    return commitPart({ kind: "add", element: kind, width: element.width, spot: { wallId, offset } }) ?? true;
   };
   const kinds: ElementKind[] = [...(ground ? (["porch", "chimney"] as const) : []), ...(top && pitched ? (["dormer"] as const) : [])];
   return (
@@ -100,7 +95,7 @@ export function WallExterior({ level, wallId, ground, top }: { level: Level; wal
       {(kinds.length > 0 || elements.length > 0) && (
         <Section title="On this wall">
           {elements.map((e) => (
-            <ElementRow key={e.id} element={e} />
+            <ElementRow key={e.id} element={e} picked={picked === e.id} onPick={onPick} />
           ))}
           {kinds.length > 0 && (
             <div className="button-row">
@@ -118,12 +113,18 @@ export function WallExterior({ level, wallId, ground, top }: { level: Level; wal
   );
 }
 
-function ElementRow({ element }: { element: ExteriorElement }) {
+function ElementRow({ element, picked, onPick }: { element: ExteriorElement; picked: boolean; onPick?: (elementId: Id) => void }) {
   const update = (changes: Record<string, unknown>) => run({ type: "updateElement", elementId: element.id, changes });
   return (
-    <div className="element-row" data-testid={`element-${element.kind}`}>
+    <div className={`element-row${picked ? " is-picked" : ""}`} data-testid={`element-${element.kind}`} aria-current={picked || undefined}>
       <div className="rear-row">
-        <strong>{ELEMENT_LABEL[element.kind]}</strong>
+        {onPick ? (
+          <button type="button" className="element-name" onClick={() => onPick(element.id)}>
+            {ELEMENT_LABEL[element.kind]}
+          </button>
+        ) : (
+          <strong>{ELEMENT_LABEL[element.kind]}</strong>
+        )}
         <Button variant="danger-ghost" onClick={() => run({ type: "deleteElement", elementId: element.id })} data-testid="delete-element">
           <TrashIcon width={16} height={16} /> Remove
         </Button>
