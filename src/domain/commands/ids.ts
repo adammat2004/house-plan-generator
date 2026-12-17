@@ -50,6 +50,7 @@ export function collectIds(level: Level): string[] {
     ...Object.keys(level.openings),
     ...Object.keys(level.rooms),
     ...Object.keys(level.furniture ?? {}),
+    ...Object.keys(level.elements ?? {}),
   ];
 }
 

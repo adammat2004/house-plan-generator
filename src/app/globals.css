@@ -6124,6 +6124,18 @@ button.action-row:hover:not(:disabled),
   margin: 0;
 }
 
+/* A porch, chimney or dormer on an outside wall, in the wall inspector. */
+.element-row {
+  display: grid;
+  gap: 8px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.element-row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
 .assistant-changes.is-pending {
   border-style: dashed;
 }

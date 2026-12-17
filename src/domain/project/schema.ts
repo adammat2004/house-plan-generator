@@ -2,6 +2,7 @@ import { z } from "zod";
 import { DEFAULT_BRIEF, houseBriefSchema, normaliseBrief, type HouseBrief } from "../brief/schema";
 import type { PlanIssue } from "../commands/types";
 import { loadPlanDocument } from "../commands/serialization";
+import { EXTERIOR_FINISHES, WALL_COLOURS } from "../exterior/catalog";
 import { INTERIOR_STYLES } from "../plan/schema";
 import type { Id, PlanDocument } from "../plan/types";
 import { siteSchema, type Site } from "./site";
@@ -61,10 +62,8 @@ export const PROJECT_LOCATION_LABEL: Record<ProjectLocation, string> = { ireland
 export const PROJECT_TYPE_LABEL: Record<ProjectType, string> = { house: "House", extension: "Extension", other: "Other" };
 
 /** How the house looks outside, for the 3D view. Recorded per project. */
-export const EXTERIOR_FINISHES = ["white_render", "brick", "timber", "dark_render", "painted_brick", "stone"] as const;
+export { EXTERIOR_FINISHES, WALL_COLOURS };
 export const FRAME_FINISHES = ["black", "white", "oak", "grey", "bronze"] as const;
-/** Curated wall colours for the painted finishes (render, painted brick). No free colour picker, so every house stays tasteful. */
-export const WALL_COLOURS = ["white", "cream", "sage", "sky", "stone_grey", "sand", "terracotta", "charcoal"] as const;
 export const DOOR_COLOURS = ["white", "black", "navy", "green", "red", "yellow", "oak"] as const;
 export const ROOF_FINISHES = ["membrane", "zinc", "slate", "tile"] as const;
 export const ROOF_FORMS = ["hipped", "gabled", "flat"] as const;

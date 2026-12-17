@@ -3,6 +3,7 @@ import { analyzeEnvelope } from "../geometry/envelope";
 import { levelHas, levelIndex, replaceLevel, restack } from "../plan/levels";
 import type { Id, Level, PlanDocument, Point2 } from "../plan/types";
 import { createFootprint, resizeFootprint } from "./handlers/footprint";
+import { addElement, deleteElement, followElements, setWallFinish, updateElement } from "./handlers/exterior";
 import { addFurniture, deleteFurniture, replaceFurniture, updateFurniture } from "./handlers/furniture";
 import { addLevel, removeLevel, updateLevel } from "./handlers/levels";
 import { setRearWall, updateRoom } from "./handlers/metadata";
@@ -83,6 +84,13 @@ function namedEntity(command: PlanCommand): Id | null | undefined {
     case "deleteWall":
     case "setRearWall":
       return command.wallId;
+    case "setWallFinish":
+      return Array.isArray(command.wallIds) ? command.wallIds[0] : null;
+    case "addElement":
+      return command.element?.wallId;
+    case "updateElement":
+    case "deleteElement":
+      return command.elementId;
     case "addOpening":
       return command.opening?.wallId;
     case "updateOpening":
@@ -146,6 +154,7 @@ function transform(document: PlanDocument, command: FloorCommand, ids: IdSource)
     if (room) fail("room-pinned", pinnedMessage(room.name), [room.id]);
   }
   const fresh = new Set<Id>();
+  const place = { ground: index === 0, top: index === document.levels.length - 1 };
   let next: Level;
 
   switch (command.type) {
@@ -217,6 +226,18 @@ function transform(document: PlanDocument, command: FloorCommand, ids: IdSource)
     case "updateLevel":
       next = updateLevel(document, index, command);
       break;
+    case "setWallFinish":
+      next = setWallFinish(level, command.wallIds, command.finish, command.colour);
+      break;
+    case "addElement":
+      next = addElement(level, command.element, ids, place);
+      break;
+    case "updateElement":
+      next = updateElement(level, command.elementId, command.changes, place);
+      break;
+    case "deleteElement":
+      next = deleteElement(level, command.elementId);
+      break;
     default: {
       const unknown: never = command;
       fail("invalid-value", `Unknown command ${(unknown as { type: string }).type}.`);
@@ -261,6 +282,8 @@ function settleLevel(reconcileFrom: Level | null, previous: Level | null, level:
     next.vertices !== reconcileFrom.vertices ||
     next.envelope !== reconcileFrom.envelope;
   if (geometryChanged) next = reconcileRooms(reconcileFrom, next, ids, namesElsewhere);
+  // Porches, chimneys and dormers keep their place on the walls that moved or split.
+  if (geometryChanged && previous) next = followElements(previous, next);
 
   const semantic = validateLevelSemantics(next, geometry);
   if (semantic.length) return { ok: false, issues: semantic };

@@ -6,7 +6,9 @@ import { SIDE_NORMAL } from "@/domain/geometry/outline";
 import type { Level } from "@/domain/plan/types";
 import { Button, NumberField, ReadoutRow } from "@/components/ui/controls";
 import { ChevronRightIcon, DoorIcon, TrashIcon, WindowIcon } from "@/components/ui/icons";
+import { useDocumentState } from "../../state/editor";
 import { addOpeningHere } from "../shell/planActions";
+import { WallExterior } from "./ExteriorSection";
 import { InspectorFrame, MM_FIELD, MoreSettings, mm, run, Section } from "./frame";
 import { friendlyName } from "./names";
 import { lengthText } from "@/components/units";
@@ -15,6 +17,8 @@ import { lengthText } from "@/components/units";
 export function WallInspector({ level, wallId }: { level: Level; wallId: string }) {
   const wall = level.walls[wallId];
   const axis = deriveLevelGeometry(level).axes.get(wallId);
+  const ground = useDocumentState((s) => s.history.present.levels[0]?.id === level.id);
+  const top = useDocumentState((s) => s.history.present.levels.at(-1)?.id === level.id);
   const env = analyzeEnvelope(level);
   if (!axis) return null;
   const external = wall.role === "external";
@@ -74,6 +78,7 @@ export function WallInspector({ level, wallId }: { level: Level; wallId: string 
           <NumberField label="Height" value={wall.height} {...MM_FIELD} testId="wall-height" onCommit={(height) => run({ type: "updateWall", wallId, height })} />
         </div>
       </Section>
+      {external && <WallExterior level={level} wallId={wallId} ground={ground} top={top} />}
       {external && (
         <Section title="Garden side">
           {isRear ? (
