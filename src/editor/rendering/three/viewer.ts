@@ -626,6 +626,24 @@ export class HouseViewer {
     return { spot, problem };
   }
 
+  /** A point on the page where a porch, chimney or dormer shows and can be grabbed; null if it can't be seen. For tests. */
+  partOnScreen(id: Id): { x: number; y: number } | null {
+    const group = this.parts.get(id);
+    if (!group) return null;
+    this.camera.updateMatrixWorld();
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const meshes: THREE.Object3D[] = [];
+    group.traverse((o) => o instanceof THREE.Mesh && meshes.push(o));
+    for (const mesh of meshes) {
+      const p = new THREE.Box3().setFromObject(mesh).getCenter(new THREE.Vector3()).project(this.camera);
+      if (Math.abs(p.x) > 1 || Math.abs(p.y) > 1 || p.z > 1) continue;
+      const at = { x: rect.left + ((p.x + 1) / 2) * rect.width, y: rect.top + ((1 - p.y) / 2) * rect.height };
+      const hit = this.solidHits(this.rayAt(at.x, at.y))[0];
+      if (hit && this.partOf(hit.object) === id) return at;
+    }
+    return null;
+  }
+
   /** Hides the block `previewPart` shows. */
   endPreview() {
     this.ghost.visible = false;
