@@ -48,8 +48,8 @@ export async function refreshLibrary(): Promise<void> {
 
 const now = () => new Date().toISOString();
 
-/** The editor URL for a project; "rooms" opens on the room picker, "concepts" on generated layouts, "refine" on the active plan. */
-export const editorHref = (id: string, start?: "draw" | "concepts" | "rooms" | "refine") => `/editor?project=${encodeURIComponent(id)}${start ? `&start=${start}` : ""}`;
+/** The editor URL for a project; "rooms" opens on the room picker, "concepts" on generated layouts, "refine" on the active plan, "exterior" on its Exterior tab, "map" on the plot. */
+export const editorHref = (id: string, start?: "draw" | "concepts" | "rooms" | "refine" | "exterior" | "map") => `/editor?project=${encodeURIComponent(id)}${start ? `&start=${start}` : ""}`;
 
 async function add(project: ProjectDocument): Promise<string> {
   await browserLibrary().create(project);

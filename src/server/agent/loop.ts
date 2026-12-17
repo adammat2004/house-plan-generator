@@ -2,7 +2,7 @@ import type { HouseBrief } from "@/domain/brief/schema";
 import { pinnedMessage, pinnedRoomChanges } from "@/domain/commands";
 import type { ToolRegistry } from "@/domain/agent/registry";
 import { planSummary } from "@/domain/agent/summary";
-import type { AgentContext } from "@/domain/agent/request";
+import type { AgentContext, AgentPhoto } from "@/domain/agent/request";
 import type { AgentChange, AgentEvent, AgentFailure, AgentTurnResult, AgentUnsupported } from "@/domain/agent/types";
 import type { Id, PlanDocument } from "@/domain/plan/types";
 
@@ -52,6 +52,7 @@ How you work:
 - If the request is ambiguous in a way that matters (two rooms could be meant), ask one short question and change nothing yet.
 - If the user is only asking a question, answer it from the summary without changing anything.
 - The plan's north is the top of the screen. "Downstairs" means the ground floor.
+- The user may attach a photo of a house they like. Match its outside as far as your tools reach: wall facings and colours wall by wall, window styles and shutters, a porch, a chimney, dormers. Name what you matched, and say plainly what you couldn't (the roof shape and covering, the house's size or layout) so they can set it themselves.
 - The summary's workingOn says which tab the user is in (plan, exterior or interior) and what they have picked. "This wall", "this room" or "here" means the picked thing; an outside wall's side is given so you can pass it to the exterior tools.
 
 Your final message is shown to the user beside a list of exactly the changes your tools made. Keep it to one to three short, friendly sentences in plain language: what you changed and anything you couldn't do. No markdown, no lists, no ids.`;
@@ -69,6 +70,8 @@ export interface AgentTurnInput {
   context?: AgentContext;
   history?: Array<{ role: "user" | "assistant"; text: string }>;
   text: string;
+  /** A photo the user attached to this turn. */
+  photo?: AgentPhoto;
   maxIterations?: number;
   deadlineMs?: number;
   signal?: AbortSignal;
@@ -84,6 +87,15 @@ const textOf = (blocks: AgentContentBlock[]) =>
     .join("\n")
     .trim();
 
+/** The turn's opening message: the text alone, or the photo first and then the text. */
+function userContent(text: string, photo: AgentPhoto | undefined): AgentMessage["content"] {
+  if (!photo) return text;
+  return [
+    { type: "image", source: { type: "base64", media_type: photo.mediaType, data: photo.data } },
+    { type: "text", text: `The user attached the photo above.\n\n${text}` },
+  ];
+}
+
 export async function runAgentTurn(input: AgentTurnInput): Promise<AgentTurnResult> {
   const { client, model, registry, brief, text, onEvent } = input;
   const maxIterations = input.maxIterations ?? MAX_ITERATIONS;
@@ -98,7 +110,7 @@ export async function runAgentTurn(input: AgentTurnInput): Promise<AgentTurnResu
 
   const messages: AgentMessage[] = [
     ...(input.history ?? []).map((m): AgentMessage => ({ role: m.role, content: m.text })),
-    { role: "user", content: `Plan summary (JSON):\n${JSON.stringify(planSummary(document, brief, input.selectedRoomId ?? null, input.context))}\n\nThe user wrote:\n<user_text>\n${text}\n</user_text>` },
+    { role: "user", content: userContent(`Plan summary (JSON):\n${JSON.stringify(planSummary(document, brief, input.selectedRoomId ?? null, input.context))}\n\nThe user wrote:\n<user_text>\n${text}\n</user_text>`, input.photo) },
   ];
 
   const finish = (reply: string, stopped: AgentTurnResult["stopped"], iterations: number): AgentTurnResult => ({

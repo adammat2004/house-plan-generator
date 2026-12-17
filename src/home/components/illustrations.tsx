@@ -1,16 +1,14 @@
 "use client";
 
-import { useId, useMemo, type ReactNode } from "react";
-import { PROJECT_TEMPLATES, buildTemplatePlan, type ProjectTemplate, type TemplateStyle } from "@/domain/project/templates";
+import { useId, type ReactNode } from "react";
+import { buildTemplatePlan, type ProjectTemplate, type TemplateStyle } from "@/domain/project/templates";
 import { slabPartition } from "@/domain/geometry/outline";
 import type { Rect } from "@/domain/geometry/vector";
 import type { PlanDocument, Point2 } from "@/domain/plan/types";
-import { PlanDrawing } from "@/editor/components/designer/PlanThumbnail";
-import { buildPlanScene } from "@/editor/rendering/scene/planScene";
 
 /**
- * Drawn artwork for the home screen. The hero's floor plan and the template
- * plans are real planner output; the houses are simple vector drawings.
+ * Drawn artwork for the home screen. The template plans are real planner
+ * output; the houses are simple vector drawings.
  */
 
 const previews = new Map<string, PlanDocument | null>();
@@ -217,75 +215,6 @@ export function MassingPreview({ width, depth, wallHeight, outline }: { width: n
       {trees.filter((t) => t.at[0] - t.at[1] >= 0).map((t, i) => (
         <Tree key={`f${i}`} {...t} />
       ))}
-    </svg>
-  );
-}
-
-export function HeroIllustration() {
-  const ids = useIsoIds();
-  const plan = templatePreview(PROJECT_TEMPLATES[0]);
-  const scene = useMemo(() => (plan ? buildPlanScene(plan.levels[0]) : null), [plan]);
-  const r = scene?.outsideRect;
-
-  // World layout (metres, y = depth): the house, and in front of it a drawing sheet at reduced scale.
-  const [hx0, hy0, W, D, H] = [12, 9, 13, 9, 3];
-  const [hx1, hy1] = [hx0 + W, hy0 + D];
-  const ridgeTop = H + (Math.min(W, D) / 2) * 0.5;
-  const k = 0.72;
-  const [px, py] = [5.5, -4];
-  const planW = r ? (r.maxX - r.minX) * k : 0;
-  const planD = r ? (r.maxY - r.minY) * k : 0;
-  const sheet = (m: number): P3[] => [
-    [px - m, py - m, 0],
-    [px + planW + m, py - m, 0],
-    [px + planW + m, py + planD + m, 0],
-    [px - m, py + planD + m, 0],
-  ];
-  const planTransform = r ? `matrix(${COS * S} ${0.5 * S} ${COS * S} ${-0.5 * S} 0 0) translate(${px} ${py}) scale(${k}) translate(${-r.minX} ${-r.minY})` : undefined;
-
-  const trees: Array<{ at: [number, number]; r?: number; tone?: number }> = [
-    { at: [9, 21], r: 1.6 },
-    { at: [13, 23.5], r: 2, tone: 1 },
-    { at: [18.5, 24], r: 1.7 },
-    { at: [23.5, 23.5], r: 2.1, tone: 1 },
-    { at: [28.5, 20.5], r: 1.8 },
-    { at: [30, 14.5], r: 1.5, tone: 1 },
-    { at: [29.5, 7.5], r: 1.4 },
-  ];
-  trees.sort((p, q) => p.at[0] - p.at[1] - (q.at[0] - q.at[1]));
-
-  // Frame the sheet and the house tightly; trees and garden may run past the frame (the hero clips them).
-  const framed = [...sheet(0.6), [hx0 - 0.5, hy0 - 0.5, H], [hx1 + 0.5, hy0 - 0.5, 0], [hx1 + 0.5, hy1 + 0.5, H], [hx0 - 0.5, hy1 + 0.5, H], [hx0 + D / 2, hy0 + D / 2, ridgeTop + 1.2]].map((p) => iso(p as P3));
-  const xs = framed.map((p) => p[0]);
-  const ys = framed.map((p) => p[1]);
-  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-  const m = (y1 - y0) * 0.1;
-  const [minX, maxX, minY, maxY] = [x0 - m, x1 + m * 1.6, y0 - m, y1 + m * 0.6];
-
-  return (
-    <svg className="hero-art" viewBox={`${minX} ${minY} ${maxX - minX} ${maxY - minY}`} preserveAspectRatio="xMaxYMid meet" aria-hidden>
-      <IsoDefs ids={ids} />
-
-      {/* Garden and terrace. */}
-      <polygon points={pts([hx0 - 5, hy0 - 6, 0], [hx1 + 7, hy0 - 6, 0], [hx1 + 7, hy1 + 7, 0], [hx0 - 5, hy1 + 7, 0])} fill={`url(#${ids.lawn})`} />
-      <polygon points={pts([hx0 + 1, hy0 - 2.8, 0], [hx0 + 9.4, hy0 - 2.8, 0], [hx0 + 9.4, hy0, 0], [hx0 + 1, hy0, 0])} fill="#e7e3d9" />
-
-      {trees.map((t, i) => (
-        <Tree key={i} {...t} />
-      ))}
-
-      <HouseMass x0={hx0} y0={hy0} W={W} D={D} H={H} ids={ids} />
-
-      {/* The drawing sheet, in front. */}
-      {r && scene && (
-        <g>
-          <polygon points={pts(...sheet(1.4))} fill="#3c3a33" opacity={0.14} filter={`url(#${ids.soft})`} />
-          <polygon points={pts(...sheet(1))} fill="#fcfbf8" />
-          <g transform={planTransform}>
-            <PlanDrawing scene={scene} palette="warm" detail />
-          </g>
-        </g>
-      )}
     </svg>
   );
 }

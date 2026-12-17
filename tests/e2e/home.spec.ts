@@ -135,6 +135,49 @@ test.describe("Home screen and project library", () => {
     await expect(page.getByTestId("project-card")).toHaveCount(2);
   });
 
+  test("a style card starts a house in that look and opens it on the outside", async ({ page }) => {
+    await page.getByTestId("home-style-traditional_brick").click();
+    await expect(page).toHaveURL(/\/editor\?project=/);
+    await expect(page.getByTestId("chat-column")).toBeVisible();
+    await expect.poll(() => page.evaluate(() => (window.__floorPlanEditor!.getSession() as { show3d: boolean }).show3d)).toBe(true);
+    const project = (await getProject(page)) as unknown as { name: string; appearance: { exterior: string; roofForm: string } };
+    expect(project.name).toBe("Traditional brick house");
+    expect(project.appearance).toMatchObject({ exterior: "brick", roofForm: "hipped" });
+
+    await page.getByTestId("home-link").click();
+    await expect(page.getByTestId("project-card")).toContainText("Traditional brick house");
+  });
+
+  test("Design it sends the description and photo to the chat as its first message", async ({ page }) => {
+    let sent: { text: string; photo?: { mediaType: string; data: string }; context?: { tab: string } } | null = null;
+    await page.route("**/api/design/agent", async (route) => {
+      if (route.request().method() === "GET") return route.fulfill({ json: { available: true, model: "test" } });
+      sent = route.request().postDataJSON();
+      const result = { reply: "I put white render on every wall.", changes: [], failures: [], unsupported: [], document: (sent as unknown as { document: unknown }).document };
+      return route.fulfill({ body: `${JSON.stringify({ type: "result", result })}\n`, headers: { "content-type": "application/x-ndjson" } });
+    });
+    await expect(page.getByTestId("home-design-it")).toBeDisabled();
+    await page.getByTestId("home-brief").fill("White render and slate, with a porch");
+    // A 1×1 PNG stands in for a photo of a house.
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==", "base64");
+    await page.getByTestId("home-photo-input").setInputFiles({ name: "house.png", mimeType: "image/png", buffer: png });
+    await expect(page.getByTestId("home-photo")).toContainText("house.png");
+    await page.getByTestId("home-design-it").click();
+
+    await expect(page).toHaveURL(/\/editor\?project=/);
+    await expect(page.getByTestId("assistant-user")).toContainText("White render and slate, with a porch");
+    await expect(page.getByTestId("assistant-photo")).toBeVisible();
+    await expect(page.getByTestId("assistant-turn")).toContainText("white render on every wall");
+    expect(sent!.text).toBe("White render and slate, with a porch");
+    expect(sent!.photo?.mediaType).toBe("image/jpeg");
+    expect(sent!.context?.tab).toBe("exterior");
+
+    // Sent once: a reload doesn't ask again.
+    await page.reload();
+    await expect(page.getByTestId("chat-column")).toBeVisible();
+    await expect(page.getByTestId("assistant-user")).toHaveCount(0);
+  });
+
   test("explains a missing project instead of opening an empty editor", async ({ page }) => {
     await page.goto("/editor?project=does-not-exist");
     await expect(page.getByTestId("project-unavailable")).toContainText("doesn't exist");

@@ -38,6 +38,7 @@ export function agentStream(request: AgentRequest, deps: { client: AgentClient; 
           context: request.context,
           history: request.history,
           text: request.text,
+          photo: request.photo,
           onEvent: send,
         });
         send({ type: "result", result });

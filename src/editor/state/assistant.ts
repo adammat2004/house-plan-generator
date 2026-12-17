@@ -1,6 +1,6 @@
 import { createStore } from "zustand/vanilla";
 import type { AgentChange, AgentFailure, AgentStreamEvent, AgentUnsupported } from "@/domain/agent/types";
-import type { AgentContext } from "@/domain/agent/request";
+import type { AgentContext, AgentPhoto } from "@/domain/agent/request";
 import type { Id, PlanDocument } from "@/domain/plan/types";
 import { validateDocument } from "@/domain/commands";
 import { levelOf } from "@/domain/plan/levels";
@@ -36,6 +36,8 @@ export interface AssistantTurn {
   after?: PlanDocument;
   /** The user has accepted it, so the buttons go away. */
   kept: boolean;
+  /** A photo sent with the request, as a data URL to show in the chat. */
+  photoUrl?: string;
   error?: string;
 }
 
@@ -126,7 +128,8 @@ export function createAssistant(
     },
 
     /** Sends one request to the assistant and applies what it changes as one undo step. */
-    async ask(text: string): Promise<void> {
+    async ask(text: string, options: { photo?: AgentPhoto } = {}): Promise<void> {
+      const { photo } = options;
       const request = text.trim();
       if (!request || store.getState().running) return;
       const id = nextTurn++;
@@ -139,7 +142,7 @@ export function createAssistant(
           { role: "user" as const, text: t.text },
           { role: "assistant" as const, text: t.reply! },
         ]);
-      store.setState((s) => ({ running: true, turns: [...s.turns, { id, text: request, status: "running", steps: [], changes: [], failures: [], unsupported: [], kept: false, decision: "accepted" }] }));
+      store.setState((s) => ({ running: true, turns: [...s.turns, { id, text: request, status: "running", steps: [], changes: [], failures: [], unsupported: [], kept: false, decision: "accepted", ...(photo ? { photoUrl: `data:${photo.mediaType};base64,${photo.data}` } : {}) }] }));
       try {
         const session = stores.session.getState();
         if (actions.hasPending()) return fail("Accept or discard the pending changes first, then ask again.");
@@ -153,7 +156,7 @@ export function createAssistant(
           response = await fetch(endpoint, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text: request, history, document: source, brief: stores.project.getState().brief, selectedRoomId: selected, ...(context ? { context } : {}) }),
+            body: JSON.stringify({ text: request, history, document: source, brief: stores.project.getState().brief, selectedRoomId: selected, ...(context ? { context } : {}), ...(photo ? { photo } : {}) }),
             signal: AbortSignal.timeout(timeoutMs),
           });
         } catch (error) {
