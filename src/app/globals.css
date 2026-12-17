@@ -5487,6 +5487,18 @@ button.action-row:hover:not(:disabled),
   }
 }
 
+/* Narrower still, it fills the space beside the rooms panel and wraps onto two rows rather than run off the edge. */
+@container studio (max-width: 1000px) {
+  .studio-create {
+    right: var(--space-4);
+    left: calc(var(--space-4) * 2 + 352px);
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: var(--space-2);
+    transform: none;
+  }
+}
+
 /* ── Phones and narrow windows (under 1024px) ──────────────────────────────
  * Width alone picks this layout; only touch-only phones are also read-only
  * (shell/phone.ts). Rooms and Layouts become one column, and panels dock

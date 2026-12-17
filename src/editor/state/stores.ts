@@ -350,7 +350,10 @@ export interface SessionState {
   activeLevelId: Id | null;
   /** Which of the workspace's tabs is open; see Mode. */
   mode: Mode;
-  /** The chat column folded to a rail (true) or open (false) by the user; null (not chosen yet) is open on every step. */
+  /**
+   * The chat column folded to a rail (true) or open (false) by the user; null leaves it to the view (see chatFolded):
+   * open everywhere except room variations and side-by-side 3D, whose panels need the width.
+   */
   chatFolded: boolean | null;
   workspace: Workspace;
   designView: DesignView;
@@ -545,7 +548,8 @@ let noticeCounter = 0;
  * folded where the canvas needs all its width (a room's variations, two
  * plans compared, the plan and 3D side by side).
  */
-export const chatFolded = (s: Pick<SessionState, "chatFolded">) => s.chatFolded ?? false;
+export const chatFolded = (s: Pick<SessionState, "chatFolded" | "workspace" | "designView" | "show3d" | "view3d">) =>
+  s.chatFolded ?? (s.workspace === "design" && (s.designView === "variations" || (s.designView === "plan" && s.show3d && s.view3d.split)));
 
 /** Whether a version is what's on show: its plan, and its look when it has one. */
 export const versionOnShow = (version: PlanVersion, document: PlanDocument, appearance: Appearance | undefined) =>
