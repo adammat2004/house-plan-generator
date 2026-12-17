@@ -395,13 +395,26 @@ const MAKE: Record<SurfaceId, { draw: () => Tile; depth: number; normalScale: nu
   membrane: { draw: membrane, depth: 1, normalScale: 0.5, roughness: 0.9, perMetre: [1, 1] },
 };
 
-/** Draws a surface's textures; null where there's no canvas (tests, the server). */
+/** Each surface's drawn canvases, kept for the page's life: every viewer and stills renderer makes its textures from the same ones. */
+const drawn = new Map<SurfaceId, { colour: HTMLCanvasElement; normals: HTMLCanvasElement } | null>();
+
+function draw(id: SurfaceId) {
+  if (!drawn.has(id)) {
+    const spec = MAKE[id];
+    const tile = spec.draw();
+    const colour = tile.colourCanvas();
+    const normals = tile.normalCanvas(spec.depth);
+    drawn.set(id, colour && normals ? { colour, normals } : null);
+  }
+  return drawn.get(id) ?? null;
+}
+
+/** A surface's textures; null where there's no canvas (tests, the server). */
 export function makeSurface(id: SurfaceId): Surface | null {
   const spec = MAKE[id];
-  const tile = spec.draw();
-  const colour = tile.colourCanvas();
-  const normals = tile.normalCanvas(spec.depth);
-  if (!colour || !normals) return null;
+  const canvases = draw(id);
+  if (!canvases) return null;
+  const { colour, normals } = canvases;
   const texture = (canvas: HTMLCanvasElement, srgb: boolean) => {
     const t = new THREE.CanvasTexture(canvas);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
