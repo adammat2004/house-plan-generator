@@ -142,3 +142,23 @@ describe("photos are told about the exterior model", () => {
     expect(exteriorFacts(doc, LOOK)!.elements).toEqual([{ kind: "dormer", where: "right", roof: "flat" }]);
   });
 });
+
+describe("gables facing a chosen way", () => {
+  it("are named in the photo prompt and change the photo's key", () => {
+    const doc = newHouse(12, 9);
+    const gabled = { ...LOOK, roofForm: "gabled" as const };
+    const view = renderViewFor(doc, { kind: "exterior" }, { ...gabled, gableFacing: "front" })!;
+    expect(renderRequestSchema.shape.view.parse(view)).toEqual(view);
+    expect(renderPrompt(view, "modern")).toMatch(/the main gable facing the street/);
+    expect(renderPrompt(renderViewFor(doc, { kind: "exterior" }, gabled)!, "modern")).not.toMatch(/gable facing/);
+  });
+
+  it("move the gable ends, so dormers show on the sides they now can", () => {
+    let doc = newHouse(12, 9);
+    const s = sides(doc);
+    doc = apply(doc, { type: "addElement", element: { kind: "dormer", wallId: s.east, offset: 3, width: 1.6, roof: "gabled" } });
+    const gabled = { ...LOOK, roofForm: "gabled" as const };
+    expect(exteriorFacts(doc, gabled)!.elements).toEqual([]);
+    expect(exteriorFacts(doc, { ...gabled, gableFacing: "front" })!.elements).toEqual([{ kind: "dormer", where: "right", roof: "gabled" }]);
+  });
+});

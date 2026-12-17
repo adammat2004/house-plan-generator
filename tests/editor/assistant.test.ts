@@ -1,3 +1,4 @@
+import { NEW_PROJECT_APPEARANCE } from "@/domain/project/schema";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { builtinTools } from "@/domain/agent/tools";
 import type { AgentStreamEvent, AgentTurnResult } from "@/domain/agent/types";
@@ -18,7 +19,7 @@ function setup() {
 /** What the server would answer: one real tool run, as the loop would report it. */
 function turnResult(doc: ReturnType<typeof newHouse>, roomId: string, name: string): AgentTurnResult {
   const tool = builtinTools.find((t) => t.name === "rename_room")!;
-  const outcome = tool.run({ document: doc, brief: {} as never, idPrefix: "x-" }, { roomId, name });
+  const outcome = tool.run({ document: doc, brief: {} as never, appearance: NEW_PROJECT_APPEARANCE, idPrefix: "x-" }, { roomId, name });
   if (!outcome.ok || outcome.kind !== "change") throw new Error("rename failed");
   return {
     reply: `Renamed it to ${name}.`,
@@ -85,7 +86,7 @@ describe("assistant (editor side)", () => {
     await assistant.ask("rename the first room");
     const turn = assistant.store.getState().turns[0];
     expect(turn.changes).toEqual([]);
-    expect(turn.error).toMatch(/plan changed while I was working/);
+    expect(turn.error).toMatch(/house changed while I was working/);
     expect(level(present()).rooms[first.id].name).toBe(first.name);
     expect(level(present()).rooms[second.id].name).toBe("Mine");
   });
@@ -116,4 +117,38 @@ describe("assistant (editor side)", () => {
     expect(await assistant.checkAvailable()).toBe(false);
     expect(assistant.store.getState().available).toBe("no");
   });
+
+  it("changes the roof and the house's colours, and takes them back with the turn", async () => {
+    const { assistant, stores, present } = setup();
+    stores.project.setState({ appearance: NEW_PROJECT_APPEARANCE });
+    const before = present();
+    const appearance = { ...NEW_PROJECT_APPEARANCE, roofForm: "gabled" as const, gableFacing: "front" as const, exterior: "brick" as const };
+    const result: AgentTurnResult = { reply: "Done.", document: JSON.parse(JSON.stringify(before)), appearance, changes: [{ tool: "set_house_look", summary: "Gave the house a gabled roof.", roomIds: [] }], failures: [], unsupported: [], stopped: "done", iterations: 2 };
+    const bodies: Array<{ appearance?: unknown }> = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return ndjson([{ type: "result", result }]);
+    });
+    await assistant.ask("gable to the street, in brick");
+    expect(bodies[0].appearance).toEqual(NEW_PROJECT_APPEARANCE);
+    // Only the look changed, so the plan's history doesn't grow.
+    expect(present()).toBe(before);
+    expect(stores.project.getState().appearance).toEqual(appearance);
+    const turn = assistant.store.getState().turns[0];
+    expect(assistant.statusOf(turn)).toBe("applied");
+    expect(assistant.undo(turn.id)).toBe(true);
+    expect(stores.project.getState().appearance).toEqual(NEW_PROJECT_APPEARANCE);
+    expect(assistant.statusOf(assistant.store.getState().turns[0])).toBe("reverted");
+    expect(assistant.redo(turn.id)).toBe(true);
+    expect(stores.project.getState().appearance).toEqual(appearance);
+  });
+
+  it("shows a photo matched before the editor opened as a finished turn", () => {
+    const { assistant } = setup();
+    assistant.show("Match this", "A brick house.", { changes: ["brick walls"], unsupported: ["a bay window"] });
+    const [turn] = assistant.store.getState().turns;
+    expect(turn).toMatchObject({ status: "done", reply: "A brick house.", kept: true, changes: [{ summary: "Brick walls" }], unsupported: [{ request: "A bay window" }] });
+    expect(assistant.statusOf(turn)).toBe("none");
+  });
 });
+

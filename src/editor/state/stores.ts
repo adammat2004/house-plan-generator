@@ -1126,6 +1126,11 @@ export function createEditorActions({ documents, session, project }: EditorStore
       project.setState((p) => ({ appearance: { ...DEFAULT_APPEARANCE, ...p.appearance, ...patch }, revision: p.revision + 1 }));
     },
 
+    /** Puts on a whole look (one the assistant made), as one step that `undoLook` takes back. */
+    replaceLook(appearance: Appearance) {
+      changeLook(() => appearance);
+    },
+
     /** Applies a whole exterior style preset as one step that `undoLook` takes back. */
     applyExteriorPreset(id: ExteriorPresetId) {
       changeLook((a) => applyExteriorPreset(a, id));

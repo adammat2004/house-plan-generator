@@ -4,6 +4,8 @@ import { storeyName } from "../plan/levels";
 import { exteriorSummary } from "./exteriorTools";
 import type { Id, PlanDocument } from "../plan/types";
 import type { AgentContext } from "./request";
+import { effectiveRoofPitch } from "../project/exterior";
+import type { Appearance } from "../project/schema";
 
 const round1 = (v: number) => Math.round(v * 10) / 10;
 
@@ -11,7 +13,7 @@ const round1 = (v: number) => Math.round(v * 10) / 10;
  * What the model sees of the plan each turn: rooms with ids, uses, sizes and
  * what their doors and windows lead to. No coordinates.
  */
-export function planSummary(document: PlanDocument, brief: HouseBrief, selectedRoomId: Id | null = null, context?: AgentContext) {
+export function planSummary(document: PlanDocument, brief: HouseBrief, selectedRoomId: Id | null = null, context?: AgentContext, appearance?: Appearance) {
   const floors = document.levels.map((level, index) => ({
     floor: storeyName(index),
     levelId: level.id,
@@ -39,10 +41,25 @@ export function planSummary(document: PlanDocument, brief: HouseBrief, selectedR
   }));
   const selected = selectedRoomId ? floors.flatMap((f) => f.rooms).find((r) => r.id === selectedRoomId) : undefined;
   return {
+    // The house-wide look that walls without a finish of their own wear, and the roof.
+    ...(appearance ? { look: lookSummary(appearance) } : {}),
     floors,
     selectedRoom: selected ? { id: selected.id, name: selected.name } : null,
     // "This wall", "here": what the user is looking at in the workspace.
     ...(context ? { workingOn: { tab: context.tab, ...(context.focus ? { picked: context.focus } : {}) } } : {}),
     brief: { bedrooms: brief.bedrooms, bathrooms: brief.bathrooms, storeys: brief.storeys ?? 1 },
+  };
+}
+
+/** The house-wide look in the words the look tools take. */
+export function lookSummary(a: Appearance) {
+  const form = a.roofForm ?? "flat";
+  return {
+    walls: a.exterior,
+    ...(a.wallColour ? { wallColour: a.wallColour } : {}),
+    frames: a.frames,
+    frontDoor: a.doorColour ?? "white",
+    roof: { form, finish: a.roof, ...(form !== "flat" ? { pitch: effectiveRoofPitch(a) } : {}), ...(form === "gabled" ? { gables: a.gableFacing ?? "longest way" } : {}) },
+    ...(a.exteriorStyle ? { style: a.exteriorStyle } : {}),
   };
 }
