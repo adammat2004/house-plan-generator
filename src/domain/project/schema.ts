@@ -16,6 +16,8 @@ import { siteSchema, type Site } from "./site";
 export const PROJECT_FORMAT = "floor-plan-project" as const;
 export const PROJECT_SCHEMA_VERSION = 1 as const;
 export const MAX_PLANS = 60;
+/** Saved versions a project keeps; saving one more drops the oldest. */
+export const MAX_VERSIONS = 40;
 
 const idSchema = z.string().min(1).max(200);
 
@@ -155,6 +157,11 @@ const rawProjectSchema = z.object({
     .array(z.object({ ...planVariantShape, document: z.unknown() }))
     .min(1)
     .max(MAX_PLANS),
+  /** Optional: saved versions of plans, oldest first. Projects saved before versions have none. */
+  versions: z
+    .array(z.object({ id: idSchema, planId: idSchema, label: z.string().trim().min(1).max(80), createdAt: z.string().max(40), document: z.unknown() }))
+    .max(MAX_VERSIONS)
+    .optional(),
 });
 
 export type PlanOrigin = z.infer<typeof planOriginSchema>;
@@ -172,6 +179,15 @@ export type ExteriorStyle = (typeof EXTERIOR_STYLES)[number];
 export type Sizing = z.infer<typeof sizingSchema>;
 export type PlanScope = z.infer<typeof planScopeSchema>;
 export type PlanVariantMeta = Omit<z.infer<typeof rawProjectSchema>["plans"][number], "document">;
+/** A plan as it was when the user (or Keep on an AI change) saved it; restoring it is one undoable step. */
+export interface PlanVersion {
+  id: Id;
+  /** The plan it is a version of. */
+  planId: Id;
+  label: string;
+  createdAt: string;
+  document: PlanDocument;
+}
 export interface PlanVariant extends PlanVariantMeta {
   document: PlanDocument;
 }
@@ -187,6 +203,7 @@ export interface ProjectDocument {
   site?: Site;
   activePlanId: Id;
   plans: PlanVariant[];
+  versions?: PlanVersion[];
 }
 
 export type ProjectLoadResult =
@@ -253,10 +270,19 @@ export function loadProjectDocument(raw: unknown, now: string): ProjectLoadResul
     plans.push({ ...plan, document: document.document });
   }
   if (!ids.has(parsed.data.activePlanId)) return malformed("The active plan is missing from the project.");
+  const versions: PlanVersion[] = [];
+  for (const version of parsed.data.versions ?? []) {
+    // A version of a plan that's gone, or one that no longer loads, is dropped rather than failing the project.
+    if (!ids.has(version.planId)) continue;
+    const document = loadPlanDocument(version.document);
+    if (document.ok) versions.push({ ...version, document: document.document });
+  }
   for (const plan of plans) {
     if (plan.parentId !== null && !ids.has(plan.parentId)) return malformed(`${plan.label} refers to a plan that isn't in the project.`);
   }
-  return { ok: true, project: { ...parsed.data, brief: normaliseBrief(parsed.data.brief), plans }, wrapped: false };
+  const { versions: _raw, ...rest } = parsed.data;
+  void _raw;
+  return { ok: true, project: { ...rest, brief: normaliseBrief(parsed.data.brief), plans, ...(versions.length ? { versions } : {}) }, wrapped: false };
 }
 
 export function parseProjectJson(text: string, now: string): ProjectLoadResult {

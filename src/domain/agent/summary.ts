@@ -3,6 +3,7 @@ import { roomBounds, roomConnections, roomRegion } from "../design/analysis";
 import { storeyName } from "../plan/levels";
 import { exteriorSummary } from "./exteriorTools";
 import type { Id, PlanDocument } from "../plan/types";
+import type { AgentContext } from "./request";
 
 const round1 = (v: number) => Math.round(v * 10) / 10;
 
@@ -10,7 +11,7 @@ const round1 = (v: number) => Math.round(v * 10) / 10;
  * What the model sees of the plan each turn: rooms with ids, uses, sizes and
  * what their doors and windows lead to. No coordinates.
  */
-export function planSummary(document: PlanDocument, brief: HouseBrief, selectedRoomId: Id | null = null) {
+export function planSummary(document: PlanDocument, brief: HouseBrief, selectedRoomId: Id | null = null, context?: AgentContext) {
   const floors = document.levels.map((level, index) => ({
     floor: storeyName(index),
     levelId: level.id,
@@ -40,6 +41,8 @@ export function planSummary(document: PlanDocument, brief: HouseBrief, selectedR
   return {
     floors,
     selectedRoom: selected ? { id: selected.id, name: selected.name } : null,
+    // "This wall", "here": what the user is looking at in the workspace.
+    ...(context ? { workingOn: { tab: context.tab, ...(context.focus ? { picked: context.focus } : {}) } } : {}),
     brief: { bedrooms: brief.bedrooms, bathrooms: brief.bathrooms, storeys: brief.storeys ?? 1 },
   };
 }

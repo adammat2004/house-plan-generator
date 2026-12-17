@@ -16,6 +16,7 @@ import {
   DEFAULT_APPEARANCE,
   INTERIOR_STYLE_LABEL,
   MAX_PLANS,
+  MAX_VERSIONS,
   nextPlanLabel,
   PROJECT_FORMAT,
   PROJECT_SCHEMA_VERSION,
@@ -24,6 +25,7 @@ import {
   type InteriorStyle,
   type Sizing,
   type PlanVariantMeta,
+  type PlanVersion,
   type ProjectDetails,
   type ProjectDocument,
 } from "@/domain/project/schema";
@@ -60,7 +62,7 @@ export type Workspace = "site" | "brief" | "design" | "review";
  * 3D view (`show3d`) goes over either, or beside it when split.
  */
 export type PlanView = "plan" | "furnished";
-export type CameraMode = "orbit" | "pan" | "walk" | "interior" | "aerial" | "exterior";
+export type CameraMode = "orbit" | "pan" | "walk" | "interior" | "aerial" | "exterior" | "front" | "back" | "side";
 /**
  * Where the Map step is in its wizard. Session-only: it isn't the real
  * site data (`ProjectState.site`), only which screen to show. "ask" is the
@@ -157,6 +159,8 @@ export interface ProjectState {
   plans: PlanVariantMeta[];
   activePlanId: Id;
   parked: Record<Id, History>;
+  /** Saved versions of the plans, oldest first. */
+  versions: PlanVersion[];
   /** Increments on every project-level change (brief, plans, names). */
   revision: number;
 }
@@ -246,6 +250,14 @@ export interface Generation {
  */
 export type DesignView = "board" | "plan" | "variations" | "compare";
 
+/**
+ * The workspace's three tabs. Plan holds everything about the layout (the
+ * plot, the rooms, the layouts and the plan itself); Exterior and Interior
+ * work on the open plan, so they always sit on Refine: Exterior with the
+ * house in 3D, Interior with the plan furnished.
+ */
+export type Mode = "plan" | "exterior" | "interior";
+
 /** "Generate variations" on a room: the current room beside alternatives to it. */
 export interface VariationsState {
   roomId: Id;
@@ -334,6 +346,10 @@ export interface Settings {
 export interface SessionState {
   /** The floor shown on the plan and edited; null (or a floor that's gone) is the ground floor. */
   activeLevelId: Id | null;
+  /** Which of the workspace's tabs is open; see Mode. */
+  mode: Mode;
+  /** The chat column folded to a rail (true) or open (false) by the user; null leaves it to the view (see chatFolded). */
+  chatFolded: boolean | null;
   workspace: Workspace;
   designView: DesignView;
   /** Refine's view of the plan; see PlanView. */
@@ -421,6 +437,7 @@ function projectState(project: ProjectDocument, revision: number): { project: Pr
       plans: project.plans.map(({ id, label, parentId, origin, scope, createdAt }) => ({ id, label, parentId, origin, scope, createdAt })),
       activePlanId: active.id,
       parked,
+      versions: project.versions ?? [],
       revision,
     },
   };
@@ -439,6 +456,8 @@ export function createEditorStores(initial: PlanDocument | ProjectDocument): Edi
   }));
   const session = createStore<SessionState>(() => ({
     activeLevelId: null,
+    mode: "plan",
+    chatFolded: null,
     workspace: "design",
     designView: "plan",
     view: "plan",
@@ -507,6 +526,7 @@ export function projectDocument({ documents, project }: Pick<EditorStores, "docu
     ...(p.site ? { site: p.site } : {}),
     activePlanId: p.activePlanId,
     plans: p.plans.map((meta) => ({ ...meta, document: meta.id === p.activePlanId ? present : p.parked[meta.id].present })),
+    ...(p.versions.length ? { versions: p.versions } : {}),
   };
 }
 
@@ -517,6 +537,14 @@ export const activeLevelOf = (doc: PlanDocument, levelId: Id | null): Level => (
 const ON_ACTIVE_FLOOR: ReadonlySet<PlanCommand["type"]> = new Set(["addWall", "addFurniture", "createOutline"]);
 
 let noticeCounter = 0;
+
+/**
+ * Whether the chat column is folded to a rail: as the user left it, else
+ * folded where the canvas needs all its width (a room's variations, two
+ * plans compared, the plan and 3D side by side).
+ */
+export const chatFolded = (s: Pick<SessionState, "chatFolded" | "workspace" | "designView" | "show3d" | "view3d">) =>
+  s.chatFolded ?? (s.workspace === "design" && (s.designView === "variations" || s.designView === "compare" || (s.designView === "plan" && s.show3d && s.view3d.split)));
 
 /** Refine: one plan open, with every part of it editable. */
 export const inRefine = (s: Pick<SessionState, "workspace" | "designView">) => s.workspace === "design" && s.designView === "plan";
@@ -691,6 +719,23 @@ export function createEditorActions({ documents, session, project }: EditorStore
       return result;
     },
 
+    /** Several commands as one undo step: all of them, or (if one is refused) none. */
+    dispatchAll(commands: PlanCommand[]): CommandResult | null {
+      let document = current();
+      let last: CommandResult | null = null;
+      for (const command of commands) {
+        const result = applyCommand(document, withPrefix(onActiveFloor(command)));
+        if (!result.ok) {
+          reportFailure(result);
+          return result;
+        }
+        document = result.document;
+        last = result;
+      }
+      if (document !== current() && !commit(document)) return staged() ? STAGED : READ_ONLY;
+      return last;
+    },
+
     /**
      * Validates a gesture step without committing. Invalid steps keep the
      * last valid preview on screen and record why the step was refused.
@@ -858,6 +903,38 @@ export function createEditorActions({ documents, session, project }: EditorStore
       return added.map((a) => a.id);
     },
 
+    /**
+     * Saves the plan being edited as a version, unless it is the same as the
+     * latest one. The oldest version goes once there are too many.
+     */
+    saveVersion(label: string): PlanVersion | null {
+      const p = project.getState();
+      const document = documents.getState().history.present;
+      const mine = p.versions.filter((v) => v.planId === p.activePlanId);
+      if (mine.at(-1)?.document === document) return null;
+      const name = label.trim().replace(/\s+/g, " ").slice(0, 80) || "Saved version";
+      const version: PlanVersion = { id: `version-${newIdPrefix()}`, planId: p.activePlanId, label: name, createdAt: now(), document };
+      const versions = [...p.versions, version];
+      project.setState({ versions: versions.slice(Math.max(0, versions.length - MAX_VERSIONS)), revision: p.revision + 1 });
+      return version;
+    },
+
+    /** Brings a saved version back as one undoable step, opening its plan first if another is open. */
+    restoreVersion(versionId: Id): boolean {
+      const version = project.getState().versions.find((v) => v.id === versionId);
+      if (!version) return false;
+      if (version.planId !== project.getState().activePlanId) this.switchPlan(version.planId);
+      if (documents.getState().history.present === version.document) return true;
+      const result = this.dispatch({ type: "replaceDocument", document: version.document });
+      return result.ok;
+    },
+
+    deleteVersion(versionId: Id) {
+      const p = project.getState();
+      if (!p.versions.some((v) => v.id === versionId)) return;
+      project.setState({ versions: p.versions.filter((v) => v.id !== versionId), revision: p.revision + 1 });
+    },
+
     /** "+ Variation": copies a plan (the active one by default) as a new plan derived from it. */
     duplicatePlan(planId?: Id, activate = true): Id | null {
       const p = project.getState();
@@ -906,6 +983,7 @@ export function createEditorActions({ documents, session, project }: EditorStore
       project.setState({
         plans: q.plans.filter((plan) => plan.id !== planId).map((plan) => (plan.parentId === planId ? { ...plan, parentId: target.parentId } : plan)),
         parked,
+        versions: q.versions.filter((v) => v.planId !== planId),
         revision: q.revision + 1,
       });
       return true;
@@ -944,6 +1022,11 @@ export function createEditorActions({ documents, session, project }: EditorStore
       session.setState({ readOnly: true, tool: "select", drag: null, wallDraft: null, openingDraft: null, furnitureDraft: null, stairsDraft: null, outlineDraft: null, snap: null });
     },
 
+    /** Which workspace tab is open. Only the tab: shell/tools.ts `openMode` also sets up the canvas for it. */
+    setMode(mode: Mode) {
+      if (session.getState().mode !== mode) session.setState({ mode });
+    },
+
     setWorkspace(workspace: Workspace) {
       const s = session.getState();
       if (s.workspace === workspace) return;
@@ -953,6 +1036,8 @@ export function createEditorActions({ documents, session, project }: EditorStore
       const keep = !!s.selection && (workspace === "design" || (workspace === "review" && s.selection.kind === "room"));
       session.setState({
         workspace,
+        // Exterior and Interior work on an open plan; any other step is part of Plan.
+        mode: "plan",
         // Designs opens on the side-by-side comparison.
         designView: "board",
         variations: null,
@@ -975,6 +1060,7 @@ export function createEditorActions({ documents, session, project }: EditorStore
       if (designView !== "plan") unstage();
       session.setState({
         designView,
+        ...(designView !== "plan" ? { mode: "plan" as Mode } : {}),
         hover: null,
         wallDraft: null,
         openingDraft: null,
