@@ -617,7 +617,8 @@ function skyEnvironment(renderer: THREE.WebGLRenderer, key: string, sky: string,
     const material = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide });
     scene.add(new THREE.Mesh(dome, material));
     const pmrem = new THREE.PMREMGenerator(renderer);
-    const texture = pmrem.fromScene(scene, 0.02).texture;
+    // A smooth gradient needs little resolution, and a small map is quick to prefilter on software WebGL.
+    const texture = pmrem.fromScene(scene, 0.02, 0.1, 100, { size: 64 }).texture;
     pmrem.dispose();
     dome.dispose();
     material.dispose();
