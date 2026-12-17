@@ -1,6 +1,10 @@
 import type { z } from "zod";
 import type {
   doorSchema,
+  elementSchema,
+  porchSchema,
+  chimneySchema,
+  dormerSchema,
   furnitureSchema,
   levelSchema,
   openingSchema,
@@ -43,3 +47,13 @@ export type FurnitureKind = (typeof FURNITURE_KINDS)[number];
 export type FurnitureRotation = (typeof FURNITURE_ROTATIONS)[number];
 export type Staircase = z.infer<typeof staircaseSchema>;
 export type StairShape = (typeof STAIR_SHAPES)[number];
+export type ExteriorElement = z.infer<typeof elementSchema>;
+export type ElementKind = ExteriorElement["kind"];
+export type Porch = z.infer<typeof porchSchema>;
+export type Chimney = z.infer<typeof chimneySchema>;
+export type Dormer = z.infer<typeof dormerSchema>;
+export type WallFinish = NonNullable<Wall["finish"]>;
+export type WindowStyle = NonNullable<Window["style"]>;
+export type WallColour = NonNullable<Wall["finishColour"]>;
+/** An element as given to `addElement`: the id is made when absent. */
+export type NewElement = ExteriorElement extends infer E ? (E extends ExteriorElement ? Omit<E, "id"> & { id?: Id } : never) : never;

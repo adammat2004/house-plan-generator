@@ -1,4 +1,4 @@
-import type { Circulation, Door, ExternalWallPreference, FloorMaterial, Furniture, Id, Opening, PlanDocument, Point2, RoomInteriorStyle, RoomType, Staircase, RoomPaint, Window } from "../plan/types";
+import type { Circulation, Door, NewElement, WallColour, WallFinish, WindowStyle, ExternalWallPreference, FloorMaterial, Furniture, Id, Opening, PlanDocument, Point2, RoomInteriorStyle, RoomType, Staircase, RoomPaint, Window } from "../plan/types";
 
 export type IssueCode =
   | "not-found"
@@ -48,7 +48,22 @@ type OpeningCommon = Pick<Opening, "offset" | "width" | "height">;
 
 export type OpeningChanges = Partial<OpeningCommon> &
   Partial<Pick<Door, "hinge" | "swingSide">> &
-  Partial<Pick<Window, "sillHeight">> & { wallId?: Id };
+  Partial<Pick<Window, "sillHeight">> & {
+    wallId?: Id;
+    /** Windows: how it's divided; `null` goes back to casement. */
+    style?: WindowStyle | null;
+    /** Windows: shutters either side; `null` or `false` takes them off. */
+    shutters?: boolean | null;
+  };
+
+/** Edits of a porch, chimney or dormer. `finish: null` goes back to brick. */
+export interface ElementChanges {
+  offset?: number;
+  width?: number;
+  depth?: number;
+  roof?: "flat" | "gabled";
+  finish?: WallFinish | null;
+}
 
 /** Room metadata edits. `null` clears an optional program field. */
 export interface RoomChanges {
@@ -144,6 +159,21 @@ export type PlanCommand = CommandBase &
     | { type: "deleteFurniture"; furnitureId: Id }
     | { type: "replaceFurniture"; remove: Id[]; add: Furniture[] }
     | { type: "setRearWall"; wallId: Id | null }
+    | {
+        /** Faces outside walls (all on one floor) with their own finish; `null` goes back to the house's. */
+        type: "setWallFinish";
+        wallIds: Id[];
+        finish: WallFinish | null;
+        /** For render and painted brick; `null` or absent means the finish's own colour. */
+        colour?: WallColour | null;
+      }
+    | {
+        /** A porch, chimney or dormer on an outside wall. Without an id one is made. */
+        type: "addElement";
+        element: NewElement;
+      }
+    | { type: "updateElement"; elementId: Id; changes: ElementChanges }
+    | { type: "deleteElement"; elementId: Id }
     | {
         /** A new top floor whose outline copies the floor below's, with nothing inside yet. */
         type: "addLevel";

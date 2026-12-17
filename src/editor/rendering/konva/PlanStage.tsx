@@ -18,7 +18,7 @@ import { useActiveLevel, useDocumentState, useProjectState, useSessionState } fr
 import { displayedDocument, inRefine, showsSchematic, type OutlineDraft, type Selection, type SnapIndicator } from "../../state/stores";
 import { worldToScreen, type Viewport } from "../../viewport/viewport";
 import { furnitureSymbol } from "../scene/furnitureSymbols";
-import { buildDimensions, buildFacePills, buildPlanScene, openingPrimitive, type DimensionPrimitive, type FacePill, type FurniturePrimitive, type PlanScene } from "../scene/planScene";
+import { buildDimensions, buildFacePills, buildPlanScene, elementOutlines, openingPrimitive, type DimensionPrimitive, type FacePill, type FurniturePrimitive, type PlanScene } from "../scene/planScene";
 import { buildStairScene, labelsClear, type StairPrimitive } from "../scene/stairScene";
 import { GardenLayer } from "./GardenLayer";
 import { buildGarden } from "../scene/garden";
@@ -217,6 +217,23 @@ const PlanContent = memo(function PlanContent({
     </>
   );
 });
+
+/** Porches and dormers dashed (one is open, one is overhead), chimneys solid like the walls. */
+function ElementShapes({ level }: { level: Level }) {
+  const outlines = useMemo(() => elementOutlines(level), [level]);
+  if (!outlines.length) return null;
+  return (
+    <Group name="elements" listening={false}>
+      {outlines.map((o) =>
+        o.kind === "chimney" ? (
+          <Poly key={o.id} rings={[o.ring]} fill={T.wallFill} stroke={T.wallFill} strokeWidth={1} />
+        ) : (
+          <Poly key={o.id} rings={[o.ring]} stroke={T.siteOutline} strokeWidth={1.2} dash={o.kind === "dormer" ? [3, 3] : [6, 4]} />
+        ),
+      )}
+    </Group>
+  );
+}
 
 /** The terrace and the path to the street, dashed round the schematic plan. */
 function SiteOutline({ garden }: { garden: NonNullable<ReturnType<typeof buildGarden>> }) {
@@ -1006,6 +1023,7 @@ export function PlanStage({ width, height, look, onStage }: { width: number; hei
       <Layer listening={false}>
         <Group {...transform}>
           <PlanContent scene={scene} schematic={schematic} showFurniture={showFurniture} fills={fills} style={styleOf} sprites={sprites} stairs={stairs} underlay={underlay} density={density} />
+          <ElementShapes level={level} />
         </Group>
       </Layer>
       <Layer listening={false}>

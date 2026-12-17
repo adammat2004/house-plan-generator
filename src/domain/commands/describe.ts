@@ -1,3 +1,4 @@
+import { ELEMENT_LABEL } from "../exterior/catalog";
 import { FURNITURE_CATALOG } from "../furniture/catalog";
 import { analyzeEnvelope } from "../geometry/envelope";
 import type { Id, Level } from "../plan/types";
@@ -49,6 +50,11 @@ export function describeEntity(level: Level, id: Id): string {
     const label = FURNITURE_CATALOG[item.kind].label;
     const same = Object.values(level.furniture).filter((f) => f.kind === item.kind);
     return same.length > 1 ? `${label} ${same.findIndex((f) => f.id === id) + 1}` : label;
+  }
+  const element = level.elements?.[id];
+  if (element) {
+    const same = Object.values(level.elements ?? {}).filter((e) => e.kind === element.kind);
+    return same.length > 1 ? `${ELEMENT_LABEL[element.kind]} ${same.findIndex((e) => e.id === id) + 1}` : ELEMENT_LABEL[element.kind];
   }
   return id;
 }

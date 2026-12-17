@@ -6,7 +6,8 @@ import type { Rect } from "@/domain/geometry/vector";
 import { floorThicknessOf, floorToFloor, levelIndex } from "@/domain/plan/levels";
 import { CURRENT_SCHEMA_VERSION } from "@/domain/plan/schema";
 import type { Id, Level, PlanDocument } from "@/domain/plan/types";
-import { buildHouseModel, CUTAWAY_HEIGHT, parapets, ROOF_SLAB, type Box, type DimensionLabel, type FloorPiece, type FurniturePlacement, type HouseModel, type HouseModelOptions } from "./houseModel";
+import { elementGeometry } from "./exteriorElements";
+import { buildHouseModel, CUTAWAY_HEIGHT, elementsTop, parapets, ROOF_SLAB, type Box, type DimensionLabel, type FloorPiece, type FurniturePlacement, type HouseModel, type HouseModelOptions } from "./houseModel";
 import { leanToRoof, pitchedRoof, pitchRadians, roofTop, type RoofPiece } from "./roofModel";
 import { lengthText } from "@/components/units";
 
@@ -153,7 +154,7 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
     const z = level.elevation;
     const isTop = i === top;
     const cut = base.cutaway && isTop;
-    const m = buildHouseModel(level, { ...base, cutaway: cut, roof: false, dimensions: false, landscape: base.landscape && i === 0, roomLabels: base.roomLabels && isTop });
+    const m = buildHouseModel(level, { ...base, cutaway: cut, roof: false, dimensions: false, landscape: base.landscape && i === 0, roomLabels: base.roomLabels && isTop, skipElements: true });
     if (i === 0) ground = m;
     for (const b of m.boxes) boxes.push(z ? { ...b, z0: b.z0 + z } : b);
     for (const id of m.externalWallIds ?? []) externalWallIds.add(id);
@@ -215,6 +216,19 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
     }
   }
 
+  // Porches, chimneys and dormers, now the whole roof is known. Not in a cutaway.
+  const elementRoofs: RoofPiece[] = [];
+  let elementTop = 0;
+  if (!base.cutaway) {
+    const flatTop = base.roof && !roofs.length ? height + ROOF_SLAB + 0.3 : null;
+    for (let i = 0; i <= top; i++) {
+      const extra = elementGeometry(doc.levels[i], { z: doc.levels[i].elevation, roofs: base.roof ? roofs : [], flatTop, wallsTop: height });
+      boxes.push(...extra.boxes);
+      elementRoofs.push(...extra.roofs);
+      elementTop = Math.max(elementTop, elementsTop(extra.boxes, extra.roofs));
+    }
+  }
+
   const g = ground!;
   if (base.dimensions && g.outside) {
     const env = analyzeEnvelope(doc.levels[0]);
@@ -228,5 +242,5 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
     }
   }
   const flatTop = base.roof && !base.cutaway && top === n - 1 ? ROOF_SLAB + 0.3 : 0;
-  return { boxes, floors, outside: g.outside, outline: g.outline, slabs: [], wallHeight: height, labels, externalWallIds, site: g.site, ceilings, furniture, ...(roofs.length ? { roofs } : {}), top: roofs.length ? Math.max(height, roofTop(roofs)) : height + flatTop };
+  return { boxes, floors, outside: g.outside, outline: g.outline, slabs: [], wallHeight: height, labels, externalWallIds, site: g.site, ceilings, furniture, ...(roofs.length ? { roofs } : {}), ...(elementRoofs.length ? { elementRoofs } : {}), top: Math.max(elementTop, roofs.length ? Math.max(height, roofTop(roofs)) : height + flatTop) };
 }

@@ -54,6 +54,8 @@ const STEPS: Record<number, (raw: Record<string, unknown>) => Record<string, unk
   4: (raw) => ({ ...raw, schemaVersion: 5 }),
   // v5 → v6: wood boards joined the floor finishes ("timber" stays herringbone). Every v5 file is a valid v6 one.
   5: (raw) => ({ ...raw, schemaVersion: 6 }),
+  // v6 → v7: the exterior model (wall finishes, window styles, porches, chimneys, dormers). All optional, so every v6 file is a valid v7 one.
+  6: (raw) => ({ ...raw, schemaVersion: 7 }),
 };
 
 /** Brings a raw parsed file up to the current schema version. */
