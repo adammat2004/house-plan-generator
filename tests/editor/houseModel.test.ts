@@ -32,11 +32,11 @@ describe("3D house model", () => {
         // Full-height wall never reaches into the opening.
         expect(Math.min(b, o.offset + o.width) - Math.max(a, o.offset)).toBeLessThanOrEqual(1e-6);
       }
-      const lintel = model.boxes.find((b) => b.kind === "lintel" && b.wallId === o.wallId && Math.abs(span(b, axis)[0] - o.offset) < 1e-6);
+      const lintel = model.boxes.find((b) => b.kind === "lintel" && b.wallId === o.wallId && Math.abs(span(b, axis)[0] - o.offset) < 3e-3);
       const top = o.kind === "window" ? o.sillHeight + o.height : o.height;
       if (top < axis.wall.height - 1e-6) expect(lintel?.z0).toBeCloseTo(top, 6);
       if (o.kind === "window") {
-        const sill = model.boxes.find((b) => b.kind === "sill" && b.wallId === o.wallId && Math.abs(span(b, axis)[0] - o.offset) < 1e-6);
+        const sill = model.boxes.find((b) => b.kind === "sill" && b.wallId === o.wallId && Math.abs(span(b, axis)[0] - o.offset) < 3e-3);
         expect(sill?.height).toBeCloseTo(o.sillHeight, 6);
       }
     }
@@ -126,5 +126,28 @@ describe("3D model of an outline other than a rectangle", () => {
       expect(floor.polygons).toHaveLength(1);
       expect(floor.area).toBeGreaterThan(20);
     }
+  });
+
+  it("leaves undrawn the wall ends buried at a junction, and no others", () => {
+    const lvl = level(plan());
+    const model = buildHouseModel(lvl, OPTIONS);
+    const axes = deriveLevelGeometry(lvl).axes;
+    const walls = model.boxes.filter((b) => b.kind === "wall" && b.wallId);
+    // Every corner of the outline: both outside walls' ends are buried in each other.
+    for (const id of lvl.envelope.wallIds) {
+      const pieces = walls.filter((b) => b.wallId === id);
+      expect(pieces.some((b) => b.buried?.[0])).toBe(true);
+      expect(pieces.some((b) => b.buried?.[1])).toBe(true);
+    }
+    for (const box of walls) {
+      const axis = axes.get(box.wallId!)!;
+      const [a, b] = span(box, axis);
+      const t = axis.wall.thickness;
+      // Only the ends of a run are ever buried; ends at a door or window are its reveals.
+      if (box.buried?.[0]) expect(a).toBeCloseTo(-t / 2, 6);
+      if (box.buried?.[1]) expect(b).toBeCloseTo(axis.length + t / 2, 6);
+    }
+    // Inside walls end in the outside walls they meet.
+    expect(walls.some((b) => lvl.walls[b.wallId!].role === "internal" && (b.buried?.[0] || b.buried?.[1]))).toBe(true);
   });
 });

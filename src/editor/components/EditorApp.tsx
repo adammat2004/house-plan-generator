@@ -53,7 +53,7 @@ import { ReadOnlyNote } from "./shell/ReadOnlyNote";
 import { generateFromRooms, modeAvailable, openMode, selectTool } from "./shell/tools";
 import { PlanBar, TopBar } from "./shell/TopBar";
 import { useKeyboardShortcuts } from "./useKeyboardShortcuts";
-import { furnitureStats3d, partOnScreen, whenFurnitureReady } from "../rendering/three/registry";
+import { furnitureStats3d, lookFrom3d, partOnScreen, whenFurnitureReady } from "../rendering/three/registry";
 import { planSpriteCount } from "../rendering/konva/stageRegistry";
 
 const PlanCanvas = dynamic(() => import("./PlanCanvas"), {
@@ -80,6 +80,8 @@ declare global {
       roomCentre: (roomId: string) => { x: number; y: number } | null;
       /** A point on the page where a porch, chimney or dormer shows in the 3D view; null if it isn't in view. */
       partOnScreen: (elementId: string) => { x: number; y: number } | null;
+      /** Aims the 3D camera from `eye` at `at` (plan metres, z up); false with no 3D view. */
+      lookFrom3d: (eye: { x: number; y: number; z: number }, at: { x: number; y: number; z: number }) => boolean;
     };
   }
 }
@@ -223,6 +225,7 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
       furniture3d: () => whenFurnitureReady().then(furnitureStats3d),
       planSprites: planSpriteCount,
       partOnScreen,
+      lookFrom3d,
       roomCentre: (roomId) => {
         const b = roomBounds(editor.activeLevel(), roomId);
         return b ? worldToScreen(editorStores.session.getState().viewport, { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 }) : null;
