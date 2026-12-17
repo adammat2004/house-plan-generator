@@ -54,7 +54,7 @@ import { ReadOnlyNote } from "./shell/ReadOnlyNote";
 import { generateFromRooms, selectTool } from "./shell/tools";
 import { PlanBar, TopBar } from "./shell/TopBar";
 import { useKeyboardShortcuts } from "./useKeyboardShortcuts";
-import { furnitureStats3d, whenFurnitureReady } from "../rendering/three/registry";
+import { furnitureStats3d, partOnScreen, whenFurnitureReady } from "../rendering/three/registry";
 import { planSpriteCount } from "../rendering/konva/stageRegistry";
 
 const PlanCanvas = dynamic(() => import("./PlanCanvas"), {
@@ -79,6 +79,8 @@ declare global {
       planSprites: () => number;
       /** The middle of a room on the floor on show, on screen; null if it isn't there. */
       roomCentre: (roomId: string) => { x: number; y: number } | null;
+      /** A point on the page where a porch, chimney or dormer shows in the 3D view; null if it isn't in view. */
+      partOnScreen: (elementId: string) => { x: number; y: number } | null;
     };
   }
 }
@@ -204,6 +206,7 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
       },
       furniture3d: () => whenFurnitureReady().then(furnitureStats3d),
       planSprites: planSpriteCount,
+      partOnScreen,
       roomCentre: (roomId) => {
         const b = roomBounds(editor.activeLevel(), roomId);
         return b ? worldToScreen(editorStores.session.getState().viewport, { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 }) : null;
