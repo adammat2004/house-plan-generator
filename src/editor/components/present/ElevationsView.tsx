@@ -29,7 +29,7 @@ const GLASS = "#c9dce6";
 const DECK = "#b99b78";
 const POT = "#9b5a45";
 
-/** Faint coursing over textured facings, so brick, timber and stone read as such even in a pale colour. Metres. */
+/** Faint coursing over textured facings, so brick, timber, weatherboard and stone read as such even in a pale colour. Metres. */
 function FinishPatterns({ prefix }: { prefix: string }) {
   const line = { stroke: "rgba(30,30,30,0.28)", strokeWidth: 0.018 };
   return (
@@ -40,6 +40,9 @@ function FinishPatterns({ prefix }: { prefix: string }) {
       <pattern id={`${prefix}-timber`} width={0.18} height={1} patternUnits="userSpaceOnUse">
         <path d="M0.18 0V1" fill="none" {...line} />
       </pattern>
+      <pattern id={`${prefix}-boards`} width={1} height={0.2} patternUnits="userSpaceOnUse">
+        <path d="M0 0.2H1" fill="none" {...line} />
+      </pattern>
       <pattern id={`${prefix}-stone`} width={1.2} height={0.5} patternUnits="userSpaceOnUse">
         <path d="M0 0.25H1.2M0 0.5H1.2M0.45 0V0.25M1.0 0V0.25M0.2 0.25V0.5M0.75 0.25V0.5" fill="none" {...line} />
       </pattern>
@@ -47,7 +50,7 @@ function FinishPatterns({ prefix }: { prefix: string }) {
   );
 }
 
-const PATTERNED: Partial<Record<Finish, "brick" | "timber" | "stone">> = { brick: "brick", painted_brick: "brick", timber: "timber", stone: "stone" };
+const PATTERNED: Partial<Record<Finish, "brick" | "timber" | "stone" | "boards">> = { brick: "brick", painted_brick: "brick", timber: "timber", stone: "stone", weatherboard: "boards" };
 
 function ElevationDrawing({ elevation, palette }: { elevation: Elevation; palette: Palette }) {
   const prefix = useId().replace(/:/g, "");
@@ -124,7 +127,7 @@ export function ElevationsView() {
   const stored = useProjectState((s) => s.appearance);
   const appearance = useMemo(() => ({ ...DEFAULT_APPEARANCE, ...stored }), [stored]);
   const pitch = effectiveRoofPitch(appearance);
-  const elevations = useMemo(() => buildElevations(plan, appearance.roofForm, pitch), [plan, appearance.roofForm, pitch]);
+  const elevations = useMemo(() => buildElevations(plan, appearance.roofForm, pitch, appearance.gableFacing), [plan, appearance.roofForm, pitch, appearance.gableFacing]);
   const palette = useMemo<Palette>(() => {
     const house = appearance.wallColour && takesWallColour(appearance.exterior) ? WALL_COLOUR[appearance.wallColour] : EXTERIOR[appearance.exterior];
     return {

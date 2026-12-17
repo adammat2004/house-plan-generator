@@ -10,7 +10,7 @@ import { browserLibrary } from "@/persistence/browserLibrary";
 import { readProjectFile } from "@/persistence/jsonFile";
 import { loadPreviousRevision, loadStartupProject, type PlanStorage } from "@/persistence/planStorage";
 import { assistant, design, editor, editorStores, renders, useProjectState, useSessionState } from "../state/editor";
-import { takeStartMessage } from "../state/startMessage";
+import { PHOTO_ONLY_REQUEST, takeStartMessage } from "../state/startMessage";
 import { saveStatusStore, setSaveStatus } from "../state/saveStatus";
 import { stepAvailable } from "../state/steps";
 import { DEFAULT_VIEW3D, in3d, inRefine, projectAutosaveSource, projectDocument } from "../state/stores";
@@ -53,7 +53,7 @@ import { ReadOnlyNote } from "./shell/ReadOnlyNote";
 import { generateFromRooms, modeAvailable, openMode, selectTool } from "./shell/tools";
 import { PlanBar, TopBar } from "./shell/TopBar";
 import { useKeyboardShortcuts } from "./useKeyboardShortcuts";
-import { furnitureStats3d, partOnScreen, whenFurnitureReady } from "../rendering/three/registry";
+import { furnitureStats3d, lookFrom3d, partOnScreen, whenFurnitureReady } from "../rendering/three/registry";
 import { planSpriteCount } from "../rendering/konva/stageRegistry";
 
 const PlanCanvas = dynamic(() => import("./PlanCanvas"), {
@@ -80,6 +80,8 @@ declare global {
       roomCentre: (roomId: string) => { x: number; y: number } | null;
       /** A point on the page where a porch, chimney or dormer shows in the 3D view; null if it isn't in view. */
       partOnScreen: (elementId: string) => { x: number; y: number } | null;
+      /** Aims the 3D camera from `eye` at `at` (plan metres, z up); false with no 3D view. */
+      lookFrom3d: (eye: { x: number; y: number; z: number }, at: { x: number; y: number; z: number }) => boolean;
     };
   }
 }
@@ -95,17 +97,26 @@ interface EditorAppProps {
   start?: string | null;
 }
 
-/** Sends what was typed on Home (and its photo) as the chat's first message, once the assistant says it's there. */
+/**
+ * Opens the chat on what was started on Home: the photo matched there, then
+ * what was typed, sent as the first message once the assistant says it's there.
+ */
 async function sendStartMessage(projectId: string) {
   const message = takeStartMessage(projectId);
   if (!message) return;
   editorStores.session.setState({ chatFolded: false });
+  const { matchedPhoto } = message;
+  if (matchedPhoto) {
+    const reply = `${matchedPhoto.summary} I've built your house to match it.${matchedPhoto.skipped.length ? " A few things in the photo aren't something I can make yet; they're listed below." : ""}`.trim();
+    assistant.show(PHOTO_ONLY_REQUEST, reply, { ...(matchedPhoto.photo ? { photo: matchedPhoto.photo } : {}), changes: matchedPhoto.matched, unsupported: matchedPhoto.skipped });
+  }
+  if (!message.text) return;
   const available = assistant.store.getState().available === "yes" || (await assistant.checkAvailable());
   if (!available) {
     editor.notify("info", "The AI assistant isn't set up here, so your description wasn't sent. Change the outside from the panel on the right.");
     return;
   }
-  await assistant.ask(message.text, message.photo ? { photo: message.photo } : {});
+  await assistant.ask(message.text, message.photo && !matchedPhoto ? { photo: message.photo } : {});
 }
 
 export default function EditorApp({ projectId, start }: EditorAppProps) {
@@ -223,6 +234,7 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
       furniture3d: () => whenFurnitureReady().then(furnitureStats3d),
       planSprites: planSpriteCount,
       partOnScreen,
+      lookFrom3d,
       roomCentre: (roomId) => {
         const b = roomBounds(editor.activeLevel(), roomId);
         return b ? worldToScreen(editorStores.session.getState().viewport, { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 }) : null;
@@ -343,8 +355,7 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
         }}
       />
       <div className={`workspace-body is-${mode}`}>
-      {/* Plot and Rooms have their own panel down the left, and nothing yet for the chat to change. */}
-      {!phone && (workspace === "design" || workspace === "review") && <ChatColumn />}
+      {!phone && <ChatColumn />}
       <div className="workspace-centre">
       <PlanBar />
       <main

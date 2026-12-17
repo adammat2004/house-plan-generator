@@ -1,4 +1,5 @@
 import { ELEMENT_KINDS, ELEMENT_ROOFS, EXTERIOR_FINISHES, takesWallColour, WALL_COLOURS, WINDOW_STYLES } from "../exterior/catalog";
+import { ridgeAlongX, ridgeAxis } from "../exterior/facing";
 import { analyzeEnvelope, type EnvelopeSide } from "../geometry/envelope";
 import { OPPOSITE_SIDE } from "../geometry/outline";
 import type { PlanDocument } from "../plan/types";
@@ -105,10 +106,10 @@ export function exteriorFacts(plan: Pick<PlanDocument, "levels">, appearance: Ap
       const side = env.info.sideOfWall[e.wallId];
       if (!side) continue;
       if (e.kind === "dormer") {
-        // As in 3D: only in a pitched roof over the top floor, and not on a gable end (a gabled roof's ridge runs along the longer side).
+        // As in 3D: only in a pitched roof over the top floor, and not on a gable end (a gabled roof's ridge runs the way its gables are asked to face, else along the longer side).
         if (!pitched || i !== topIndex) continue;
-        const ridgeAlongX = env.info.width >= env.info.depth;
-        if (appearance.roofForm === "gabled" && (side === "east" || side === "west") === ridgeAlongX) continue;
+        const alongX = ridgeAlongX(env.info.width, env.info.depth, appearance.gableFacing ? ridgeAxis(appearance.gableFacing, rear) : undefined);
+        if (appearance.roofForm === "gabled" && (side === "east" || side === "west") === alongX) continue;
       }
       elements.push({ kind: e.kind, where: named[side], ...(e.kind !== "chimney" ? { roof: e.roof } : e.finish ? { finish: e.finish } : {}) });
     }

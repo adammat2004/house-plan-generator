@@ -11,7 +11,7 @@ import { PAINT_SWATCH } from "../interior/paint";
 import { storeysWord } from "../plan/levels";
 import type { Id, Level, PlanDocument } from "../plan/types";
 import { effectiveRoofPitch, takesWallColour } from "../project/exterior";
-import { DOOR_COLOURS, EXTERIOR_FINISHES, EXTERIOR_STYLES, FRAME_FINISHES, WALL_COLOURS, INTERIOR_STYLES, ROOF_FINISHES, ROOF_FORMS, type Appearance, type InteriorStyle } from "../project/schema";
+import { DOOR_COLOURS, EXTERIOR_FINISHES, EXTERIOR_STYLES, FRAME_FINISHES, GABLE_FACINGS, WALL_COLOURS, INTERIOR_STYLES, ROOF_FINISHES, ROOF_FORMS, type Appearance, type InteriorStyle } from "../project/schema";
 import { ELEMENT_KINDS, ELEMENT_ROOFS, WINDOW_STYLES } from "../exterior/catalog";
 import { roomConnections, roomRegion } from "./analysis";
 import { exteriorFacts, HOUSE_SIDES, type HouseSide } from "./exteriorFacts";
@@ -75,6 +75,8 @@ const exteriorViewSchema = z.object({
   doorColour: z.enum(DOOR_COLOURS).optional(),
   /** Degrees; absent for a flat roof or the default pitch. */
   roofPitch: z.number().min(15).max(55).optional(),
+  /** Which way a gabled roof's ends face; absent for the longer way. */
+  gableFacing: z.enum(GABLE_FACINGS).optional(),
   /** Absent for the front, in daylight. */
   angle: z.enum(EXTERIOR_ANGLES).optional(),
   light: z.enum(EXTERIOR_LIGHTS).optional(),
@@ -167,7 +169,7 @@ export function renderViewFor(source: Level | PlanDocument, target: StillTarget,
         }
       : {};
     const colour = own ? main.colour : appearance.wallColour && takesWallColour(appearance.exterior) ? appearance.wallColour : undefined;
-    return { kind: "exterior", exterior: appearance.exterior, frames: appearance.frames, roof: appearance.roof, ...(appearance.roofForm === "hipped" || appearance.roofForm === "gabled" ? { roofForm: appearance.roofForm } : {}), storeys: floors.length, ...(shape ? { shape } : {}), ...(appearance.exteriorStyle ? { style: appearance.exteriorStyle } : {}), ...(colour ? { wallColour: colour } : {}), ...(appearance.doorColour ? { doorColour: appearance.doorColour } : {}), ...(effectiveRoofPitch(appearance) !== undefined && appearance.roofPitch !== undefined ? { roofPitch: effectiveRoofPitch(appearance) } : {}), ...(target.angle && target.angle !== "front" ? { angle: target.angle } : {}), ...(target.light && target.light !== "day" ? { light: target.light } : {}), ...detail };
+    return { kind: "exterior", exterior: appearance.exterior, frames: appearance.frames, roof: appearance.roof, ...(appearance.roofForm === "hipped" || appearance.roofForm === "gabled" ? { roofForm: appearance.roofForm } : {}), storeys: floors.length, ...(shape ? { shape } : {}), ...(appearance.exteriorStyle ? { style: appearance.exteriorStyle } : {}), ...(colour ? { wallColour: colour } : {}), ...(appearance.doorColour ? { doorColour: appearance.doorColour } : {}), ...(effectiveRoofPitch(appearance) !== undefined && appearance.roofPitch !== undefined ? { roofPitch: effectiveRoofPitch(appearance) } : {}), ...(appearance.roofForm === "gabled" && appearance.gableFacing ? { gableFacing: appearance.gableFacing } : {}), ...(target.angle && target.angle !== "front" ? { angle: target.angle } : {}), ...(target.light && target.light !== "day" ? { light: target.light } : {}), ...detail };
   }
   if (target.kind === "aerial") {
     const rooms = floors.flatMap((level) => Object.values(level.rooms).map((r) => r.type));
@@ -218,6 +220,7 @@ const EXTERIOR_WORDS: Record<Extract<RenderView, { kind: "exterior" }>["exterior
   dark_render: "charcoal render walls",
   painted_brick: "painted brick walls",
   stone: "natural coursed stone walls",
+  weatherboard: "white painted horizontal weatherboard siding",
 };
 
 const ANGLE_WORDS: Record<ExteriorAngle, string> = {
@@ -245,15 +248,18 @@ const EXTERIOR_STYLE_WORDS: Record<(typeof EXTERIOR_STYLES)[number], string> = {
 const WALL_COLOUR_WORDS: Record<(typeof WALL_COLOURS)[number], string> = {
   white: "white",
   cream: "warm cream",
+  butter: "soft butter yellow",
   sage: "soft sage green",
   sky: "pale sky blue",
+  slate_blue: "muted slate blue",
   stone_grey: "stone grey",
   sand: "warm sand",
   terracotta: "terracotta",
   charcoal: "charcoal",
+  black: "black",
 };
 
-const ROOF_WORDS: Record<(typeof ROOF_FINISHES)[number], string> = { membrane: "dark", zinc: "standing-seam zinc", slate: "natural slate", tile: "terracotta clay tile" };
+const ROOF_WORDS: Record<(typeof ROOF_FINISHES)[number], string> = { membrane: "dark", zinc: "standing-seam zinc", slate: "natural slate", tile: "terracotta clay tile", shingle: "dark asphalt shingle" };
 
 /** A facing as a noun phrase, for one side: "red-brown brick", "painted brick in soft sage green". */
 const FACING_WORDS: Record<(typeof EXTERIOR_FINISHES)[number], string> = {
@@ -263,10 +269,11 @@ const FACING_WORDS: Record<(typeof EXTERIOR_FINISHES)[number], string> = {
   dark_render: "charcoal render",
   painted_brick: "painted brick",
   stone: "natural coursed stone",
+  weatherboard: "painted horizontal weatherboard siding",
 };
 
 const facingWords = (finish: (typeof EXTERIOR_FINISHES)[number], colour?: (typeof WALL_COLOURS)[number]) =>
-  colour ? `${finish === "white_render" ? "smooth render" : FACING_WORDS[finish]} in ${WALL_COLOUR_WORDS[colour]}` : FACING_WORDS[finish];
+  colour ? `${finish === "white_render" ? "smooth render" : finish === "weatherboard" ? "horizontal weatherboard siding" : FACING_WORDS[finish]} painted ${WALL_COLOUR_WORDS[colour]}` : FACING_WORDS[finish];
 
 const WINDOW_WORDS: Record<(typeof WINDOW_STYLES)[number], string> = {
   casement: "casement windows",
@@ -320,9 +327,9 @@ function exteriorDetailWords(view: ExteriorView): string[] {
 const pitchWord = (degrees: number | undefined) => (degrees === undefined ? "" : degrees <= 26 ? "shallow " : degrees >= 40 ? "steep " : "");
 
 /** The roof in words: "a hipped natural slate roof", "a dark flat roof". */
-const roofWords = (view: { roof: (typeof ROOF_FINISHES)[number]; roofForm?: (typeof ROOF_FORMS)[number]; roofPitch?: number }) =>
+const roofWords = (view: { roof: (typeof ROOF_FINISHES)[number]; roofForm?: (typeof ROOF_FORMS)[number]; roofPitch?: number; gableFacing?: (typeof GABLE_FACINGS)[number] }) =>
   view.roofForm === "hipped" ? `a ${pitchWord(view.roofPitch)}hipped ${ROOF_WORDS[view.roof]} roof with deep eaves`
-  : view.roofForm === "gabled" ? `a ${pitchWord(view.roofPitch)}pitched ${ROOF_WORDS[view.roof]} roof with gable ends flush with the walls`
+  : view.roofForm === "gabled" ? `a ${pitchWord(view.roofPitch)}pitched ${ROOF_WORDS[view.roof]} roof with gable ends flush with the walls${view.gableFacing === "front" ? ", the main gable facing the street" : view.gableFacing === "sides" ? ", its ridge running along the street and the gables at the sides" : ""}`
   : view.roof === "zinc" ? "a zinc roof"
   : "a dark flat roof";
 
@@ -418,6 +425,8 @@ function floorKey(level: Level, target: StillTarget, appearance: Appearance, sty
     const pitch = appearance.roofPitch !== undefined ? effectiveRoofPitch(appearance) : undefined;
     const chosen = [appearance.wallColour && takesWallColour(appearance.exterior) ? appearance.wallColour : null, appearance.doorColour ?? null, pitch ?? null];
     const extra = chosen.some((c) => c !== null) ? [chosen] : [];
+    // The gables' facing too, only once set on a gabled roof.
+    const gables = appearance.roofForm === "gabled" && appearance.gableFacing ? [`gables:${appearance.gableFacing}`] : [];
     // The exterior model (own facings, window styles, shutters, elements) enters only once used, so older photos stay current.
     const facings = Object.values(level.walls)
       .filter((w) => w.role === "external" && w.finish)
@@ -431,7 +440,7 @@ function floorKey(level: Level, target: StillTarget, appearance: Appearance, sty
       .map((e) => [e.kind, e.wallId, r2(e.offset), r2(e.width), "depth" in e ? r2(e.depth) : null, "roof" in e ? e.roof : null, e.kind === "chimney" ? (e.finish ?? null) : null])
       .sort();
     const model = facings.length || windows.length || elements.length ? [[facings, windows, elements]] : [];
-    return hash(JSON.stringify(["exterior", outline, openings, level.rearWallId, appearance.exterior, appearance.frames, appearance.roof, ...form, ...style, ...extra, ...model]));
+    return hash(JSON.stringify(["exterior", outline, openings, level.rearWallId, appearance.exterior, appearance.frames, appearance.roof, ...form, ...style, ...extra, ...gables, ...model]));
   }
   const room = level.rooms[target.roomId];
   const region = roomRegion(level, target.roomId);

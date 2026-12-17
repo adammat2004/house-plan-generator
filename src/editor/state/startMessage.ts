@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { agentPhotoSchema, type AgentPhoto } from "@/domain/agent/request";
 
 /**
@@ -7,11 +8,26 @@ import { agentPhotoSchema, type AgentPhoto } from "@/domain/agent/request";
  * sessionStorage, so it never outlasts the tab and a reload doesn't resend it.
  */
 export interface StartMessage {
-  text: string;
+  /** What they typed, to send to the assistant; absent when only a photo was added and it's already matched. */
+  text?: string;
+  /** A photo for the assistant to match (when Home couldn't read it itself). */
   photo?: AgentPhoto;
+  /** A photo Home already read and matched: what was matched and what wasn't, to show as the chat's opening. */
+  matchedPhoto?: { photo?: AgentPhoto; summary: string; matched: string[]; skipped: string[] };
 }
 
+/** What the chat is asked when only a photo was added. */
+export const PHOTO_ONLY_REQUEST = "Make the outside of my house look like the one in this photo.";
+
 const key = (projectId: string) => `start-message:${projectId}`;
+
+const matchedPhotoSchema = z.object({
+  /** Dropped when storage is too small for it; the match still shows. */
+  photo: agentPhotoSchema.optional(),
+  summary: z.string().max(600),
+  matched: z.array(z.string().max(300)).max(30),
+  skipped: z.array(z.string().max(300)).max(30),
+});
 
 /** Saves the message for the project. A photo too large for storage is dropped rather than losing the words. */
 export function saveStartMessage(projectId: string, message: StartMessage): void {
@@ -19,7 +35,9 @@ export function saveStartMessage(projectId: string, message: StartMessage): void
     sessionStorage.setItem(key(projectId), JSON.stringify(message));
   } catch {
     try {
-      sessionStorage.setItem(key(projectId), JSON.stringify({ text: message.text }));
+      // Without the photos, which are what's large.
+      const { text, matchedPhoto } = message;
+      sessionStorage.setItem(key(projectId), JSON.stringify({ ...(text ? { text } : {}), ...(matchedPhoto ? { matchedPhoto: { ...matchedPhoto, photo: undefined } } : {}) }));
     } catch {
       // Storage blocked: the project still opens, without its first message.
     }
@@ -37,10 +55,12 @@ export function takeStartMessage(projectId: string): StartMessage | null {
   }
   if (!raw) return null;
   try {
-    const value = JSON.parse(raw) as { text?: unknown; photo?: unknown };
-    if (typeof value.text !== "string" || !value.text.trim()) return null;
+    const value = JSON.parse(raw) as { text?: unknown; photo?: unknown; matchedPhoto?: unknown };
+    const text = typeof value.text === "string" && value.text.trim() ? value.text : undefined;
     const photo = agentPhotoSchema.safeParse(value.photo);
-    return { text: value.text, ...(photo.success ? { photo: photo.data } : {}) };
+    const matched = matchedPhotoSchema.safeParse(value.matchedPhoto);
+    if (!text && !matched.success) return null;
+    return { ...(text ? { text } : {}), ...(photo.success ? { photo: photo.data } : {}), ...(matched.success ? { matchedPhoto: matched.data } : {}) };
   } catch {
     return null;
   }

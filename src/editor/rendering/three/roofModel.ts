@@ -1,3 +1,4 @@
+import { ridgeAlongX } from "@/domain/exterior/facing";
 import { offsetRing } from "@/domain/geometry/outline";
 import { pointInRing, rectToPolygon, union, type MultiPolygon, type Ring } from "@/domain/geometry/polygons";
 import type { Rect } from "@/domain/geometry/vector";
@@ -103,12 +104,15 @@ export function hippedRoof(outline: Ring, z0: number, pitch = ROOF_PITCH): RoofP
  * A gabled roof over an outline: each largest rectangle of the outline gets
  * a ridge along its length, eaves standing out on its long sides and gable
  * ends flush with the walls on its short ones (along the street when square).
- * Where wings cross, the higher roof shows, which makes the valleys.
+ * `ridge` turns the ridges of the squarer pieces to run along that axis, so
+ * the gables face the street or the sides as asked; a long wing keeps its
+ * ridge along its length. Where wings cross, the higher roof shows, which
+ * makes the valleys.
  */
-export function gabledRoof(outline: Ring, z0: number, pitch = ROOF_PITCH): RoofPiece[] {
+export function gabledRoof(outline: Ring, z0: number, pitch = ROOF_PITCH, ridge?: "x" | "y"): RoofPiece[] {
   const rects = maximalRects(lines([outline], "x"), lines([outline], "y"), (x, y) => pointInRing(outline, { x, y }));
   return rects.map((r) => {
-    const alongX = r.maxX - r.minX >= r.maxY - r.minY - TINY;
+    const alongX = ridgeAlongX(r.maxX - r.minX, r.maxY - r.minY, ridge);
     const eaves = { minX: !alongX, maxX: !alongX, minY: alongX, maxY: alongX };
     const out = (s: RectSide) => (eaves[s] ? ROOF_OVERHANG : 0);
     return {
@@ -122,8 +126,9 @@ export function gabledRoof(outline: Ring, z0: number, pitch = ROOF_PITCH): RoofP
   });
 }
 
-/** A pitched roof of either form over an outline. */
-export const pitchedRoof = (form: "hipped" | "gabled", outline: Ring, z0: number, pitch = ROOF_PITCH): RoofPiece[] => (form === "gabled" ? gabledRoof(outline, z0, pitch) : hippedRoof(outline, z0, pitch));
+/** A pitched roof of either form over an outline; `ridge` is the preferred ridge axis of a gabled one. */
+export const pitchedRoof = (form: "hipped" | "gabled", outline: Ring, z0: number, pitch = ROOF_PITCH, ridge?: "x" | "y"): RoofPiece[] =>
+  form === "gabled" ? gabledRoof(outline, z0, pitch, ridge) : hippedRoof(outline, z0, pitch);
 
 /** Degrees to the radians the roof functions take. */
 export const pitchRadians = (degrees: number) => (degrees * Math.PI) / 180;

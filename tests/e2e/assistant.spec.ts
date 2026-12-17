@@ -145,23 +145,39 @@ test("without an AI key the chat says so and the quick chat still works", async 
   await expect(page.getByTestId("ai-input")).toBeEnabled();
 });
 
-test("the chat sits beside the house in Layouts, Edit plan and Summary, and says where it can't edit yet", async ({ page }) => {
-  await page.route("**/api/design/agent", (route) => route.fulfill({ json: { available: true } }));
+test("the chat is beside the house on every step, and asking from another step opens the plan", async ({ page }) => {
+  let asked = 0;
+  await page.route("**/api/design/agent", async (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ json: { available: true } });
+    asked++;
+    const { document } = route.request().postDataJSON();
+    return route.fulfill({
+      contentType: "application/x-ndjson",
+      body: ndjson([{ type: "result", result: { reply: "Nothing to change.", document, changes: [], failures: [], unsupported: [], stopped: "done", iterations: 1 } }]),
+    });
+  });
   await openRefine(page);
-  for (const step of ["step-explore", "step-review"]) {
+  for (const step of ["step-explore", "step-review", "step-requirements", "step-map"]) {
     await page.getByTestId(step).click();
     await expect(page.getByTestId("chat-column")).toBeVisible();
-    await expect(page.getByTestId("assistant-step-note")).toContainText("Open a plan");
-    await expect(page.getByTestId("assistant-input")).toBeDisabled();
+    await expect(page.getByTestId("assistant-step-note")).toContainText("Edit plan");
+    await expect(page.getByTestId("assistant-input")).toBeEnabled();
   }
-  // Plot and Rooms have their own panel down the left.
-  for (const step of ["step-requirements", "step-map"]) {
-    await page.getByTestId(step).click();
-    await expect(page.getByTestId("chat-column")).toHaveCount(0);
-  }
-  await page.getByTestId("step-refine").click();
+  // Asked from Plot, the message opens the plan in Edit plan and goes to the assistant there.
+  await page.getByTestId("assistant-input").fill("make the kitchen bigger");
+  await page.getByTestId("assistant-input").press("Enter");
+  await expect(page.getByTestId("step-refine")).toHaveAttribute("aria-current", "step");
   await expect(page.getByTestId("assistant-step-note")).toHaveCount(0);
-  await expect(page.getByTestId("assistant-input")).toBeEnabled();
+  await expect.poll(() => asked).toBe(1);
+});
+
+test("before there are layouts, the chat says to generate them first", async ({ page }) => {
+  await page.route("**/api/design/agent", (route) => route.fulfill({ json: { available: true } }));
+  await freshHome(page);
+  await page.getByTestId("start-rooms").click();
+  await expect(page.getByTestId("chat-column")).toBeVisible();
+  await expect(page.getByTestId("assistant-step-note")).toContainText("Generate layouts first");
+  await expect(page.getByTestId("assistant-input")).toBeDisabled();
 });
 
 test("Exterior: pick a wall, add a porch, and the assistant hears about the wall", async ({ page }) => {

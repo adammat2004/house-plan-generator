@@ -349,7 +349,7 @@ export function CreateBar({ plan, picks }: { plan: PlanDocument | null; picks: R
         <span className="studio-fact">
           Total <strong>{areas ? areaText(areas.total) : "–"}</strong>
         </span>
-        <span className="studio-fact">
+        <span className="studio-fact is-extra">
           Heated <strong>{areas ? areaText(areas.heated) : "–"}</strong>
         </span>
         <span className="studio-fact is-plain">

@@ -178,6 +178,56 @@ test.describe("Home screen and project library", () => {
     await expect(page.getByTestId("assistant-user")).toHaveCount(0);
   });
 
+  test("Design it builds the house from a photo it reads first, then sends the words", async ({ page }) => {
+    const reading = {
+      isHouse: true,
+      summary: "A two-storey farmhouse in white weatherboard with a red door.",
+      storeys: 2,
+      shape: "rectangle",
+      style: "farmhouse",
+      roof: { form: "gabled", finish: "zinc", pitch: 45, gables: "front" },
+      walls: { finish: "weatherboard", colour: "white" },
+      upperWalls: null,
+      accents: [],
+      frames: "black",
+      frontDoor: "red",
+      windows: { style: "grid", shutters: false },
+      porch: { size: "wide", roof: "flat" },
+      chimneys: [{ side: "left" }],
+      dormers: null,
+      notMatched: ["a garage door"],
+    };
+    let read = 0;
+    await page.route("**/api/design/house-photo", (route) => {
+      read++;
+      return route.fulfill({ json: { reading, model: "test" } });
+    });
+    let sent: { text: string; photo?: unknown; appearance?: { roofForm?: string } } | null = null;
+    await page.route("**/api/design/agent", async (route) => {
+      if (route.request().method() === "GET") return route.fulfill({ json: { available: true, model: "test" } });
+      sent = route.request().postDataJSON();
+      const result = { reply: "Noted.", changes: [], failures: [], unsupported: [], document: (sent as unknown as { document: unknown }).document };
+      return route.fulfill({ body: `${JSON.stringify({ type: "result", result })}\n`, headers: { "content-type": "application/x-ndjson" } });
+    });
+    await page.getByTestId("home-brief").fill("Like this, with four bedrooms");
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==", "base64");
+    await page.getByTestId("home-photo-input").setInputFiles({ name: "house.png", mimeType: "image/png", buffer: png });
+    await page.getByTestId("home-design-it").click();
+
+    await expect(page).toHaveURL(/\/editor\?project=/);
+    const turns = page.getByTestId("assistant-turn");
+    await expect(turns.first()).toContainText("white weatherboard with a red door");
+    await expect(turns.first()).toContainText("A 45° gabled zinc roof, gable to the street");
+    await expect(turns.first()).toContainText("A garage door");
+    await expect(page.getByTestId("assistant-photo")).toBeVisible();
+    // The words still go to the chat, without the photo: it's already matched.
+    await expect(turns.nth(1)).toContainText("Noted.");
+    expect(read).toBe(1);
+    expect(sent!.text).toBe("Like this, with four bedrooms");
+    expect(sent!.photo).toBeUndefined();
+    expect(sent!.appearance?.roofForm).toBe("gabled");
+  });
+
   test("explains a missing project instead of opening an empty editor", async ({ page }) => {
     await page.goto("/editor?project=does-not-exist");
     await expect(page.getByTestId("project-unavailable")).toContainText("doesn't exist");

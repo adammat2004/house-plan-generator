@@ -61,6 +61,12 @@ export function partOnScreen(id: string): { x: number; y: number } | null {
   return current?.partOnScreen(id) ?? null;
 }
 
+/** Aims the 3D camera, for tests and close-up screenshots; false with no viewer. */
+export function lookFrom3d(eye: { x: number; y: number; z: number }, at: { x: number; y: number; z: number }): boolean {
+  current?.lookFrom(eye, at);
+  return !!current;
+}
+
 export function endPartPreview() {
   current?.endPreview();
 }

@@ -6,9 +6,11 @@ import { planSuggestions } from "@/domain/design/suggestions";
 import { IconButton } from "@/components/ui/controls";
 import { ChevronLeftIcon, CloseIcon, SendIcon, SparkleIcon, WarningIcon } from "@/components/ui/icons";
 import { useAreaText } from "@/components/units";
-import { assistant, design, editor, editorStores, useAssistantState, useDocumentState, useSessionState } from "../../state/editor";
+import { assistant, design, editor, editorStores, useAssistantState, useDocumentState, useProjectState, useSessionState } from "../../state/editor";
 import { focusOf } from "../../state/outside";
+import { stepAvailable } from "../../state/steps";
 import { chatFolded, inRefine, type Mode } from "../../state/stores";
+import { goToStep } from "../shell/tools";
 import { Turn } from "../assistant/AssistantTab";
 import { Message } from "../designer/AiDesignerPanel";
 
@@ -32,15 +34,34 @@ const INTRO: Record<Mode, string> = {
 };
 
 /**
- * The design chat, docked beside the house in every tab. With the AI
- * assistant set up it's the assistant: each turn's changes land at once as
- * one undo step, listed under the reply with Keep (which saves a version)
- * and Undo. Without it, the built-in quick chat offers options to apply.
- * Changes need a plan open, so the other Plan steps show a note instead.
+ * Where a message goes: straight to the open plan in Edit plan; from any
+ * other step, to the plan in focus, which opens in Edit plan first; nowhere
+ * until there are layouts to change, or when the plan is read-only.
+ */
+type Reach = "open" | "opens" | "none";
+
+/** Sends a message, opening the plan in Edit plan first when it isn't open, so the change happens where it can be seen. */
+function sendFrom(reach: Reach, send: (text: string) => void) {
+  return (text: string) => {
+    if (reach === "opens") goToStep("refine");
+    send(text);
+  };
+}
+
+/**
+ * The design chat, docked beside the house on every step and in every tab.
+ * With the AI assistant set up it's the assistant: each turn's changes land
+ * at once as one undo step, listed under the reply with Keep (which saves a
+ * version) and Undo. Without it, the built-in quick chat offers options to
+ * apply. Changes are made to an open plan, so asking from another step opens
+ * the plan in focus first; before there are layouts, a note says so.
  */
 export function ChatColumn() {
   const mode = useSessionState((s) => s.mode);
-  const canEdit = useSessionState((s) => inRefine(s) && !s.readOnly);
+  const refining = useSessionState(inRefine);
+  const readOnly = useSessionState((s) => s.readOnly);
+  const hasPlans = useProjectState((p) => stepAvailable(p, "refine"));
+  const reach: Reach = readOnly ? "none" : refining ? "open" : hasPlans ? "opens" : "none";
   const available = useAssistantState((s) => s.available);
   useEffect(() => {
     if (assistant.store.getState().available === "unknown") void assistant.checkAvailable();
@@ -70,12 +91,12 @@ export function ChatColumn() {
           </IconButton>
         </span>
       </header>
-      {quick ? <QuickChat mode={mode} canEdit={canEdit} /> : <AssistantChat mode={mode} canEdit={canEdit} />}
+      {quick ? <QuickChat mode={mode} reach={reach} /> : <AssistantChat mode={mode} reach={reach} />}
     </aside>
   );
 }
 
-function AssistantChat({ mode, canEdit }: { mode: Mode; canEdit: boolean }) {
+function AssistantChat({ mode, reach }: { mode: Mode; reach: Reach }) {
   const turns = useAssistantState((s) => s.turns);
   const running = useAssistantState((s) => s.running);
   const pending = useDocumentState(() => assistant.hasPending());
@@ -87,28 +108,28 @@ function AssistantChat({ mode, canEdit }: { mode: Mode; canEdit: boolean }) {
   return (
     <>
       <div className="chat-log" ref={log} aria-live="polite" data-testid="assistant-log">
-        {!canEdit && <NeedsPlan />}
-        {canEdit && !turns.length && <p className="ai-note chat-intro">{INTRO[mode]}</p>}
+        {reach !== "open" && <NeedsPlan reach={reach} />}
+        {reach === "open" && !turns.length && <p className="ai-note chat-intro">{INTRO[mode]}</p>}
         {turns.map((turn) => (
           <Turn key={turn.id} turn={turn} />
         ))}
       </div>
       <Composer
         mode={mode}
-        disabled={!canEdit || pending}
-        placeholder={canEdit && pending ? "Accept or discard the changes first" : undefined}
+        reach={reach}
+        hold={pending ? "Accept or discard the changes first" : undefined}
         busy={running}
         examples={EXAMPLES[mode]}
         label="Ask the assistant"
         testIds={{ input: "assistant-input", send: "assistant-send" }}
-        onSend={(text) => void assistant.ask(text)}
+        onSend={sendFrom(reach, (text) => void assistant.ask(text))}
       />
     </>
   );
 }
 
 /** The built-in chat, for when the AI assistant isn't set up: room changes come back as options to apply. */
-function QuickChat({ mode, canEdit }: { mode: Mode; canEdit: boolean }) {
+function QuickChat({ mode, reach }: { mode: Mode; reach: Reach }) {
   const chat = useSessionState((s) => s.designer.chat);
   const running = useSessionState((s) => s.designer.status === "running");
   const plan = useDocumentState((s) => s.history.present);
@@ -127,8 +148,8 @@ function QuickChat({ mode, canEdit }: { mode: Mode; canEdit: boolean }) {
           </p>
           <p className="ai-note">It can change rooms on the plan. Exterior and interior changes need the assistant.</p>
         </div>
-        {!canEdit && <NeedsPlan />}
-        {canEdit && !chat.length && (
+        {reach !== "open" && <NeedsPlan reach={reach} />}
+        {reach === "open" && !chat.length && (
           <p className="ai-summary" data-testid="ai-summary">
             {areaText(facts.totalArea)} · {facts.bedrooms} bed · {facts.bathrooms} bath{facts.storeys ? ` · ${facts.storeys} storeys` : ""}
           </p>
@@ -140,22 +161,39 @@ function QuickChat({ mode, canEdit }: { mode: Mode; canEdit: boolean }) {
       </div>
       <Composer
         mode={mode}
-        disabled={!canEdit}
+        reach={reach}
         busy={running}
-        examples={mode === "plan" ? planSuggestions(plan).slice(0, 3) : []}
+        examples={mode === "plan" && reach === "open" ? planSuggestions(plan).slice(0, 3) : []}
         label="Tell me what you want to change"
         testIds={{ input: "ai-input", send: "ai-send" }}
-        onSend={(text) => void design.ask(text)}
+        onSend={sendFrom(reach, (text) => void design.ask(text))}
       />
     </>
   );
 }
 
-function NeedsPlan() {
+function NeedsPlan({ reach }: { reach: Reach }) {
+  const focus = useSessionState((s) => s.designer.focusPlanId);
+  const label = useProjectState((p) => p.plans.find((plan) => plan.id === (focus ?? p.activePlanId))?.label);
+  const readOnly = useSessionState((s) => s.readOnly);
+  if (reach === "opens") {
+    return (
+      <div className="assistant-unavailable" data-testid="assistant-step-note">
+        <p>Ask me for a change from here.</p>
+        <p className="ai-note">I&apos;ll open {label ? `“${label}”` : "the plan"} in Edit plan and change it there, so you can see what I did.</p>
+      </div>
+    );
+  }
   return (
     <div className="assistant-unavailable" data-testid="assistant-step-note">
-      <p>Open a plan to make changes.</p>
-      <p className="ai-note">I change an open plan: pick a layout, or go to Edit plan, and ask me there.</p>
+      {readOnly ? (
+        <p>This plan is read-only here.</p>
+      ) : (
+        <>
+          <p>Generate layouts first.</p>
+          <p className="ai-note">Once there&apos;s a plan, ask me for changes from any step.</p>
+        </>
+      )}
     </div>
   );
 }
@@ -177,8 +215,8 @@ function TalkingAbout() {
 
 function Composer({
   mode,
-  disabled,
-  placeholder,
+  reach,
+  hold,
   busy,
   examples,
   label,
@@ -186,8 +224,8 @@ function Composer({
   onSend,
 }: {
   mode: Mode;
-  disabled: boolean;
-  placeholder?: string;
+  reach: Reach;
+  hold?: string;
   busy: boolean;
   examples: string[];
   label: string;
@@ -195,6 +233,7 @@ function Composer({
   onSend: (text: string) => void;
 }) {
   const [text, setText] = useState("");
+  const disabled = reach === "none" || !!hold;
   const send = (value = text) => {
     if (!value.trim() || busy || disabled) return;
     setText("");
@@ -221,7 +260,7 @@ function Composer({
       >
         <textarea
           aria-label={label}
-          placeholder={placeholder ?? (disabled ? "Open a plan to make changes" : PLACEHOLDER[mode])}
+          placeholder={hold ?? (disabled ? "Generate layouts to make changes" : reach === "opens" ? "Ask for a change to the plan" : PLACEHOLDER[mode])}
           rows={2}
           value={text}
           maxLength={1000}

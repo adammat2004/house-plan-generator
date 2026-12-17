@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import type { HouseBrief } from "../brief/schema";
 import type { Id, PlanDocument } from "../plan/types";
+import type { Appearance } from "../project/schema";
 
 /**
  * The agent's tools are the only way it changes a plan. Each one runs the
@@ -16,6 +17,8 @@ export interface ToolContext {
   /** The plan as it stands after the tools that already ran this turn. */
   document: PlanDocument;
   brief: HouseBrief;
+  /** The house-wide look (wall finish and colour, frames, door, roof) after the tools that already ran this turn. */
+  appearance: Appearance;
   /** Unique per tool call; prefix for every id the call creates. */
   idPrefix: string;
 }
@@ -31,6 +34,8 @@ export type ToolOutcome =
       roomIds: Id[];
       /** Facts the model needs next (ids of rooms the call created). */
       data?: Record<string, unknown>;
+      /** The new house-wide look, when the call changed it. */
+      appearance?: Appearance;
     }
   | { ok: true; kind: "unsupported"; request: string; reason: string }
   | { ok: false; code: string; message: string };
@@ -67,6 +72,8 @@ export type AgentEvent = { type: "thinking" } | { type: "tool"; name: string; ok
 export interface AgentTurnResult {
   reply: string;
   document: PlanDocument;
+  /** The house-wide look after the turn; present only when a tool changed it. */
+  appearance?: Appearance;
   changes: AgentChange[];
   failures: AgentFailure[];
   unsupported: AgentUnsupported[];

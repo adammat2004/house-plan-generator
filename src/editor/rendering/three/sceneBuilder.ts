@@ -14,6 +14,7 @@ import type { FurnitureTone } from "./furnitureModel";
 import { modelFurnitureColour } from "../scene/style";
 import type { FurnitureModels } from "./furnitureAssets";
 import type { Box, HouseModel } from "./houseModel";
+import { makeSurface, worldUVs, type Surface, type SurfaceId } from "./materialTextures";
 import { roofSurfaces, type P3, type RoofPiece } from "./roofModel";
 
 /**
@@ -53,17 +54,51 @@ export interface LightTarget {
 
 /** Floors in 3D are painted at this density, px per metre. */
 const FLOOR_DENSITY = 256;
-/** Metres of wall per repeat of a textured exterior finish. */
-const WALL_TILE = 1.2;
+
+/** The drawn surface for each outside wall finish; finishes not listed stay a plain colour. */
+const FACING_SURFACE: Partial<Record<Appearance["exterior"], SurfaceId>> = {
+  brick: "brick",
+  painted_brick: "painted_brick",
+  stone: "stone",
+  timber: "timber",
+  weatherboard: "weatherboard",
+  white_render: "render",
+  dark_render: "render",
+};
+/** Facings whose surface is a near-white texture the wall colour tints; the rest carry their own colours. */
+const TINTED_SURFACE = new Set<SurfaceId>(["painted_brick", "render", "weatherboard", "membrane"]);
+const ROOF_SURFACE: Partial<Record<Appearance["roof"], SurfaceId>> = { slate: "slate", tile: "clay_tile", zinc: "zinc", membrane: "membrane", shingle: "shingle" };
+
+/** A material and, when it's textured, the tile size its UVs are laid at. */
+interface Finish {
+  material: THREE.Material;
+  size: [number, number] | null;
+}
 
 /** Pattern textures, made once per owner and shared by its materials. */
 export class TextureCache {
   private readonly made = new Map<string, THREE.Texture | null>();
 
-  get(kind: "brick" | "timber" | "painted_brick" | "stone" | "fade"): THREE.Texture | null {
-    if (!this.made.has(kind)) this.made.set(kind, kind === "fade" ? fadeTexture() : patternTexture(kind));
+  get(kind: "fade"): THREE.Texture | null {
+    if (!this.made.has(kind)) this.made.set(kind, fadeTexture());
     return this.made.get(kind) ?? null;
   }
+
+  /** A facing or roof surface: colour and normal maps at real-world scale. */
+  surface(id: SurfaceId): Surface | null {
+    const key = `surface:${id}`;
+    if (!this.made.has(key)) {
+      const made = makeSurface(id);
+      this.made.set(key, made?.map ?? null);
+      if (made) {
+        this.made.set(`${key}:normal`, made.normalMap);
+        this.surfaces.set(id, made);
+      }
+    }
+    return this.surfaces.get(id) ?? null;
+  }
+
+  private readonly surfaces = new Map<SurfaceId, Surface>();
 
   /** A floor finish as on the plan, one texture repeat per tile (floor UVs are in metres). */
   floor(finish: FinishId | OutdoorId): THREE.Texture | null {
@@ -91,6 +126,7 @@ export class TextureCache {
   dispose() {
     for (const t of this.made.values()) t?.dispose();
     this.made.clear();
+    this.surfaces.clear();
   }
 }
 
@@ -122,65 +158,6 @@ const LIGHTS: Record<Lighting, { azimuth: number; elevation: number; sun: string
   night: { azimuth: 210, elevation: 40, sun: "#9fb4d8", sunPower: 0.35, sky: "#2a3550", ground: "#141821", hemi: 0.35, background: "#1c2230" },
 };
 
-/** Tiled canvas textures for the finishes that aren't plain colours. */
-function patternTexture(kind: "brick" | "timber" | "painted_brick" | "stone"): THREE.CanvasTexture | null {
-  if (typeof document === "undefined") return null;
-  const canvas = document.createElement("canvas");
-  canvas.width = 128;
-  canvas.height = 128;
-  const g = canvas.getContext("2d");
-  if (!g) return null;
-  if (kind === "brick") {
-    g.fillStyle = "#d8cfc2";
-    g.fillRect(0, 0, 128, 128);
-    for (let row = 0; row < 8; row++) {
-      for (let col = -1; col < 4; col++) {
-        const shade = 140 + ((row * 7 + col * 13) % 5) * 9;
-        g.fillStyle = `rgb(${shade + 20}, ${shade * 0.55}, ${shade * 0.42})`;
-        g.fillRect(col * 32 + (row % 2) * 16 + 1, row * 16 + 1, 30, 14);
-      }
-    }
-  } else if (kind === "painted_brick") {
-    // Near-white, so the wall colour tints it; the mortar lines stay a touch darker.
-    g.fillStyle = "#bdbab3";
-    g.fillRect(0, 0, 128, 128);
-    for (let row = 0; row < 8; row++) {
-      for (let col = -1; col < 4; col++) {
-        const shade = 244 - ((row * 7 + col * 13) % 5) * 4;
-        g.fillStyle = `rgb(${shade}, ${shade}, ${shade})`;
-        g.fillRect(col * 32 + (row % 2) * 16 + 1, row * 16 + 1, 30, 14);
-      }
-    }
-  } else if (kind === "stone") {
-    g.fillStyle = "#8c867b";
-    g.fillRect(0, 0, 128, 128);
-    const courses = [22, 34, 26, 46];
-    let y = 0;
-    courses.forEach((h, c) => {
-      let x = -(c * 19) % 40;
-      for (let k = 0; x < 128; k++) {
-        const w = 30 + ((c * 5 + k * 11) % 4) * 9;
-        const shade = 150 + ((c * 17 + k * 29) % 6) * 9;
-        g.fillStyle = `rgb(${shade}, ${shade - 6}, ${shade - 16})`;
-        g.fillRect(x + 1.5, y + 1.5, w - 3, h - 3);
-        x += w;
-      }
-      y += h;
-    });
-  } else {
-    for (let i = 0; i < 8; i++) {
-      g.fillStyle = i % 2 ? "#8a6847" : "#7f5f40";
-      g.fillRect(i * 16, 0, 16, 128);
-      g.fillStyle = "#4e3a28";
-      g.fillRect(i * 16, 0, 1.5, 128);
-    }
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
 /** Opaque in the middle, clear at the rim: the ground's alpha map, so the site melts into the sky. */
 function fadeTexture(): THREE.CanvasTexture | null {
   if (typeof document === "undefined") return null;
@@ -195,27 +172,6 @@ function fadeTexture(): THREE.CanvasTexture | null {
   g.fillStyle = gradient;
   g.fillRect(0, 0, 256, 256);
   return new THREE.CanvasTexture(canvas);
-}
-
-/** Box UVs in metres ÷ tile size, so patterns keep their scale on any wall. */
-function worldUVs(geometry: THREE.BoxGeometry, l: number, h: number, d: number, tile: number) {
-  const uv = geometry.attributes.uv as THREE.BufferAttribute;
-  // Faces in BoxGeometry order: +x, −x, +y, −y, +z, −z; four vertices each.
-  const dims: Array<[number, number]> = [
-    [d, h],
-    [d, h],
-    [l, d],
-    [l, d],
-    [l, h],
-    [l, h],
-  ];
-  for (let face = 0; face < 6; face++) {
-    for (let v = 0; v < 4; v++) {
-      const i = face * 4 + v;
-      uv.setXY(i, (uv.getX(i) * dims[face][0]) / tile, (uv.getY(i) * dims[face][1]) / tile);
-    }
-  }
-  uv.needsUpdate = true;
 }
 
 /** Flat shapes on the plan raised into slabs `height` tall, standing at `y`; their texture, if any, is laid in metres. */
@@ -239,37 +195,51 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
   const floors: THREE.Mesh[] = [];
   const { appearance } = opts;
   const std = (color: string, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.92, metalness: 0, ...extra });
-  const interior = std(PLAN_THEME.paper);
-  const top = std(PLAN_THEME.wallFill);
+  // Inside faces sit a hair behind in depth, so where one meets an outside face at an edge
+  // (a window's reveal against the wall's face) the outside face wins, with no flickering line.
+  const behind = { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 };
+  const interior = std(PLAN_THEME.paper, behind);
+  const top = std(PLAN_THEME.wallFill, behind);
+  /** A textured material: the surface's maps at true scale, tinted where the surface takes a colour. */
+  const surfaced = (id: SurfaceId | undefined, tint: string, extra: THREE.MeshStandardMaterialParameters = {}): Finish | null => {
+    const surface = id ? textures.surface(id) : null;
+    if (!id || !surface) return null;
+    const material = std(TINTED_SURFACE.has(id) ? tint : "#ffffff", {
+      map: surface.map,
+      normalMap: surface.normalMap,
+      normalScale: new THREE.Vector2(surface.normalScale, surface.normalScale),
+      roughness: surface.roughness,
+      metalness: surface.metalness ?? 0,
+      ...extra,
+    });
+    return { material, size: surface.size };
+  };
   // A facing: brick, timber and stone show their own colours; painted finishes take the chosen wall colour.
-  const facings = new Map<string, { material: THREE.Material; tiled: boolean }>();
-  const facing = (finish: Appearance["exterior"], colour: Appearance["wallColour"]) => {
+  const facings = new Map<string, Finish>();
+  const facing = (finish: Appearance["exterior"], colour: Appearance["wallColour"]): Finish => {
     const key = `${finish}/${colour ?? ""}`;
     let made = facings.get(key);
     if (!made) {
-      const patterned = finish === "brick" || finish === "timber" || finish === "painted_brick" || finish === "stone";
-      const map = patterned ? textures.get(finish) : null;
       const tint = colour && takesWallColour(finish) ? WALL_COLOUR[colour] : EXTERIOR[finish];
-      made = { material: std(map ? (finish === "painted_brick" ? tint : "#ffffff") : tint, map ? { map } : {}), tiled: !!map };
+      made = surfaced(FACING_SURFACE[finish], tint) ?? { material: std(tint), size: null };
       facings.set(key, made);
     }
     return made;
   };
   const house = facing(appearance.exterior, appearance.wallColour);
-  const exterior = house.material;
-  const exteriorMap = house.tiled;
-  const frame = std(FRAMES[appearance.frames], { roughness: 0.6 });
-  const glass = new THREE.MeshStandardMaterial({ color: "#a9c7da", transparent: true, opacity: 0.32, roughness: 0.05, metalness: 0.2, depthWrite: false });
+  const frame = std(FRAMES[appearance.frames], { roughness: 0.45 });
+  // Glass: dark and reflective from outside, as windows look by day; the sky shows in it from the environment.
+  const glass = new THREE.MeshPhysicalMaterial({ color: "#7f97a6", transparent: true, opacity: 0.45, roughness: 0.04, metalness: 0, reflectivity: 0.6, envMapIntensity: 1.6, depthWrite: false });
   const door = std("#eee8de", { roughness: 0.8 });
   const frontDoor = std(DOOR_COLOUR[appearance.doorColour ?? "white"], { roughness: 0.55 });
-  const roof = std(ROOF[appearance.roof], { roughness: 0.75, metalness: appearance.roof === "zinc" ? 0.4 : 0 });
+  const roofFinish: Finish = surfaced(ROOF_SURFACE[appearance.roof], ROOF[appearance.roof]) ?? { material: std(ROOF[appearance.roof], { roughness: 0.75, metalness: appearance.roof === "zinc" ? 0.4 : 0 }), size: null };
   const stair = std("#c9ab84", { roughness: 0.8 });
   const deck = std(SITE_THEME.paving, { roughness: 0.9 });
   const pot = std("#a45f45", { roughness: 0.8 });
 
   const paints = new Map<RoomPaint, THREE.Material>();
   const paint = (colour: RoomPaint) => {
-    if (!paints.has(colour)) paints.set(colour, std(PAINT_SWATCH[colour].shade));
+    if (!paints.has(colour)) paints.set(colour, std(PAINT_SWATCH[colour].shade, behind));
     return paints.get(colour)!;
   };
 
@@ -297,13 +267,13 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
   for (const box of model.boxes) {
     if (box.furnitureId && modelled.has(box.furnitureId)) continue;
     const own = box.finish ? facing(box.finish.exterior, box.finish.colour) : null;
-    const mesh = boxMesh(box, { interior, top, exterior: own?.material ?? exterior, paint, exteriorTiled: own ? own.tiled : exteriorMap, frame, glass, door, frontDoor, outsideWalls: model.externalWallIds, roof, stair, deck, pot, furniture: furnitureMaterial });
+    const mesh = boxMesh(box, { interior, top, exterior: own ?? house, paint, frame, glass, door, frontDoor, outsideWalls: model.externalWallIds, roof: roofFinish, stair, deck, pot, furniture: furnitureMaterial });
     // What a click on it picks: a porch, chimney or dormer, or the outside wall it's part of.
     if (box.elementId) mesh.userData.elementId = box.elementId;
     else if (box.outward && box.wallId) mesh.userData.outsideWallId = box.wallId;
     group.add(mesh);
   }
-  if (model.roofs?.length) group.add(roofMesh(model.roofs, roof, frame, exterior, exteriorMap));
+  if (model.roofs?.length) group.add(roofMesh(model.roofs, roofFinish, frame, house));
   // Each porch's and dormer's roof on its own, so it can be picked and moved with the rest of it.
   const elementRoofs = new Map<string, RoofPiece[]>();
   for (const piece of model.elementRoofs ?? []) {
@@ -311,7 +281,7 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
     elementRoofs.set(key, [...(elementRoofs.get(key) ?? []), piece]);
   }
   for (const [elementId, pieces] of elementRoofs) {
-    const mesh = roofMesh(pieces, roof, frame, exterior, exteriorMap);
+    const mesh = roofMesh(pieces, roofFinish, frame, house);
     if (elementId) mesh.traverse((o) => (o.userData.elementId = elementId));
     group.add(mesh);
   }
@@ -420,16 +390,15 @@ function boxMesh(
   m: {
     interior: THREE.Material;
     top: THREE.Material;
-    exterior: THREE.Material;
+    exterior: Finish;
     paint: (colour: RoomPaint) => THREE.Material;
-    exteriorTiled: boolean;
     frame: THREE.Material;
     glass: THREE.Material;
     door: THREE.Material;
     /** Doors in an outside wall. */
     frontDoor: THREE.Material;
     outsideWalls?: ReadonlySet<string>;
-    roof: THREE.Material;
+    roof: Finish;
     stair: THREE.Material;
     deck: THREE.Material;
     pot: THREE.Material;
@@ -437,6 +406,9 @@ function boxMesh(
   },
 ): THREE.Mesh {
   const geometry = new THREE.BoxGeometry(box.length, box.height, box.depth);
+  const exterior = m.exterior.material;
+  /** The finish whose texture this box shows, so its UVs are laid for it. */
+  let textured: Finish | null = null;
   let material: THREE.Material | THREE.Material[];
   if (box.kind === "wall" || box.kind === "lintel" || box.kind === "sill") {
     // Faces: +x, −x, +y, −y, +z, −z. Tops are drawn dark, as on the plan; the outside face takes the exterior finish.
@@ -449,27 +421,49 @@ function boxMesh(
       const alongX = box.outward.x * c + box.outward.y * s;
       const alongZ = box.outward.x * s - box.outward.y * c;
       const face = Math.abs(alongZ) >= Math.abs(alongX) ? (alongZ > 0 ? 4 : 5) : alongX > 0 ? 0 : 1;
-      faces[face] = m.exterior;
-      if (m.exteriorTiled) worldUVs(geometry, box.length, box.height, box.depth, WALL_TILE);
+      faces[face] = exterior;
+      // Reveals round windows and doors are the outside finish too, as built: the jambs, the head and the sill.
+      if (face >= 4) faces[0] = faces[1] = exterior;
+      if (box.kind === "lintel") faces[3] = exterior;
+      if (box.kind === "sill") faces[2] = exterior;
+      textured = m.exterior;
     }
     material = faces;
+    // Ends buried in the wall they meet aren't drawn: they'd flicker against that wall's faces.
+    if (box.buried) geometry.groups = geometry.groups.filter((g) => !((g.materialIndex === 1 && box.buried![0]) || (g.materialIndex === 0 && box.buried![1])));
   } else if (box.kind === "furniture") material = m.furniture(box.tone ?? "white", box.style);
   else if (box.kind === "cladding") {
-    material = m.exterior;
-    if (m.exteriorTiled) worldUVs(geometry, box.length, box.height, box.depth, WALL_TILE);
+    material = exterior;
+    textured = m.exterior;
   } else if (box.kind === "trim") material = m.frame;
   else if (box.kind === "shutter") material = m.frontDoor;
   else if (box.kind === "deck") material = m.deck;
   else if (box.kind === "pot") material = m.pot;
-  else if (box.kind === "parapet") material = [m.exterior, m.exterior, m.top, m.exterior, m.exterior, m.exterior];
+  else if (box.kind === "parapet") {
+    material = [exterior, exterior, m.top, exterior, exterior, exterior];
+    textured = m.exterior;
+  }
   // The floor between storeys shows as a band of the outside finish; its underside is the ceiling below.
-  else if (box.kind === "slab") material = [m.exterior, m.exterior, m.interior, m.interior, m.exterior, m.exterior];
+  else if (box.kind === "slab") {
+    material = [exterior, exterior, m.interior, m.interior, exterior, exterior];
+    textured = m.exterior;
+  }
   else if (box.kind === "stair") material = m.stair;
   else if (box.kind === "balustrade") material = m.frame;
-  else material = box.kind === "glass" ? m.glass : box.kind === "frame" ? m.frame : box.kind === "door" ? (box.wallId && m.outsideWalls?.has(box.wallId) ? m.frontDoor : m.door) : m.roof;
+  else if (box.kind === "glass") material = m.glass;
+  else if (box.kind === "frame") material = m.frame;
+  else if (box.kind === "door") material = box.wallId && m.outsideWalls?.has(box.wallId) ? m.frontDoor : m.door;
+  else {
+    material = m.roof.material;
+    textured = m.roof;
+  }
   const mesh = new THREE.Mesh(geometry, material);
   mesh.position.set(box.center.x, box.z0 + box.height / 2, -box.center.y);
   mesh.rotation.y = box.angle;
+  if (textured?.size) {
+    mesh.updateMatrix();
+    worldUVs(geometry, mesh.matrix, textured.size);
+  }
   mesh.castShadow = box.kind !== "glass" && box.tone !== "glass";
   mesh.receiveShadow = true;
   return mesh;
@@ -481,14 +475,31 @@ function boxMesh(
  * `roofSurfaces`; where faces of different planes run into each other the
  * higher shows, which makes the valleys.
  */
-function roofMesh(pieces: readonly RoofPiece[], material: THREE.Material, trim: THREE.Material, wall: THREE.Material, wallTiled: boolean): THREE.Group {
+function roofMesh(pieces: readonly RoofPiece[], roof: Finish, trim: THREE.Material, wall: Finish): THREE.Group {
   const surfaces = roofSurfaces(pieces);
   const main: number[] = [];
+  const mainUV: number[] = [];
   const edge: number[] = [];
   const gable: number[] = [];
   const push = (out: number[], a: P3, b: P3, c: P3) => out.push(a.x, a.z, -a.y, b.x, b.z, -b.y, c.x, c.z, -c.y);
+  /**
+   * Roof UVs in metres ÷ tile size: across the slope along the eaves, and
+   * up it by the distance climbed on the slope itself, so courses of slates
+   * run level and keep their size however steep the roof.
+   */
+  const slopeUV = (a: number, b: number) => {
+    const g = Math.hypot(a, b);
+    const up = g > 1e-9 ? { x: a / g, y: b / g } : { x: 0, y: 1 };
+    const stretch = Math.sqrt(1 + g * g);
+    const [w, h] = roof.size ?? [1, 1];
+    return (p: P3) => [(p.x * up.y - p.y * up.x) / w, ((p.x * up.x + p.y * up.y) * stretch) / h];
+  };
+  const pushMain = (uvOf: (p: P3) => number[], a: P3, b: P3, c: P3) => {
+    push(main, a, b, c);
+    for (const p of [a, b, c]) mainUV.push(...uvOf(p));
+  };
   /** Flat polygons as triangles facing up (or down), lifted onto z(x, y). */
-  const fill = (polygons: MultiPolygon, z: (x: number, y: number) => number, up: boolean) => {
+  const fill = (polygons: MultiPolygon, z: (x: number, y: number) => number, up: boolean, uvOf: (p: P3) => number[]) => {
     for (const polygon of polygons) {
       const contour = polygon.outer.map((p) => new THREE.Vector2(p.x, p.y));
       const holes = polygon.holes.map((h) => h.map((p) => new THREE.Vector2(p.x, p.y)));
@@ -496,14 +507,15 @@ function roofMesh(pieces: readonly RoofPiece[], material: THREE.Material, trim: 
       for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(contour, holes)) {
         const [a, b, c] = [all[i], all[j], all[k]].map((v) => ({ x: v.x, y: v.y, z: z(v.x, v.y) }));
         const ccw = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) > 0;
-        if (ccw === up) push(main, a, b, c);
-        else push(main, a, c, b);
+        if (ccw === up) pushMain(uvOf, a, b, c);
+        else pushMain(uvOf, a, c, b);
       }
     }
   };
-  for (const slope of surfaces.slopes) fill(slope.polygons, (x, y) => slope.a * x + slope.b * y + slope.c, true);
-  for (const soffit of surfaces.soffits) fill(soffit.polygons, () => soffit.z, false);
-  for (const [a, b, c] of surfaces.ends) push(main, a, b, c);
+  const flatUV = slopeUV(0, 0);
+  for (const slope of surfaces.slopes) fill(slope.polygons, (x, y) => slope.a * x + slope.b * y + slope.c, true, slopeUV(slope.a, slope.b));
+  for (const soffit of surfaces.soffits) fill(soffit.polygons, () => soffit.z, false, flatUV);
+  for (const [a, b, c] of surfaces.ends) pushMain(flatUV, a, b, c);
   for (const [a, b, c] of surfaces.gables) push(gable, a, b, c);
   for (const f of surfaces.fascias) {
     const [a0, b0, b1, a1] = [{ ...f.a, z: f.z0 }, { ...f.b, z: f.z0 }, { ...f.b, z: f.z1 }, { ...f.a, z: f.z1 }];
@@ -511,21 +523,18 @@ function roofMesh(pieces: readonly RoofPiece[], material: THREE.Material, trim: 
     push(edge, a0, b1, a1);
   }
   const group = new THREE.Group();
-  for (const [positions, mat] of [
-    [main, material],
-    [edge, trim],
-    [gable, wall],
+  for (const [positions, mat, size, uv] of [
+    [main, roof.material, roof.size, mainUV],
+    [edge, trim, null, null],
+    [gable, wall.material, wall.size, null],
   ] as const) {
     if (!positions.length) continue;
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-    // Gable ends tile the wall finish as the walls do: along the face and up, in metres.
-    if (mat === wall && wallTiled) {
-      const uv: number[] = [];
-      for (let i = 0; i < positions.length; i += 3) uv.push((positions[i] - positions[i + 2]) / WALL_TILE, positions[i + 1] / WALL_TILE);
-      geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-    }
     geometry.computeVertexNormals();
+    if (uv && size) geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    // Gable ends lay the wall finish as the walls do, so the courses carry on up into them.
+    else if (size) worldUVs(geometry, new THREE.Matrix4(), size);
     const mesh = new THREE.Mesh(geometry, mat);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -578,12 +587,63 @@ export function clearGroup(group: THREE.Group, textures: TextureCache) {
   group.clear();
 }
 
+/** Each renderer's sky reflections, one per light and sky, made once. */
+const environments = new WeakMap<THREE.WebGLRenderer, Map<string, THREE.Texture>>();
+
+/**
+ * The sky as an environment map: what glass, zinc and every surface's sheen
+ * reflect, and a soft fill light from all round. A gradient dome, bright at
+ * the horizon, the ground's colour below, prefiltered once per look.
+ */
+function skyEnvironment(renderer: THREE.WebGLRenderer, key: string, sky: string, horizon: string, ground: string): THREE.Texture | null {
+  let made = environments.get(renderer);
+  if (!made) environments.set(renderer, (made = new Map()));
+  const hit = made.get(key);
+  if (hit) return hit;
+  try {
+    const dome = new THREE.SphereGeometry(10, 32, 16);
+    const colours: number[] = [];
+    const [top, middle, bottom] = [sky, horizon, ground].map((c) => new THREE.Color(c));
+    const position = dome.attributes.position;
+    const c = new THREE.Color();
+    for (let i = 0; i < position.count; i++) {
+      const y = position.getY(i) / 10;
+      if (y >= 0) c.copy(middle).lerp(top, Math.pow(y, 0.6));
+      else c.copy(middle).lerp(bottom, Math.min(1, -y * 4));
+      colours.push(c.r, c.g, c.b);
+    }
+    dome.setAttribute("color", new THREE.Float32BufferAttribute(colours, 3));
+    const scene = new THREE.Scene();
+    const material = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide });
+    scene.add(new THREE.Mesh(dome, material));
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const texture = pmrem.fromScene(scene, 0.02).texture;
+    pmrem.dispose();
+    dome.dispose();
+    material.dispose();
+    made.set(key, texture);
+    return texture;
+  } catch {
+    return null;
+  }
+}
+
+/** Frees a renderer's sky reflections, when it goes. */
+export function disposeEnvironments(renderer: THREE.WebGLRenderer) {
+  for (const texture of environments.get(renderer)?.values() ?? []) texture.dispose();
+  environments.delete(renderer);
+}
+
 export function applyLighting(target: LightTarget, model: HouseModel | null, state: LightOptions, textures: TextureCache) {
   const preset = LIGHTS[state.lighting];
   const overcast = state.sky === "overcast";
+  const horizon = new THREE.Color(overcast ? "#d9dcdf" : preset.background).lerp(new THREE.Color("#ffffff"), state.lighting === "night" ? 0 : 0.3);
+  target.scene.environment = skyEnvironment(target.renderer, `${state.lighting}/${state.sky}`, overcast ? "#c9ced3" : preset.sky, `#${horizon.getHexString()}`, preset.ground);
+  target.scene.environmentIntensity = state.lighting === "night" ? 0.25 : overcast ? 0.7 : 0.55;
   target.hemi.color.set(preset.sky);
   target.hemi.groundColor.set(preset.ground);
-  target.hemi.intensity = preset.hemi * (overcast ? 1.25 : 1);
+  // The sky's environment fills in from all round now, so the hemisphere light gives a little less.
+  target.hemi.intensity = preset.hemi * (overcast ? 1.25 : 1) * 0.75;
   target.sun.color.set(preset.sun);
   target.sun.intensity = preset.sunPower * (overcast ? 0.35 : 1);
   target.sun.castShadow = state.shadows && !overcast;
