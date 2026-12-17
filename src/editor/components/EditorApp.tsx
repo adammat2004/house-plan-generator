@@ -343,8 +343,7 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
         }}
       />
       <div className={`workspace-body is-${mode}`}>
-      {/* Plot and Rooms have their own panel down the left, and nothing yet for the chat to change. */}
-      {!phone && (workspace === "design" || workspace === "review") && <ChatColumn />}
+      {!phone && <ChatColumn />}
       <div className="workspace-centre">
       <PlanBar />
       <main

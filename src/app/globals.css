@@ -4905,6 +4905,8 @@ button.action-row:hover:not(:disabled),
    the canvas controls along the top, a 3D card on the right, Create at the bottom. */
 .rooms-step.studio {
   display: block;
+  /* Its width, less the chat beside it, decides how much the Create bar shows. */
+  container: studio / inline-size;
 }
 
 .studio .rooms-preview {
@@ -5473,6 +5475,14 @@ button.action-row:hover:not(:disabled),
   }
 
   .studio-fact.is-plain {
+    display: none;
+  }
+}
+
+/* With the chat open beside it, the Create bar keeps to the essentials. */
+@container studio (max-width: 1180px) {
+  .studio-fact.is-plain,
+  .studio-fact.is-extra {
     display: none;
   }
 }

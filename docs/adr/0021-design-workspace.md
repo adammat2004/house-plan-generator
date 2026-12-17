@@ -17,7 +17,7 @@ The editor was a five-step wizard (Map, Requirements, Explore, Refine, Review) w
 
 ### The chat is docked
 
-`ChatColumn` sits down the left of the workspace in Layouts, Edit plan, Summary, Exterior and Interior. Plot and Rooms keep their own left panel and have nothing for the chat to change yet. Phones keep the floating AI Designer panel.
+`ChatColumn` sits down the left of the workspace on every step and in every tab, and starts open everywhere, including Compare, room variations and side-by-side 3D; only the user folds it. Changes need an open plan, so a message sent from Plot, Rooms, Layouts, Compare or Summary first opens the plan in focus in Edit plan (`goToStep("refine")`) and is answered there. Before there are layouts to open, the chat says to generate them and its box is off. On Rooms the Create bar drops its Heated and bed/bath facts when the chat leaves it too little room (a container query on `.rooms-step.studio`). Phones keep the floating AI Designer panel. (Updated 2026-12-17; at first the chat was hidden on Plot and Rooms and folded in Compare, variations and side-by-side 3D.)
 
 - With an AI key it's the assistant (ADR 0019): each turn's changes are applied at once as one undo step, listed under the reply with **Keep** and **Undo**.
 - Without one it's the built-in quick chat; its applied options now also offer Keep and Undo.
@@ -27,8 +27,10 @@ The editor was a five-step wizard (Map, Requirements, Explore, Refine, Review) w
 ### Versions
 
 - A project keeps up to 40 `versions` (`PlanVersion`: plan id, label, time, document), oldest first, saved with the project (optional in the schema, so older files load; a version whose plan is gone, or whose document no longer loads, is dropped rather than failing the project).
-- Keep on an AI change saves one, named after the request. **Save version** saves the plan as it is.
-- Picking a version restores it with `replaceDocument`: one undoable step, so Undo goes back to where you were. Versions cover the plan document only; the house-wide look (roof, frames, door) is project appearance and isn't versioned.
+- A version saves the whole design: the plan document and the house-wide look (`appearance`: walls, wall colour, roof form, finish and pitch, window frames, front door, styles). Versions saved before this have no `appearance` and restore the plan alone.
+- Keep on an AI change saves one, named after the request. **Save version** saves the design as it is; a change to the look alone counts as something new to save.
+- Picking a version restores the plan with `replaceDocument` and puts its look back. That is one step for Undo, which takes the look back with the plan (and Redo forward again); a version that differs only in its look is one step for the Exterior panel's Undo look.
+- Each version shows three dots for its walls, roof and front door, so versions that differ only in colour tell apart.
 - They show along the bottom of the canvas for the open plan.
 
 ### Exterior tab

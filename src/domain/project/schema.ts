@@ -117,6 +117,12 @@ export const appearanceSchema = z.object({
   roofPitch: z.number().min(15).max(55).optional(),
 });
 
+/** Whether two looks are the same, setting by setting. An absent setting only matches an absent one. */
+export function sameAppearance(a: Appearance, b: Appearance): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof Appearance>;
+  return [...keys].every((k) => a[k] === b[k]);
+}
+
 /**
  * Where generated layouts get their house size: the user's own house
  * ("source"), or chosen per layout from the rooms ("auto"), within a plot.
@@ -159,7 +165,17 @@ const rawProjectSchema = z.object({
     .max(MAX_PLANS),
   /** Optional: saved versions of plans, oldest first. Projects saved before versions have none. */
   versions: z
-    .array(z.object({ id: idSchema, planId: idSchema, label: z.string().trim().min(1).max(80), createdAt: z.string().max(40), document: z.unknown() }))
+    .array(
+      z.object({
+        id: idSchema,
+        planId: idSchema,
+        label: z.string().trim().min(1).max(80),
+        createdAt: z.string().max(40),
+        document: z.unknown(),
+        /** Optional: versions saved before the look was kept have only the plan. */
+        appearance: appearanceSchema.optional(),
+      }),
+    )
     .max(MAX_VERSIONS)
     .optional(),
 });
@@ -187,6 +203,8 @@ export interface PlanVersion {
   label: string;
   createdAt: string;
   document: PlanDocument;
+  /** The house's look (roof, frames, door, walls) when it was saved. Absent on versions saved before the look was kept. */
+  appearance?: Appearance;
 }
 export interface PlanVariant extends PlanVariantMeta {
   document: PlanDocument;
