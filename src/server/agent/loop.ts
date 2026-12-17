@@ -2,6 +2,7 @@ import type { HouseBrief } from "@/domain/brief/schema";
 import { pinnedMessage, pinnedRoomChanges } from "@/domain/commands";
 import type { ToolRegistry } from "@/domain/agent/registry";
 import { planSummary } from "@/domain/agent/summary";
+import type { AgentContext } from "@/domain/agent/request";
 import type { AgentChange, AgentEvent, AgentFailure, AgentTurnResult, AgentUnsupported } from "@/domain/agent/types";
 import type { Id, PlanDocument } from "@/domain/plan/types";
 
@@ -51,6 +52,7 @@ How you work:
 - If the request is ambiguous in a way that matters (two rooms could be meant), ask one short question and change nothing yet.
 - If the user is only asking a question, answer it from the summary without changing anything.
 - The plan's north is the top of the screen. "Downstairs" means the ground floor.
+- The summary's workingOn says which tab the user is in (plan, exterior or interior) and what they have picked. "This wall", "this room" or "here" means the picked thing; an outside wall's side is given so you can pass it to the exterior tools.
 
 Your final message is shown to the user beside a list of exactly the changes your tools made. Keep it to one to three short, friendly sentences in plain language: what you changed and anything you couldn't do. No markdown, no lists, no ids.`;
 
@@ -63,6 +65,8 @@ export interface AgentTurnInput {
   document: PlanDocument;
   brief: HouseBrief;
   selectedRoomId?: Id | null;
+  /** The tab the user is in and what they've picked, passed through to the plan summary. */
+  context?: AgentContext;
   history?: Array<{ role: "user" | "assistant"; text: string }>;
   text: string;
   maxIterations?: number;
@@ -94,7 +98,7 @@ export async function runAgentTurn(input: AgentTurnInput): Promise<AgentTurnResu
 
   const messages: AgentMessage[] = [
     ...(input.history ?? []).map((m): AgentMessage => ({ role: m.role, content: m.text })),
-    { role: "user", content: `Plan summary (JSON):\n${JSON.stringify(planSummary(document, brief, input.selectedRoomId ?? null))}\n\nThe user wrote:\n<user_text>\n${text}\n</user_text>` },
+    { role: "user", content: `Plan summary (JSON):\n${JSON.stringify(planSummary(document, brief, input.selectedRoomId ?? null, input.context))}\n\nThe user wrote:\n<user_text>\n${text}\n</user_text>` },
   ];
 
   const finish = (reply: string, stopped: AgentTurnResult["stopped"], iterations: number): AgentTurnResult => ({

@@ -6,6 +6,7 @@ import { httpInterpreter } from "./aiInterpreter";
 import { httpPhotoRenderer } from "./imageRenderer";
 import { createRenders, type RendersState } from "./renders";
 import { createAssistant, type AssistantState } from "./assistant";
+import { agentContextOf } from "./outside";
 import { createDesignActions } from "./design";
 import { createRoomOptions, type RoomOptionsState } from "./roomOptions";
 import type { Level } from "@/domain/plan/types";
@@ -21,7 +22,10 @@ export const design = createDesignActions(editorStores, editor, planner, httpInt
 export const roomOptions = createRoomOptions(editorStores, planner, design.remember);
 
 /** The chat assistant: asks the server's tool loop and applies each turn as one undo step. */
-export const assistant = createAssistant(editorStores, editor);
+export const assistant = createAssistant(editorStores, editor, undefined, undefined, () => {
+  const s = editorStores.session.getState();
+  return agentContextOf(editorStores.documents.getState().history.present, s.mode, s.selection);
+});
 
 export function useAssistantState<T>(selector: (state: AssistantState) => T): T {
   return useStore(assistant.store, selector);

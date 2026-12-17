@@ -43,7 +43,6 @@ test("no vendor names or setup notes on any step", async ({ page }) => {
   await expect(page.getByTestId("step-refine")).toHaveAttribute("aria-current", "step");
   await expectCleanCopy(page, "Refine");
   // Asking for a change with the AI off: the built-in reader answers, without excuses.
-  await page.getByTestId("open-ai").click();
   await page.getByTestId("ai-input").fill("add a utility room");
   await page.getByTestId("ai-send").click();
   await page.waitForTimeout(500);

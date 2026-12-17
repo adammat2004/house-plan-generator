@@ -6,7 +6,7 @@ import { assessHouse } from "@/domain/design/analysis";
 import { ROOM_GOAL_LABEL, suggestedGoals } from "@/domain/design/intent";
 import { planSuggestions } from "@/domain/design/suggestions";
 import { IconButton } from "@/components/ui/controls";
-import { CheckIcon, ChevronRightIcon, CloseIcon, SendIcon, SparkleIcon } from "@/components/ui/icons";
+import { CheckIcon, ChevronRightIcon, CloseIcon, SendIcon, SparkleIcon, UndoIcon } from "@/components/ui/icons";
 import { useAreaText } from "@/components/units";
 import { assistant, design, editor, useAssistantState, useDocumentState, useSessionState } from "../../state/editor";
 import { AssistantTab } from "../assistant/AssistantTab";
@@ -201,7 +201,7 @@ function Panel() {
   );
 }
 
-function Message({ message }: { message: ChatMessage }) {
+export function Message({ message }: { message: ChatMessage }) {
   if (message.role === "user") return <p className="ai-bubble">{message.text}</p>;
   return (
     <div className="ai-reply">
@@ -229,15 +229,34 @@ function Message({ message }: { message: ChatMessage }) {
 function ProposalCard({ proposal }: { proposal: Proposal }) {
   // Worked out from the history, so undoing an applied option offers it again.
   const status = useDocumentState(() => design.statusOf(proposal));
+  const [kept, setKept] = useState(false);
   const stale = status === "stale";
   return (
     <div className={`proposal is-${status}`} data-testid="proposal">
       <PlanThumbnail level={(proposal.roomIds[0] && levelOf(proposal.document, proposal.roomIds[0])) || proposal.document.levels[0]} plan={proposal.document} palette="warm" className="proposal-thumb" highlight={proposal.roomIds} pad={0.4} />
       <p>{proposal.summary}</p>
       {status === "applied" ? (
-        <span className="proposal-state">
-          <CheckIcon width={14} height={14} /> Applied
-        </span>
+        <div className="proposal-actions">
+          <span className="proposal-state">
+            <CheckIcon width={14} height={14} /> {kept ? "Kept" : "Applied"}
+          </span>
+          {!kept && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => {
+                setKept(true);
+                editor.saveVersion(proposal.title);
+              }}
+              data-testid="keep-proposal"
+            >
+              Keep
+            </button>
+          )}
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => editor.undo()} data-testid="undo-proposal">
+            <UndoIcon width={14} height={14} /> Undo
+          </button>
+        </div>
       ) : status === "saved" ? (
         <span className="proposal-state">
           <CheckIcon width={14} height={14} /> Saved as a concept

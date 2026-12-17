@@ -46,8 +46,7 @@ test("the assistant changes the plan, lists what it did, and undoes it", async (
     });
   });
   await openRefine(page);
-  await page.getByTestId("open-ai").click();
-  await expect(page.getByTestId("ai-tab-assistant")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("chat-column")).toBeVisible();
 
   await page.getByTestId("assistant-input").fill("rename a room and paint it blue");
   await page.getByTestId("assistant-send").click();
@@ -66,8 +65,20 @@ test("the assistant changes the plan, lists what it did, and undoes it", async (
   await expect(page.getByTestId("assistant-redo")).toBeVisible();
   await page.getByTestId("assistant-redo").click();
   expect(await names()).toContain("Reading nook");
+  // Keep saves the plan as a version, named after the request.
+  await expect(page.getByTestId("version")).toHaveCount(0);
   await page.getByTestId("assistant-keep").click();
   await expect(page.getByTestId("assistant-keep")).toHaveCount(0);
+  await expect(page.getByTestId("version")).toHaveCount(1);
+  await expect(page.getByTestId("version")).toContainText("Rename a room and paint it blue");
+
+  // Going back to a version is one step: undo returns to where you were.
+  await page.getByTestId("assistant-undo").click();
+  expect(await names()).not.toContain("Reading nook");
+  await page.getByTestId("version").click();
+  expect(await names()).toContain("Reading nook");
+  await page.keyboard.press("Control+z");
+  expect(await names()).not.toContain("Reading nook");
 });
 
 test("a request that changes nothing says so", async ({ page }) => {
@@ -80,7 +91,6 @@ test("a request that changes nothing says so", async ({ page }) => {
     });
   });
   await openRefine(page);
-  await page.getByTestId("open-ai").click();
   await page.getByTestId("assistant-input").fill("add a swimming pool");
   await page.getByTestId("assistant-input").press("Enter");
   await expect(page.getByTestId("assistant-no-changes")).toBeVisible();
@@ -103,7 +113,7 @@ test("a turn waits as a preview on the plan; discard leaves the plan alone", asy
     });
   });
   await openRefine(page);
-  await page.getByTestId("open-ai").click();
+  await expect(page.getByTestId("chat-column")).toBeVisible();
   const names = async () => Object.values((await getDoc(page)).levels[0].rooms).map((r) => r.name);
 
   await page.getByTestId("assistant-input").fill("rename a room");
@@ -127,30 +137,73 @@ test("a turn waits as a preview on the plan; discard leaves the plan alone", asy
   await page.screenshot({ path: "test-results/turn-accepted.png" });
 });
 
-test("without an AI key the assistant says it's unavailable and the quick chat still works", async ({ page }) => {
+test("without an AI key the chat says so and the quick chat still works", async ({ page }) => {
   await page.route("**/api/design/agent", (route) => route.fulfill({ status: 503, json: { available: false } }));
   await openRefine(page);
-  await page.getByTestId("open-ai").click();
-  await expect(page.getByTestId("ai-tab-chat")).toHaveAttribute("aria-selected", "true");
-  await page.getByTestId("ai-tab-assistant").click();
   await expect(page.getByTestId("assistant-unavailable")).toBeVisible();
-  await expect(page.getByTestId("assistant-input")).toBeDisabled();
-  await page.getByRole("button", { name: "Use the quick chat" }).click();
-  await expect(page.getByTestId("ai-input")).toBeVisible();
+  await expect(page.getByTestId("assistant-input")).toHaveCount(0);
+  await expect(page.getByTestId("ai-input")).toBeEnabled();
 });
 
-test("the assistant is docked in every step and says where it can't edit yet", async ({ page }) => {
+test("the chat sits beside the house in Layouts, Edit plan and Summary, and says where it can't edit yet", async ({ page }) => {
   await page.route("**/api/design/agent", (route) => route.fulfill({ json: { available: true } }));
   await openRefine(page);
-  for (const step of ["step-explore", "step-requirements", "step-map", "step-review"]) {
+  for (const step of ["step-explore", "step-review"]) {
     await page.getByTestId(step).click();
-    const open = page.getByTestId("open-ai");
-    if (await open.isVisible()) await open.click();
-    await expect(page.getByTestId("ai-panel")).toBeVisible();
-    await expect(page.getByTestId("assistant-step-note")).toContainText("can't make changes");
+    await expect(page.getByTestId("chat-column")).toBeVisible();
+    await expect(page.getByTestId("assistant-step-note")).toContainText("Open a plan");
     await expect(page.getByTestId("assistant-input")).toBeDisabled();
+  }
+  // Plot and Rooms have their own panel down the left.
+  for (const step of ["step-requirements", "step-map"]) {
+    await page.getByTestId(step).click();
+    await expect(page.getByTestId("chat-column")).toHaveCount(0);
   }
   await page.getByTestId("step-refine").click();
   await expect(page.getByTestId("assistant-step-note")).toHaveCount(0);
   await expect(page.getByTestId("assistant-input")).toBeEnabled();
+});
+
+test("Exterior: pick a wall, add a porch, and the assistant hears about the wall", async ({ page }) => {
+  let context: unknown = null;
+  await page.route("**/api/design/agent", async (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ json: { available: true } });
+    const body = route.request().postDataJSON();
+    context = body.context;
+    return route.fulfill({
+      contentType: "application/x-ndjson",
+      body: ndjson([{ type: "result", result: { reply: "Noted.", document: body.document, changes: [], failures: [], unsupported: [], stopped: "done", iterations: 1 } }]),
+    });
+  });
+  await openRefine(page);
+  await page.getByTestId("mode-exterior").click();
+  await expect(page.getByTestId("exterior-panel")).toBeVisible();
+  await expect(page.getByTestId("three-pane")).toBeVisible();
+  // The tools and Plan's steps belong to Plan.
+  await expect(page.getByTestId("plan-bar")).toHaveCount(0);
+
+  await page.getByTestId("outside-wall").first().click();
+  await expect(page.getByTestId("wall-settings")).toContainText("Front wall");
+  await expect(page.getByTestId("chat-focus")).toContainText("Front wall");
+  await page.getByTestId("add-outside-porch").click();
+  const elements = async () => Object.values(((await getDoc(page)).levels[0] as unknown as { elements?: Record<string, { kind: string }> }).elements ?? {}).map((e) => e.kind);
+  await expect.poll(elements).toContain("porch");
+  await expect(page.getByTestId("element-porch")).toBeVisible();
+
+  await page.getByTestId("assistant-input").fill("brick on this wall");
+  await page.getByTestId("assistant-send").click();
+  await expect(page.getByTestId("assistant-reply")).toHaveText("Noted.");
+  expect(context).toMatchObject({ tab: "exterior", focus: { kind: "wall", label: "Front wall" } });
+
+  // Interior shows the plan furnished, with the rooms to pick from.
+  await page.getByTestId("mode-interior").click();
+  await expect(page.getByTestId("interior-panel")).toBeVisible();
+  await expect(page.getByTestId("three-pane")).toBeHidden();
+  await page.getByTestId("interior-room").first().click();
+  await expect(page.getByTestId("inspector")).toBeVisible();
+
+  // Back to Plan, on the 2D plan.
+  await page.getByTestId("mode-plan").click();
+  await expect(page.getByTestId("step-refine")).toHaveAttribute("aria-current", "step");
+  await expect(page.getByTestId("view-plan")).toHaveAttribute("aria-checked", "true");
 });

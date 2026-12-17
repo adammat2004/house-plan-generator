@@ -1,5 +1,6 @@
 import { createStore } from "zustand/vanilla";
 import type { AgentChange, AgentFailure, AgentStreamEvent, AgentUnsupported } from "@/domain/agent/types";
+import type { AgentContext } from "@/domain/agent/request";
 import type { Id, PlanDocument } from "@/domain/plan/types";
 import { validateDocument } from "@/domain/commands";
 import { levelOf } from "@/domain/plan/levels";
@@ -48,6 +49,13 @@ export interface AssistantState {
 /** Where a turn's changes stand against the plan as it is now. */
 export type TurnStatus = "none" | "pending" | "discarded" | "applied" | "reverted" | "moved-on";
 
+/** A version's name from the request that made it: its first line, sentence-cased, at most 60 characters. */
+export function versionLabel(text: string): string {
+  const line = text.trim().split(/\n/)[0].replace(/\s+/g, " ").replace(/[.!?]+$/, "");
+  const short = line.length > 60 ? `${line.slice(0, 57).replace(/\s+\S*$/, "")}…` : line;
+  return short ? short[0].toUpperCase() + short.slice(1) : "AI change";
+}
+
 /** Longer than the server's own 50 s limit, so its answer arrives first. */
 export const ASSISTANT_TIMEOUT_MS = 65_000;
 const HISTORY_TURNS = 8;
@@ -60,7 +68,14 @@ export const assistantTurnOf = (proposalId: string): number | null => {
   return m ? Number(m[1]) : null;
 };
 
-export function createAssistant(stores: EditorStores, editor: EditorActions, endpoint = "/api/design/agent", timeoutMs = ASSISTANT_TIMEOUT_MS) {
+export function createAssistant(
+  stores: EditorStores,
+  editor: EditorActions,
+  endpoint = "/api/design/agent",
+  timeoutMs = ASSISTANT_TIMEOUT_MS,
+  /** The tab the user is in and what they've picked, sent with each turn. */
+  contextOf?: () => AgentContext | null,
+) {
   const store = createStore<AssistantState>(() => ({ turns: [], running: false, available: "unknown" }));
   let nextTurn = 1;
   let nextStep = 1;
@@ -132,12 +147,13 @@ export function createAssistant(stores: EditorStores, editor: EditorActions, end
         if (session.readOnly) return fail("This plan is read-only.");
         const source = present();
         const selected = session.selection?.kind === "room" ? session.selection.id : null;
+        const context = contextOf?.() ?? undefined;
         let response: Response;
         try {
           response = await fetch(endpoint, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text: request, history, document: source, brief: stores.project.getState().brief, selectedRoomId: selected }),
+            body: JSON.stringify({ text: request, history, document: source, brief: stores.project.getState().brief, selectedRoomId: selected, ...(context ? { context } : {}) }),
             signal: AbortSignal.timeout(timeoutMs),
           });
         } catch (error) {
@@ -242,8 +258,12 @@ export function createAssistant(stores: EditorStores, editor: EditorActions, end
       return editor.redo();
     },
 
+    /** Accepts a turn: its buttons go, and the plan as it now stands is saved as a version named after the request. */
     keep(turnId: number) {
+      const turn = store.getState().turns.find((t) => t.id === turnId);
+      if (!turn || turn.kept) return;
       patchTurn(turnId, () => ({ kept: true }));
+      if (actions.statusOf(turn) === "applied") editor.saveVersion(versionLabel(turn.text));
     },
 
     clear() {

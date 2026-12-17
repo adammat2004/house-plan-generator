@@ -214,8 +214,9 @@ test.describe("Milestone 1 editing workflow", () => {
     await page.getByTestId("tool-wall").click();
     const before = await historySize(page);
     for (const zoomSteps of [0, 3, -2]) {
-      const canvas = (await page.getByTestId("plan-canvas").boundingBox())!;
-      await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
+      // Zoom about the wall, so it stays clear of the panels at the canvas's edges.
+      const about = await toScreen(page, { x: 4, y: 5 });
+      await page.mouse.move(about.x, about.y);
       // Scrolling pans; with Control held it zooms (as a trackpad pinch does).
       await page.keyboard.down("Control");
       for (let i = 0; i < Math.abs(zoomSteps); i++) await page.mouse.wheel(0, zoomSteps > 0 ? -200 : 200);
@@ -486,10 +487,9 @@ test.describe("Milestone 1 editing workflow", () => {
     await page.getByTestId("generate-layouts").click();
     await page.getByTestId("concept-board").getByTestId("concept-Plan A").click();
     await page.getByTestId("open-concept-Plan A").click();
-    // The AI Designer starts folded away, and opens from its button.
-    await expect(page.getByTestId("ai-panel")).toBeHidden();
-    await page.getByTestId("open-ai").click();
-    await expect(page.getByTestId("ai-panel")).toBeVisible();
+    // The design chat is docked beside the plan; with no AI key it's the built-in quick chat.
+    await expect(page.getByTestId("chat-column")).toBeVisible();
+    await expect(page.getByTestId("ai-input")).toBeEnabled();
 
     const doc = await getDoc(page);
     const bedroom = Object.values(level(doc).rooms).find((r) => r.type === "primary_bedroom")!;

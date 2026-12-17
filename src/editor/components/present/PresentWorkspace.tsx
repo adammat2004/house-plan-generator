@@ -10,6 +10,7 @@ import { set3d } from "./actions";
 import { ElevationsView } from "./ElevationsView";
 import { ExteriorGallery } from "./ExteriorGallery";
 import { PresentPanel } from "./PresentPanel";
+import { AddToOutside, ExteriorBar } from "../workspace/ExteriorChrome";
 import { setPresentTab, usePresentTab, type PresentTab } from "./presentTabs";
 
 const PRESENT_TABS: ReadonlyArray<readonly [PresentTab, string]> = [
@@ -36,6 +37,7 @@ export function ThreeStage() {
   const shown = useSessionState(in3d);
   const split = useSessionState((s) => s.view3d.split);
   const tab = usePresentTab();
+  const exterior = useSessionState((s) => s.mode === "exterior");
   const [mounted, setMounted] = useState(false);
   if (shown && !mounted) setMounted(true);
   if (!where && mounted) setMounted(false);
@@ -43,7 +45,13 @@ export function ThreeStage() {
   return (
     <div className={`three-pane${split ? " is-split" : ""}${shown ? "" : " is-hidden"}`} aria-hidden={!shown || undefined} data-testid="three-pane">
       <ThreeView active={shown && tab === "3d"} />
-      {shown && (
+      {shown && exterior && (
+        <div className="three-chrome is-exterior">
+          <ExteriorBar />
+          <AddToOutside />
+        </div>
+      )}
+      {shown && !exterior && (
         <div className="three-chrome">
           <ThreeBar split={split} tab={tab} />
           {tab === "3d" && <PresentPanel />}
