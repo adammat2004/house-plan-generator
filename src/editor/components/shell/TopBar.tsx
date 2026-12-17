@@ -52,7 +52,6 @@ export function TopBar(actions: TopBarActions) {
       </div>
       <ModeTabs />
       <div className="top-bar-end">
-        <CompactStepper />
         <Menu
           label="Export"
           align="right"
@@ -296,6 +295,7 @@ export function PlanBar() {
   return (
     <div className="plan-bar" data-testid="plan-bar">
       <Stepper />
+      <CompactStepper />
       <ViewSwitch />
     </div>
   );
