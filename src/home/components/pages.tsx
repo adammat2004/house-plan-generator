@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useId, useMemo, useState, type ReactNode } from "react";
 import { SegmentedControl, Toggle } from "@/components/ui/controls";
-import { ArrowRightIcon, PlayCircleIcon } from "@/components/ui/icons";
+import { ArrowRightIcon } from "@/components/ui/icons";
 import { setAreaUnits, useAreaText, useImperial, useSquareFeet } from "@/components/units";
 import { PROJECT_TEMPLATES, templateArea } from "@/domain/project/templates";
 import { PlanThumbnail } from "@/editor/components/designer/PlanThumbnail";
@@ -14,7 +14,8 @@ import { newProjectHref, useHomeUi } from "../ui";
 import { isUntouchedDraft } from "../drafts";
 import { OpenBackup } from "./OpenBackup";
 import { ProjectCard, ProjectCardSkeleton, StartDesigningButton, TemplateCard, useStartTemplate } from "./cards";
-import { HeroIllustration, TemplateExterior, templatePreview } from "./illustrations";
+import { HomeHero, StyleRow } from "./HomeStart";
+import { TemplateExterior, templatePreview } from "./illustrations";
 
 const RECENT_COUNT = 4;
 
@@ -111,29 +112,36 @@ export function TemplateRow({ limit }: { limit?: number }) {
 
 export function HomeDashboard() {
   const query = useHomeUi((s) => s.query.trim());
-  // Recent shows once there's something in it (or while it's loading, or a search is on).
+  // Your houses shows once there's something in it (or while it's loading, or a search is on).
   const showRecent = useLibrary((s) => s.status !== "ready" || s.projects.some((p) => !(p.project && isUntouchedDraft(p.project))));
   return (
     <>
-      <section className="home-hero" aria-labelledby="hero-title">
-        <div className="hero-copy">
-          <h1 id="hero-title">Design your home</h1>
-          <p>Choose your rooms and get five floor plans in seconds. Then move walls, furnish it and walk round it in 3D.</p>
-          <div className="hero-actions">
-            <StartDesigningButton />
-            <Link href="/help" className="btn btn-secondary btn-lg">
-              <PlayCircleIcon width={20} height={20} />
-              See how it works
-            </Link>
-          </div>
+      <HomeHero />
+
+      {query && (
+        <section className="home-section" aria-label="Search results">
+          <SectionHeader title="Search results" href="/projects" linkLabel="View all" />
+          <ProjectGrid limit={RECENT_COUNT} />
+        </section>
+      )}
+
+      <section className="home-section" id="styles" aria-labelledby="styles-title">
+        <div className="section-header">
+          <h2 id="styles-title">Start from a style</h2>
         </div>
-        <div className="hero-visual">
-          <HeroIllustration />
-        </div>
+        <StyleRow />
       </section>
+
+      {showRecent && !query && (
+        <section className="home-section" aria-label="Your houses">
+          <SectionHeader title="Your houses" href="/projects" linkLabel="View all" />
+          <ProjectGrid limit={RECENT_COUNT} />
+        </section>
+      )}
 
       <nav className="other-starts" aria-label="Other ways to start">
         <span>Other ways to start:</span>
+        <StartDesigningButton className="link-button" label="Pick your rooms first" />
         <Link href={newProjectHref("scratch")} data-testid="start-scratch">
           Draw it yourself
         </Link>
@@ -145,15 +153,8 @@ export function HomeDashboard() {
         </Link>
       </nav>
 
-      {(showRecent || query) && (
-        <section className="home-section" aria-label={query ? "Search results" : "Your projects"}>
-          <SectionHeader title={query ? "Search results" : "Your projects"} href="/projects" linkLabel="View all" />
-          <ProjectGrid limit={RECENT_COUNT} />
-        </section>
-      )}
-
       <section className="home-section">
-        <SectionHeader title="Templates" href="/templates" linkLabel="Browse all" />
+        <SectionHeader title="Or start from a floor plan" href="/templates" linkLabel="Browse all" />
         <TemplateRow limit={4} />
       </section>
     </>

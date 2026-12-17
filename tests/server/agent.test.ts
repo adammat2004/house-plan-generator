@@ -4,6 +4,7 @@ import { builtinTools } from "@/domain/agent/tools";
 import { DEFAULT_BRIEF } from "@/domain/brief/schema";
 import { validateDocument } from "@/domain/commands";
 import type { PlanDocument } from "@/domain/plan/types";
+import { AGENT_PHOTO_MAX_CHARS, agentRequestSchema } from "@/domain/agent/request";
 import { runAgentTurn, type AgentClient, type AgentContentBlock, type AgentEvent, type AgentRequestParams, type AgentResponse } from "@/server/agent/loop";
 import { addWall, level, newHouse, rooms } from "../helpers";
 
@@ -132,5 +133,23 @@ describe("agent turn", () => {
     expect(result.document).toBe(doc);
     expect(result.changes).toEqual([]);
     expect(calls[0].messages.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
+  });
+
+  it("shows the model a photo sent with the turn, ahead of the plan and the request", async () => {
+    const doc = house();
+    const { client, calls } = scripted(say("I matched the white render."));
+    await run(client, doc, "make it look like this", { photo: { mediaType: "image/jpeg", data: "AAAA" } });
+    const opening = calls[0].messages.at(-1)!.content as Array<{ type: string; text?: string; source?: unknown }>;
+    expect(opening[0]).toEqual({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: "AAAA" } });
+    expect(opening[1].type).toBe("text");
+    expect(opening[1].text).toContain("make it look like this");
+  });
+
+  it("refuses a photo that isn't base64 or is too large", () => {
+    const base = { text: "hi", document: house(), brief: DEFAULT_BRIEF };
+    expect(agentRequestSchema.safeParse({ ...base, photo: { mediaType: "image/jpeg", data: "AAAA" } }).success).toBe(true);
+    expect(agentRequestSchema.safeParse({ ...base, photo: { mediaType: "image/gif", data: "AAAA" } }).success).toBe(false);
+    expect(agentRequestSchema.safeParse({ ...base, photo: { mediaType: "image/jpeg", data: "not base64!" } }).success).toBe(false);
+    expect(agentRequestSchema.safeParse({ ...base, photo: { mediaType: "image/jpeg", data: "A".repeat(AGENT_PHOTO_MAX_CHARS + 4) } }).success).toBe(false);
   });
 });

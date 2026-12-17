@@ -19,6 +19,17 @@ export const agentContextSchema = z.object({
 
 export type AgentContext = z.infer<typeof agentContextSchema>;
 
+/** The longest base64 photo a turn takes: the browser shrinks photos to about 1600 px first, well under this. */
+export const AGENT_PHOTO_MAX_CHARS = 2_400_000;
+
+/** A photo sent with a turn, e.g. a house the user likes, for the model to look at. Base64, no data: prefix. */
+export const agentPhotoSchema = z.object({
+  mediaType: z.enum(["image/jpeg", "image/png", "image/webp"]),
+  data: z.string().min(1).max(AGENT_PHOTO_MAX_CHARS).regex(/^[A-Za-z0-9+/]+={0,2}$/),
+});
+
+export type AgentPhoto = z.infer<typeof agentPhotoSchema>;
+
 /** What the browser sends for one assistant turn. The server keeps no state between turns. */
 export const agentRequestSchema = z.object({
   text: z.string().trim().min(1).max(1000),
@@ -32,6 +43,8 @@ export const agentRequestSchema = z.object({
   selectedRoomId: z.string().max(200).nullable().optional(),
   /** Which workspace tab the user is in, and what they have picked there, so "this wall" or "here" has a meaning. */
   context: agentContextSchema.optional(),
+  /** A photo for this turn only; earlier turns are sent as text. */
+  photo: agentPhotoSchema.optional(),
 });
 
 export type AgentRequest = z.infer<typeof agentRequestSchema>;
