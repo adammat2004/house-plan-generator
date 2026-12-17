@@ -11,7 +11,7 @@ import type { StillTarget } from "@/domain/design/renderRequest";
 import { buildBuildingModel, planOf } from "./buildingModel";
 import { ensureFurnitureModels, furnitureModels, furnitureModelsGeneration } from "./furnitureAssets";
 import type { HouseModel } from "./houseModel";
-import { applyLighting, buildHouse, clearGroup, TextureCache, type LightTarget } from "./sceneBuilder";
+import { applyLighting, buildHouse, clearGroup, disposeEnvironments, TextureCache, type LightTarget } from "./sceneBuilder";
 
 /**
  * Still images of any plan from 3D, without the interactive viewer on
@@ -206,6 +206,7 @@ export function disposeStills() {
     clearGroup(p.nightLights, textures);
   }
   prepared = [];
+  if (renderer) disposeEnvironments(renderer);
   renderer?.dispose();
   renderer = null;
 }

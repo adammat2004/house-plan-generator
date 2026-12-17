@@ -15,7 +15,7 @@ import { alongWall, facePoint, nearestWall, offsetFor, outsideAxes, outwardOf, w
 import { ensureFurnitureModels, furnitureModels, furnitureModelsReady, placedItems, placementStyles } from "./furnitureAssets";
 import type { HouseModel, HouseModelOptions } from "./houseModel";
 import { roomCameraPose } from "../scene/roomCamera";
-import { applyLighting, buildHouse, clearGroup, TextureCache, type Ground, type Lighting, type Sky } from "./sceneBuilder";
+import { applyLighting, buildHouse, clearGroup, disposeEnvironments, TextureCache, type Ground, type Lighting, type Sky } from "./sceneBuilder";
 
 export type { Lighting };
 
@@ -627,6 +627,13 @@ export class HouseViewer {
   }
 
   /** A point on the page where a porch, chimney or dormer shows and can be grabbed; null if it can't be seen. For tests. */
+  /** Puts the camera at `eye` looking at `at`, both in plan metres (x, y) and height (z): for tests and close-up screenshots. */
+  lookFrom(eye: { x: number; y: number; z: number }, at: { x: number; y: number; z: number }) {
+    this.camera.position.set(eye.x, eye.z, -eye.y);
+    this.controls.target.set(at.x, at.z, -at.y);
+    this.controls.update();
+  }
+
   partOnScreen(id: Id): { x: number; y: number } | null {
     const group = this.parts.get(id);
     if (!group) return null;
@@ -725,6 +732,7 @@ export class HouseViewer {
     clearGroup(this.house, this.textures);
     clearGroup(this.nightLights, this.textures);
     this.textures.dispose();
+    disposeEnvironments(this.renderer);
     this.renderer.dispose();
     el.remove();
     this.labelRenderer.domElement.remove();

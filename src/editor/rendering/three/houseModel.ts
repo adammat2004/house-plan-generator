@@ -67,6 +67,13 @@ export interface Box {
   style?: InteriorStyle;
   /** For outside wall pieces and cladding with a facing of their own: that facing, in place of the house's. */
   finish?: { exterior: WallFinish; colour?: WallColour };
+  /**
+   * For wall pieces at a junction: whether the end at the start (−x in the
+   * box) and at the end (+x) is buried in the wall it meets. Those end faces
+   * lie in the same plane as the other wall's faces, so they're left undrawn
+   * rather than flicker against them at the corner.
+   */
+  buried?: [boolean, boolean];
 }
 
 export interface FloorPiece {
@@ -159,6 +166,11 @@ export const ROOF_SLAB = 0.25;
 const PARAPET = 0.3;
 export const PARAPET_THICKNESS = 0.15;
 const DOOR_OPEN = Math.PI / 6;
+/**
+ * Sills and lintels reach this far into the wall either side, so no hairline
+ * crack opens where their faces meet the wall's and the reveal shows through.
+ */
+const LAP = 0.002;
 
 const cache = new WeakMap<Level, Map<string, HouseModel>>();
 
@@ -348,8 +360,13 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
     const [front, back] = [side(-1), side(1)];
     return front || back ? [front, back] : undefined;
   };
+  // An end is buried where another wall, at least as thick and as tall, meets this one at that vertex.
+  const buriedAt = (vertexId: Id) =>
+    Object.values(level.walls).some((w) => w.id !== wall.id && (w.startVertexId === vertexId || w.endVertexId === vertexId) && w.thickness >= t - 1e-6 && w.height >= full - 1e-6);
+  const ends: [boolean, boolean] = [buriedAt(wall.startVertexId), buriedAt(wall.endVertexId)];
   const piece = (kind: Box["kind"], s0: number, s1: number, z0: number, z1: number, depth = t, offset = 0) => {
     if (s1 - s0 < 1e-4 || z1 - z0 < 1e-4) return;
+    const buried: [boolean, boolean] = [ends[0] && s0 <= -t / 2 + 1e-6 && depth === t, ends[1] && s1 >= axis.length + t / 2 - 1e-6 && depth === t];
     const mid = pointAtParam(axis, (s0 + s1) / 2);
     const paint = kind === "wall" || kind === "lintel" || kind === "sill" ? paintOf(mid) : undefined;
     out.push({
@@ -363,6 +380,7 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
       wallId: wall.id,
       ...(outward && (kind === "wall" || kind === "lintel" || kind === "sill") ? { outward, ...(finish ? { finish } : {}) } : {}),
       ...(paint ? { paint } : {}),
+      ...(buried[0] || buried[1] ? { buried } : {}),
     });
   };
 
@@ -379,7 +397,7 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
     const bottom = o.kind === "window" ? o.sillHeight : 0;
     const top = Math.min(bottom + o.height, full);
     if (o.kind === "window") {
-      piece("sill", s0, s1, 0, Math.min(bottom, height));
+      piece("sill", s0 - LAP, s1 + LAP, 0, Math.min(bottom, height));
       if (bottom < height) {
         const paneTop = Math.min(top, height);
         piece("glass", s0 + FRAME, s1 - FRAME, bottom + FRAME, paneTop - (paneTop === top ? FRAME : 0), GLASS);
@@ -420,7 +438,7 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
         wallId: wall.id,
       });
     }
-    piece("lintel", s0, s1, top, height);
+    piece("lintel", s0 - LAP, s1 + LAP, top, height);
   }
   piece("wall", cursor, axis.length + t / 2, 0, height);
 }
