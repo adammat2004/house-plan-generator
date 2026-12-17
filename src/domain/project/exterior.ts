@@ -1,3 +1,4 @@
+import { takesWallColour } from "../exterior/catalog";
 import {
   DEFAULT_APPEARANCE,
   ROOF_FINISHES_FOR,
@@ -86,8 +87,7 @@ export function effectiveRoofPitch(appearance: Pick<Appearance, "roofForm" | "ro
   return clampRoofPitch(form, appearance.roofPitch ?? ROOF_PITCH_RANGE[form].default);
 }
 
-/** The finishes whose colour can be chosen. */
-export const takesWallColour = (exterior: Appearance["exterior"]) => exterior === "white_render" || exterior === "dark_render" || exterior === "painted_brick";
+export { takesWallColour };
 
 /**
  * Makes a look consistent: the roof finish suits the roof shape, the pitch is

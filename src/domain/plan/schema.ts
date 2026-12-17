@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ELEMENT_LIMITS, ELEMENT_ROOFS, EXTERIOR_FINISHES, WALL_COLOURS, WINDOW_STYLES } from "../exterior/catalog";
 
 /**
  * Runtime schema for the native PlanDocument format.
@@ -8,7 +9,7 @@ import { z } from "zod";
  * geometric validity is checked by the command layer.
  */
 
-export const CURRENT_SCHEMA_VERSION = 6 as const;
+export const CURRENT_SCHEMA_VERSION = 7 as const;
 
 const idSchema = z.string().min(1).max(200);
 const lengthSchema = z.number().positive();
@@ -25,6 +26,10 @@ export const wallSchema = z.object({
   role: z.enum(["external", "internal"]),
   thickness: lengthSchema,
   height: lengthSchema,
+  /** Outside walls only: this wall's own facing; absent means the house's (the project appearance). Copied to the pieces when a wall splits. */
+  finish: z.enum(EXTERIOR_FINISHES).optional(),
+  /** Outside walls only: the colour of a painted facing; absent means the finish's own (or the house's). */
+  finishColour: z.enum(WALL_COLOURS).optional(),
 });
 
 const openingBaseShape = {
@@ -48,6 +53,10 @@ export const windowSchema = z.object({
   ...openingBaseShape,
   kind: z.literal("window"),
   sillHeight: z.number().nonnegative(),
+  /** How the window is divided; absent means casement. */
+  style: z.enum(WINDOW_STYLES).optional(),
+  /** A pair of shutters either side, outside walls only. */
+  shutters: z.boolean().optional(),
 });
 
 export const openingSchema = z.discriminatedUnion("kind", [doorSchema, windowSchema]);
@@ -167,6 +176,51 @@ export const furnitureSchema = z.object({
   height: lengthSchema,
 });
 
+const hostedShape = {
+  id: idSchema,
+  /** The outside wall it stands against; it follows that wall like a door or window does. */
+  wallId: idSchema,
+  /** Distance from the wall start vertex to the element's start, along the wall axis. */
+  offset: z.number().nonnegative(),
+  /** Along the wall. */
+  width: lengthSchema,
+};
+
+/** A porch: a floor, posts and a roof in front of an outside wall, usually over the front door. Ground floor only. */
+export const porchSchema = z.object({
+  ...hostedShape,
+  kind: z.literal("porch"),
+  /** How far it stands out from the wall's outside face. */
+  depth: z.number().min(ELEMENT_LIMITS.porch.depth.min).max(ELEMENT_LIMITS.porch.depth.max),
+  roof: z.enum(ELEMENT_ROOFS),
+});
+
+/** A chimney stack built against an outside wall, rising clear of the roof. Ground floor only. */
+export const chimneySchema = z.object({
+  ...hostedShape,
+  kind: z.literal("chimney"),
+  /** How far the stack stands out from the wall's outside face. */
+  depth: z.number().min(ELEMENT_LIMITS.chimney.depth.min).max(ELEMENT_LIMITS.chimney.depth.max),
+  /** Its own facing; absent means brick. */
+  finish: z.enum(EXTERIOR_FINISHES).optional(),
+});
+
+/** A dormer: a window standing up out of a pitched roof, above an eave of the top floor. */
+export const dormerSchema = z.object({
+  ...hostedShape,
+  kind: z.literal("dormer"),
+  roof: z.enum(ELEMENT_ROOFS),
+});
+
+/**
+ * A building element on the outside of the house. Each is a typed record
+ * with a stable id, hosted on a wall by offset like an opening, so its
+ * position is never stored twice and it follows the wall through edits.
+ * Further kinds (bay windows, balconies, and later services such as
+ * wiring and pipe runs) join this union.
+ */
+export const elementSchema = z.discriminatedUnion("kind", [porchSchema, chimneySchema, dormerSchema]);
+
 /**
  * One floor of the house. Floors are listed from the ground up; each stands
  * on the one below, and its outline stays inside that floor's outline.
@@ -190,6 +244,8 @@ export const levelSchema = z.object({
   openings: z.record(idSchema, openingSchema),
   rooms: z.record(idSchema, roomSchema),
   furniture: z.record(idSchema, furnitureSchema),
+  /** Porches, chimneys and dormers on this floor's outside walls; absent when there are none. */
+  elements: z.record(idSchema, elementSchema).optional(),
   /**
    * The house outline: external walls in counterclockwise order, each
    * horizontal or vertical. Whether it is a rectangle, an L or anything else

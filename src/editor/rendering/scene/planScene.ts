@@ -8,7 +8,7 @@ import { pointAtParam, type WallAxis } from "@/domain/geometry/walls";
 import { roomAtPoint, roomBounds } from "@/domain/design/analysis";
 import { furnitureRect } from "@/domain/furniture/geometry";
 import { furnitureIssues, type FurnitureProblem } from "@/domain/furniture/issues";
-import type { FloorMaterial, Furniture, FurnitureKind, Id, Level, Opening, Point2, RoomType } from "@/domain/plan/types";
+import type { ElementKind, FloorMaterial, Furniture, FurnitureKind, Id, Level, Opening, Point2, RoomType } from "@/domain/plan/types";
 import { furnitureRug, furnitureSymbol, type SymbolPart } from "./furnitureSymbols";
 
 /**
@@ -403,4 +403,32 @@ export function buildDimensions(level: Level, selection: { kind: string; id: Id 
     }
   }
   return dims;
+}
+
+export interface ElementOutline {
+  id: Id;
+  kind: ElementKind;
+  ring: Ring;
+}
+
+/**
+ * Porches, chimneys and dormers on the plan: a porch's and a chimney's
+ * footprint outside the wall, and a dormer's inside it, where it stands in
+ * the roof above.
+ */
+export function elementOutlines(level: Level): ElementOutline[] {
+  const elements = Object.values(level.elements ?? {});
+  if (!elements.length) return [];
+  const axes = deriveLevelGeometry(level).axes;
+  const out: ElementOutline[] = [];
+  for (const e of elements) {
+    const axis = axes.get(e.wallId);
+    if (!axis) continue;
+    const n = { x: -axis.normal.x, y: -axis.normal.y };
+    const half = axis.wall.thickness / 2;
+    const [d0, d1] = e.kind === "dormer" ? [-1.4, -0.3] : [0, e.depth];
+    const at = (s: number, d: number) => ({ x: axis.start.x + axis.dir.x * s + n.x * (half + d), y: axis.start.y + axis.dir.y * s + n.y * (half + d) });
+    out.push({ id: e.id, kind: e.kind, ring: [at(e.offset, d0), at(e.offset + e.width, d0), at(e.offset + e.width, d1), at(e.offset, d1)] });
+  }
+  return out;
 }

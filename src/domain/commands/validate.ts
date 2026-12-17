@@ -7,6 +7,7 @@ import { pointAtParam } from "../geometry/walls";
 import { LIMITS } from "../plan/defaults";
 import type { Level, PlanDocument } from "../plan/types";
 import { describeEntity } from "./describe";
+import { validateExterior } from "./handlers/exterior";
 import { onFloorIssues, validateStack } from "./stack";
 import type { PlanIssue } from "./types";
 
@@ -222,6 +223,7 @@ export function validateLevelSemantics(level: Level, geometry: LevelGeometry = d
   if (level.rearWallId !== null && !level.envelope.wallIds.includes(level.rearWallId)) {
     issues.push({ code: "rear-wall-invalid", message: "The rear wall must be one of the external walls.", entityIds: [level.rearWallId] });
   }
+  issues.push(...validateExterior(level, geometry, label));
   return issues;
 }
 

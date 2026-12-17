@@ -1,4 +1,5 @@
 import { roundToPrecision } from "../../geometry/numeric";
+import { WINDOW_STYLES } from "../../exterior/catalog";
 import { LIMITS } from "../../plan/defaults";
 import type { Id, Level, Opening } from "../../plan/types";
 import { fail, requireFinite, requireLength } from "../ops";
@@ -19,7 +20,9 @@ function normaliseOpening(opening: Opening): Opening {
   }
   if (opening.kind === "window") {
     const sillHeight = requireLength(opening.sillHeight, "Sill height", 0, LIMITS.maxWallHeight);
-    return { ...base, kind: "window", sillHeight };
+    if (opening.style !== undefined && !(WINDOW_STYLES as readonly string[]).includes(opening.style)) fail("invalid-value", "Unknown window style.", [opening.id]);
+    if (opening.shutters !== undefined && typeof opening.shutters !== "boolean") fail("invalid-value", "Shutters must be on or off.", [opening.id]);
+    return { ...base, kind: "window", sillHeight, ...(opening.style ? { style: opening.style } : {}), ...(opening.shutters ? { shutters: true } : {}) };
   }
   fail("invalid-value", "Unknown opening type.");
 }
@@ -58,6 +61,8 @@ export function updateOpening(level: Level, openingId: Id, changes: OpeningChang
           width: changes.width ?? current.width,
           height: changes.height ?? current.height,
           sillHeight: changes.sillHeight ?? current.sillHeight,
+          style: changes.style === null ? undefined : (changes.style ?? current.style),
+          shutters: changes.shutters === null ? undefined : (changes.shutters ?? current.shutters),
         };
   const opening = normaliseOpening(merged);
   if (JSON.stringify(opening) === JSON.stringify(current)) return level;

@@ -1,6 +1,7 @@
 import type { HouseBrief } from "../brief/schema";
 import { roomBounds, roomConnections, roomRegion } from "../design/analysis";
 import { storeyName } from "../plan/levels";
+import { exteriorSummary } from "./exteriorTools";
 import type { Id, PlanDocument } from "../plan/types";
 
 const round1 = (v: number) => Math.round(v * 10) / 10;
@@ -13,6 +14,7 @@ export function planSummary(document: PlanDocument, brief: HouseBrief, selectedR
   const floors = document.levels.map((level, index) => ({
     floor: storeyName(index),
     levelId: level.id,
+    outside: exteriorSummary(level),
     rooms: Object.values(level.rooms).map((room) => {
       const region = roomRegion(level, room.id);
       const b = roomBounds(level, room.id);
