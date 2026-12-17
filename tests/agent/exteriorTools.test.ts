@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest";
+import { exteriorSummary, exteriorTools } from "@/domain/agent/exteriorTools";
+import { createToolRegistry } from "@/domain/agent/registry";
+import { builtinTools } from "@/domain/agent/tools";
+import type { ToolOutcome } from "@/domain/agent/types";
+import { DEFAULT_BRIEF } from "@/domain/brief/schema";
+import { validateDocument } from "@/domain/commands";
+import type { PlanDocument } from "@/domain/plan/types";
+import { apply, envelope, level, newHouse } from "../helpers";
+
+const registry = createToolRegistry([...builtinTools, ...exteriorTools]);
+let n = 0;
+function call(document: PlanDocument, name: string, input: unknown): ToolOutcome {
+  const tool = registry.get(name)!;
+  return tool.run({ document, brief: DEFAULT_BRIEF, idPrefix: `t${++n}-` }, tool.input.parse(input));
+}
+function changed(document: PlanDocument, name: string, input: unknown) {
+  const out = call(document, name, input);
+  if (!out.ok || out.kind !== "change") throw new Error(`${name} failed: ${out.ok ? "not a change" : out.message}`);
+  expect(validateDocument(out.document)).toEqual([]);
+  return out;
+}
+
+/** A 12 × 9 m house with a front door and two windows on the south wall. */
+function house(): PlanDocument {
+  let doc = newHouse(12, 9);
+  const south = envelope(doc).sides.south;
+  doc = apply(doc, { type: "addOpening", opening: { id: "door", wallId: south, kind: "door", offset: 7, width: 1, height: 2.1, hinge: "start", swingSide: "left" } });
+  doc = apply(doc, { type: "addOpening", opening: { id: "w1", wallId: south, kind: "window", offset: 2, width: 1.2, height: 1.2, sillHeight: 0.9 } });
+  doc = apply(doc, { type: "addOpening", opening: { id: "w2", wallId: envelope(doc).sides.north, kind: "window", offset: 2, width: 1.2, height: 1.2, sillHeight: 0.9 } });
+  return doc;
+}
+
+describe("exterior tools", () => {
+  it("faces one side, or one floor, in its own finish", () => {
+    let doc = apply(house(), { type: "addLevel" });
+    doc = changed(doc, "set_wall_finish", { finish: "brick", floor: 0 }).document;
+    doc = changed(doc, "set_wall_finish", { finish: "timber", floor: 1 }).document;
+    expect(Object.values(doc.levels[0].walls).filter((w) => w.role === "external").every((w) => w.finish === "brick")).toBe(true);
+    expect(Object.values(doc.levels[1].walls).filter((w) => w.role === "external").every((w) => w.finish === "timber")).toBe(true);
+    const painted = changed(doc, "set_wall_finish", { finish: "painted_brick", colour: "sage", side: "west", floor: 0 });
+    expect(painted.summary).toBe("Faced the west side on the ground floor in sage painted brick.");
+    expect(call(doc, "set_wall_finish", { finish: "brick", colour: "sage" }).ok).toBe(false);
+  });
+
+  it("restyles windows and adds shutters", () => {
+    const out = changed(house(), "set_window_style", { style: "sash", shutters: true, side: "south" });
+    expect(level(out.document).openings.w1).toMatchObject({ style: "sash", shutters: true });
+    expect(level(out.document).openings.w2).not.toHaveProperty("style");
+    expect(exteriorSummary(level(out.document)).windowStyles).toEqual({ "sash with shutters": 1, casement: 1 });
+  });
+
+  it("puts a porch over the front door, and a chimney clear of the windows", () => {
+    const porch = changed(house(), "add_porch", {});
+    const [p] = Object.values(level(porch.document).elements ?? {});
+    expect(p).toMatchObject({ kind: "porch", wallId: envelope(house()).sides.south });
+    expect(p.offset + p.width / 2).toBeCloseTo(7.5, 6);
+    expect(porch.summary).toMatch(/over the door/);
+    const chimney = changed(porch.document, "add_chimney", { side: "south" });
+    const c = Object.values(level(chimney.document).elements ?? {}).find((e) => e.kind === "chimney")!;
+    for (const [a, b] of [[2, 3.2], [7, 8], [p.offset, p.offset + p.width]]) expect(c.offset >= b - 1e-6 || c.offset + c.width <= a + 1e-6).toBe(true);
+  });
+
+  it("spaces dormers along the top floor and removes them by id", () => {
+    const doc = apply(house(), { type: "addLevel" });
+    const out = changed(doc, "add_dormers", { side: "south", count: 3 });
+    const dormers = Object.values(doc.levels[1].elements ?? {}).length + Object.values(out.document.levels[1].elements ?? {}).length;
+    expect(dormers).toBe(3);
+    const summary = exteriorSummary(out.document.levels[1]);
+    expect(summary.elements).toHaveLength(3);
+    const removed = changed(out.document, "remove_exterior_element", { elementId: summary.elements![0].id });
+    expect(Object.values(removed.document.levels[1].elements ?? {})).toHaveLength(2);
+    expect(call(doc, "add_dormers", { side: "south", count: 4, widthM: 4 }).ok).toBe(false);
+  });
+});

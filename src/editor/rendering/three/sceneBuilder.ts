@@ -6,7 +6,7 @@ import { PAINT_SWATCH } from "@/domain/interior/paint";
 import type { RoomPaint } from "@/domain/plan/types";
 import { takesWallColour } from "@/domain/project/exterior";
 import { DOOR_COLOUR, EXTERIOR, FRAMES, ROOF, WALL_COLOUR } from "./exteriorPalette";
-import type { Appearance } from "@/domain/project/schema";
+import type { Appearance, InteriorStyle } from "@/domain/project/schema";
 import { MATERIAL_FILL, PLAN_THEME, SITE_THEME } from "../konva/theme";
 import { FINISH_TONE, finishTile, roomFinish, type FinishId, type OutdoorId } from "../scene/finishes";
 import { finishCanvas } from "../scene/paintFinish";
@@ -241,17 +241,31 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
   const std = (color: string, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.92, metalness: 0, ...extra });
   const interior = std(PLAN_THEME.paper);
   const top = std(PLAN_THEME.wallFill);
-  const patterned = appearance.exterior === "brick" || appearance.exterior === "timber" || appearance.exterior === "painted_brick" || appearance.exterior === "stone";
-  const exteriorMap = patterned ? textures.get(appearance.exterior as "brick") : null;
-  // Brick, timber and stone show their own colours; painted finishes take the chosen wall colour.
-  const wallTint = appearance.wallColour && takesWallColour(appearance.exterior) ? WALL_COLOUR[appearance.wallColour] : EXTERIOR[appearance.exterior];
-  const exterior = std(exteriorMap ? (appearance.exterior === "painted_brick" ? wallTint : "#ffffff") : wallTint, exteriorMap ? { map: exteriorMap } : {});
+  // A facing: brick, timber and stone show their own colours; painted finishes take the chosen wall colour.
+  const facings = new Map<string, { material: THREE.Material; tiled: boolean }>();
+  const facing = (finish: Appearance["exterior"], colour: Appearance["wallColour"]) => {
+    const key = `${finish}/${colour ?? ""}`;
+    let made = facings.get(key);
+    if (!made) {
+      const patterned = finish === "brick" || finish === "timber" || finish === "painted_brick" || finish === "stone";
+      const map = patterned ? textures.get(finish) : null;
+      const tint = colour && takesWallColour(finish) ? WALL_COLOUR[colour] : EXTERIOR[finish];
+      made = { material: std(map ? (finish === "painted_brick" ? tint : "#ffffff") : tint, map ? { map } : {}), tiled: !!map };
+      facings.set(key, made);
+    }
+    return made;
+  };
+  const house = facing(appearance.exterior, appearance.wallColour);
+  const exterior = house.material;
+  const exteriorMap = house.tiled;
   const frame = std(FRAMES[appearance.frames], { roughness: 0.6 });
   const glass = new THREE.MeshStandardMaterial({ color: "#a9c7da", transparent: true, opacity: 0.32, roughness: 0.05, metalness: 0.2, depthWrite: false });
   const door = std("#eee8de", { roughness: 0.8 });
   const frontDoor = std(DOOR_COLOUR[appearance.doorColour ?? "white"], { roughness: 0.55 });
   const roof = std(ROOF[appearance.roof], { roughness: 0.75, metalness: appearance.roof === "zinc" ? 0.4 : 0 });
   const stair = std("#c9ab84", { roughness: 0.8 });
+  const deck = std(SITE_THEME.paving, { roughness: 0.9 });
+  const pot = std("#a45f45", { roughness: 0.8 });
 
   const paints = new Map<RoomPaint, THREE.Material>();
   const paint = (colour: RoomPaint) => {
@@ -259,19 +273,21 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
     return paints.get(colour)!;
   };
 
-  const furniture = new Map<FurnitureTone, THREE.Material>();
-  const furnitureMaterial = (tone: FurnitureTone) => {
-    if (!furniture.has(tone)) {
+  const furniture = new Map<string, THREE.Material>();
+  const furnitureMaterial = (tone: FurnitureTone, roomStyle?: InteriorStyle) => {
+    const style = roomStyle ?? appearance.interiorStyle;
+    const key = `${style ?? ""}/${tone}`;
+    if (!furniture.has(key)) {
       const { color, roughness } = FURNITURE[tone];
-      // Woods, fabrics and bedding follow the interior style.
-      furniture.set(tone, tone === "glass" ? glass : std(modelFurnitureColour(appearance.interiorStyle, tone) ?? color, { roughness }));
+      // Woods, fabrics and bedding follow the interior style, the room's own where it has one.
+      furniture.set(key, tone === "glass" ? glass : std(modelFurnitureColour(style, tone) ?? color, { roughness }));
     }
-    return furniture.get(tone)!;
+    return furniture.get(key)!;
   };
   // Furniture from the asset library where its model has loaded; the rest stays boxes.
   const modelled = new Set<string>();
-  for (const { item, z, cap } of models ? (model.furniture ?? []) : []) {
-    const object = models!.instance(item, appearance.interiorStyle);
+  for (const { item, z, cap, style } of models ? (model.furniture ?? []) : []) {
+    const object = models!.instance(item, style ?? appearance.interiorStyle);
     if (!object) continue;
     object.position.y = z;
     if (Number.isFinite(cap)) cutModel(object, z + cap);
@@ -280,9 +296,13 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
   }
   for (const box of model.boxes) {
     if (box.furnitureId && modelled.has(box.furnitureId)) continue;
-    group.add(boxMesh(box, { interior, top, exterior, paint, exteriorTiled: !!exteriorMap, frame, glass, door, frontDoor, outsideWalls: model.externalWallIds, roof, stair, furniture: furnitureMaterial }));
+    const own = box.finish ? facing(box.finish.exterior, box.finish.colour) : null;
+    group.add(
+      boxMesh(box, { interior, top, exterior: own?.material ?? exterior, paint, exteriorTiled: own ? own.tiled : exteriorMap, frame, glass, door, frontDoor, outsideWalls: model.externalWallIds, roof, stair, deck, pot, furniture: furnitureMaterial }),
+    );
   }
-  if (model.roofs?.length) group.add(roofMesh(model.roofs, roof, frame, exterior, !!exteriorMap));
+  if (model.roofs?.length) group.add(roofMesh(model.roofs, roof, frame, exterior, exteriorMap));
+  if (model.elementRoofs?.length) group.add(roofMesh(model.elementRoofs, roof, frame, exterior, exteriorMap));
 
   // Floors as thin slabs following each room's outline.
   for (const floor of model.floors) {
@@ -399,7 +419,9 @@ function boxMesh(
     outsideWalls?: ReadonlySet<string>;
     roof: THREE.Material;
     stair: THREE.Material;
-    furniture: (tone: FurnitureTone) => THREE.Material;
+    deck: THREE.Material;
+    pot: THREE.Material;
+    furniture: (tone: FurnitureTone, style?: InteriorStyle) => THREE.Material;
   },
 ): THREE.Mesh {
   const geometry = new THREE.BoxGeometry(box.length, box.height, box.depth);
@@ -419,7 +441,14 @@ function boxMesh(
       if (m.exteriorTiled) worldUVs(geometry, box.length, box.height, box.depth, WALL_TILE);
     }
     material = faces;
-  } else if (box.kind === "furniture") material = m.furniture(box.tone ?? "white");
+  } else if (box.kind === "furniture") material = m.furniture(box.tone ?? "white", box.style);
+  else if (box.kind === "cladding") {
+    material = m.exterior;
+    if (m.exteriorTiled) worldUVs(geometry, box.length, box.height, box.depth, WALL_TILE);
+  } else if (box.kind === "trim") material = m.frame;
+  else if (box.kind === "shutter") material = m.frontDoor;
+  else if (box.kind === "deck") material = m.deck;
+  else if (box.kind === "pot") material = m.pot;
   else if (box.kind === "parapet") material = [m.exterior, m.exterior, m.top, m.exterior, m.exterior, m.exterior];
   // The floor between storeys shows as a band of the outside finish; its underside is the ceiling below.
   else if (box.kind === "slab") material = [m.exterior, m.exterior, m.interior, m.interior, m.exterior, m.exterior];

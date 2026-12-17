@@ -1,0 +1,164 @@
+"use client";
+
+import { analyzeEnvelope } from "@/domain/geometry/envelope";
+import { deriveLevelGeometry } from "@/domain/geometry/derive";
+import { roundToPrecision } from "@/domain/geometry/numeric";
+import {
+  ELEMENT_LABEL,
+  ELEMENT_LIMITS,
+  EXTERIOR_FINISH_LABEL,
+  EXTERIOR_FINISHES,
+  takesWallColour,
+  WALL_COLOUR_LABEL,
+  WALL_COLOURS,
+  WINDOW_STYLE_LABEL,
+  WINDOW_STYLES,
+} from "@/domain/exterior/catalog";
+import type { ElementKind, ExteriorElement, Id, Level, NewElement, WallFinish, Window } from "@/domain/plan/types";
+import { Button, NumberField, Segmented, SelectField, Toggle } from "@/components/ui/controls";
+import { TrashIcon } from "@/components/ui/icons";
+import { useProjectState } from "../../state/editor";
+import { MM_FIELD, run, Section } from "./frame";
+
+const HOUSE = "house";
+const NATURAL = "natural";
+const ROOF_OPTIONS = [
+  { value: "flat", label: "Flat" },
+  { value: "gabled", label: "Gabled" },
+] as const;
+
+/** Where a new element of `width` fits on a wall: centred on its outside door if there is one, else in the middle, clear of what's there. */
+export function elementSpot(level: Level, wallId: Id, kind: ElementKind, width: number): number | null {
+  const axis = deriveLevelGeometry(level).axes.get(wallId);
+  if (!axis || axis.length < width) return null;
+  const taken = Object.values(level.elements ?? {})
+    .filter((e) => e.wallId === wallId && (e.kind === "dormer") === (kind === "dormer"))
+    .map((e) => [e.offset, e.offset + e.width] as const);
+  if (kind === "chimney") for (const o of Object.values(level.openings)) if (o.wallId === wallId) taken.push([o.offset, o.offset + o.width]);
+  const door = kind === "porch" ? Object.values(level.openings).find((o) => o.wallId === wallId && o.kind === "door") : undefined;
+  const centre = door ? door.offset + door.width / 2 : axis.length / 2;
+  const fits = (offset: number) => offset >= 0 && offset + width <= axis.length && taken.every(([a, b]) => offset + width <= a + 1e-6 || offset >= b - 1e-6);
+  // Try the preferred spot, then step out either way.
+  for (let step = 0; step <= axis.length; step += 0.1) {
+    for (const offset of [centre - width / 2 + step, centre - width / 2 - step]) {
+      const o = roundToPrecision(Math.min(Math.max(offset, 0), axis.length - width));
+      if (fits(o)) return o;
+    }
+  }
+  return null;
+}
+
+function newElement(kind: ElementKind, wallId: Id, offset: number): NewElement {
+  const width = ELEMENT_LIMITS[kind].width.default;
+  if (kind === "porch") return { kind, wallId, offset, width, depth: ELEMENT_LIMITS.porch.depth.default, roof: "gabled" };
+  if (kind === "chimney") return { kind, wallId, offset, width, depth: ELEMENT_LIMITS.chimney.depth.default };
+  return { kind, wallId, offset, width, roof: "gabled" };
+}
+
+/** An outside wall's own facing, and the porches, chimneys and dormers on it. */
+export function WallExterior({ level, wallId, ground, top }: { level: Level; wallId: Id; ground: boolean; top: boolean }) {
+  const wall = level.walls[wallId];
+  const appearance = useProjectState((p) => p.appearance);
+  const pitched = appearance?.roofForm === "hipped" || appearance?.roofForm === "gabled";
+  const env = analyzeEnvelope(level);
+  const side = env.ok ? env.info.sideOfWall[wallId] : undefined;
+  const sameSide = env.ok && side ? env.info.wallsFacing[side] : [wallId];
+  const finish = wall.finish;
+  const setFinish = (value: string) => run({ type: "setWallFinish", wallIds: [wallId], finish: value === HOUSE ? null : (value as WallFinish) });
+  const elements = Object.values(level.elements ?? {}).filter((e) => e.wallId === wallId);
+  const add = (kind: ElementKind) => {
+    const offset = elementSpot(level, wallId, kind, ELEMENT_LIMITS[kind].width.default);
+    if (offset === null) return `There's no room for a ${ELEMENT_LABEL[kind].toLowerCase()} on this wall.`;
+    return run({ type: "addElement", element: newElement(kind, wallId, offset) });
+  };
+  const kinds: ElementKind[] = [...(ground ? (["porch", "chimney"] as const) : []), ...(top && pitched ? (["dormer"] as const) : [])];
+  return (
+    <>
+      <Section title="Outside finish">
+        <SelectField
+          label="Facing"
+          value={finish ?? HOUSE}
+          testId="wall-finish"
+          options={[{ value: HOUSE, label: "Same as the house" }, ...EXTERIOR_FINISHES.map((f) => ({ value: f, label: EXTERIOR_FINISH_LABEL[f] }))]}
+          onChange={setFinish}
+        />
+        {finish && takesWallColour(finish) && (
+          <SelectField
+            label="Colour"
+            value={wall.finishColour ?? NATURAL}
+            testId="wall-finish-colour"
+            options={[{ value: NATURAL, label: "Natural" }, ...WALL_COLOURS.map((c) => ({ value: c, label: WALL_COLOUR_LABEL[c] }))]}
+            onChange={(c) => run({ type: "setWallFinish", wallIds: [wallId], finish, colour: c === NATURAL ? null : (c as (typeof WALL_COLOURS)[number]) })}
+          />
+        )}
+        {sameSide.length > 1 && (
+          <Button data-testid="wall-finish-side" onClick={() => run({ type: "setWallFinish", wallIds: sameSide, finish: finish ?? null, colour: wall.finishColour ?? null })}>
+            Use on every wall facing {side}
+          </Button>
+        )}
+      </Section>
+      {(kinds.length > 0 || elements.length > 0) && (
+        <Section title="On this wall">
+          {elements.map((e) => (
+            <ElementRow key={e.id} element={e} />
+          ))}
+          {kinds.length > 0 && (
+            <div className="button-row">
+              {kinds.map((k) => (
+                <Button key={k} onClick={() => add(k)} data-testid={`add-${k}`}>
+                  Add {ELEMENT_LABEL[k].toLowerCase()}
+                </Button>
+              ))}
+            </div>
+          )}
+          {top && !pitched && <p className="field-hint">Dormers need a pitched roof.</p>}
+        </Section>
+      )}
+    </>
+  );
+}
+
+function ElementRow({ element }: { element: ExteriorElement }) {
+  const update = (changes: Record<string, unknown>) => run({ type: "updateElement", elementId: element.id, changes });
+  return (
+    <div className="element-row" data-testid={`element-${element.kind}`}>
+      <div className="rear-row">
+        <strong>{ELEMENT_LABEL[element.kind]}</strong>
+        <Button variant="danger-ghost" onClick={() => run({ type: "deleteElement", elementId: element.id })} data-testid="delete-element">
+          <TrashIcon width={16} height={16} /> Remove
+        </Button>
+      </div>
+      <div className="field-row">
+        <NumberField label="Width" value={element.width} {...MM_FIELD} onCommit={(width) => update({ width })} />
+        {"depth" in element && <NumberField label="Depth" value={element.depth} {...MM_FIELD} onCommit={(depth) => update({ depth })} />}
+      </div>
+      <NumberField label="From wall start" value={element.offset} {...MM_FIELD} onCommit={(offset) => update({ offset })} />
+      {"roof" in element && <Segmented label="Roof" value={element.roof} options={ROOF_OPTIONS} onChange={(roof) => update({ roof })} />}
+      {element.kind === "chimney" && (
+        <SelectField
+          label="Facing"
+          value={element.finish ?? "brick"}
+          options={EXTERIOR_FINISHES.map((f) => ({ value: f, label: EXTERIOR_FINISH_LABEL[f] }))}
+          onChange={(finish) => update({ finish: finish === "brick" ? null : finish })}
+        />
+      )}
+    </div>
+  );
+}
+
+/** How an outside window is divided, and its shutters. */
+export function WindowExterior({ opening, external }: { opening: Window; external: boolean }) {
+  const update = (changes: Record<string, unknown>) => run({ type: "updateOpening", openingId: opening.id, changes });
+  return (
+    <Section title="Style">
+      <SelectField
+        label="Glazing"
+        value={opening.style ?? "casement"}
+        testId="window-style"
+        options={WINDOW_STYLES.map((s) => ({ value: s, label: WINDOW_STYLE_LABEL[s] }))}
+        onChange={(style) => update({ style: style === "casement" ? null : style })}
+      />
+      {external && <Toggle label="Shutters" checked={!!opening.shutters} testId="window-shutters" onChange={() => update({ shutters: opening.shutters ? null : true })} />}
+    </Section>
+  );
+}

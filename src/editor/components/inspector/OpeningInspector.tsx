@@ -11,6 +11,7 @@ import { editor } from "../../state/editor";
 import { InspectorFrame, lowerFirst, MoreSettings, mm, run, Section } from "./frame";
 import { friendlyName } from "./names";
 import { DoorArt, WindowArt } from "./openingArt";
+import { WindowExterior } from "./ExteriorSection";
 import { lengthText } from "@/components/units";
 
 const M_FIELD = { unit: "m", decimals: 3 } as const;
@@ -54,6 +55,7 @@ export function OpeningInspector({ level, opening }: { level: Level; opening: Op
           </div>
         </Section>
       )}
+      {opening.kind === "window" && <WindowExterior opening={opening} external={level.walls[opening.wallId]?.role === "external"} />}
       <Section title="Size">
         <NumberField label="Width" value={opening.width} {...M_FIELD} testId="opening-width" onCommit={(width) => update({ width })} />
         <NumberField label="Height" value={opening.height} {...M_FIELD} testId="opening-height" onCommit={(height) => update({ height })} />

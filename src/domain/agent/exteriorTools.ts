@@ -1,0 +1,216 @@
+import { z } from "zod";
+import { applyCommand, type PlanCommand } from "../commands";
+import { ELEMENT_LABEL, ELEMENT_LIMITS, ELEMENT_ROOFS, EXTERIOR_FINISH_LABEL, EXTERIOR_FINISHES, takesWallColour, WALL_COLOURS, WINDOW_STYLE_LABEL, WINDOW_STYLES } from "../exterior/catalog";
+import { deriveLevelGeometry } from "../geometry/derive";
+import { analyzeEnvelope, type EnvelopeSide } from "../geometry/envelope";
+import { roundToPrecision } from "../geometry/numeric";
+import { storeyName } from "../plan/levels";
+import type { ElementKind, Id, Level, NewElement, PlanDocument } from "../plan/types";
+import type { AgentTool, ToolOutcome } from "./types";
+
+/**
+ * The assistant's exterior tools: wall finishes, window styles, porches,
+ * chimneys and dormers. Like the plan tools they name sides and floors,
+ * never coordinates, and run the domain's own commands.
+ */
+
+const SIDES = ["north", "south", "east", "west"] as const;
+const sideSchema = z.enum(SIDES).describe("A side of the house as drawn on the plan: north is the top, south the bottom, east the right, west the left.");
+const floorSchema = z.number().int().min(0).max(2).describe("0 is the ground floor, 1 the first floor, 2 the second.");
+
+const fail = (code: string, message: string): ToolOutcome => ({ ok: false, code, message });
+const m = (v: number) => v.toFixed(1);
+function tool<S extends z.ZodType>(definition: AgentTool<S>): AgentTool {
+  return definition as unknown as AgentTool;
+}
+
+type Ran = { ok: true; kind?: undefined; document: PlanDocument } | Extract<ToolOutcome, { ok: false }>;
+
+function runAll(document: PlanDocument, commands: PlanCommand[], prefix: string): Ran {
+  let current = document;
+  for (const [i, command] of commands.entries()) {
+    const result = applyCommand(current, { ...command, idPrefix: `${prefix}c${i}-` });
+    if (!result.ok) return { ok: false, code: result.issues[0]?.code ?? "invalid", message: result.issues.map((issue) => issue.message).join(" ") };
+    current = result.document;
+  }
+  return { ok: true, document: current };
+}
+
+/** The front: the side away from the garden when one is marked, else south (the bottom of the plan). */
+function frontSide(level: Level): EnvelopeSide {
+  const env = analyzeEnvelope(level);
+  if (!env.ok || !level.rearWallId) return "south";
+  const rear = env.info.sideOfWall[level.rearWallId];
+  return rear === "north" ? "south" : rear === "south" ? "north" : rear === "east" ? "west" : "east";
+}
+
+/** Outside walls of a floor facing a side (or every outside wall), longest first. */
+function wallsFacing(level: Level, side: EnvelopeSide | undefined): Id[] {
+  const env = analyzeEnvelope(level);
+  if (!env.ok) return [];
+  const axes = deriveLevelGeometry(level).axes;
+  const ids = side ? env.info.wallsFacing[side] : level.envelope.wallIds;
+  return [...ids].sort((a, b) => (axes.get(b)?.length ?? 0) - (axes.get(a)?.length ?? 0));
+}
+
+/** Where something `width` wide fits on a wall, centred on `centre` or as near as it can be, clear of `taken`. */
+function fitOn(length: number, width: number, centre: number, taken: Array<readonly [number, number]>): number | null {
+  for (let step = 0; step <= length; step += 0.1) {
+    for (const raw of [centre - width / 2 + step, centre - width / 2 - step]) {
+      const o = roundToPrecision(Math.min(Math.max(raw, 0), length - width));
+      if (o >= 0 && taken.every(([a, b]) => o + width <= a + 1e-6 || o >= b - 1e-6)) return o;
+    }
+  }
+  return null;
+}
+
+const floorsOf = (document: PlanDocument, floor: number | undefined) => (floor === undefined ? document.levels : document.levels[floor] ? [document.levels[floor]] : []);
+
+const setWallFinish = tool({
+  name: "set_wall_finish",
+  description:
+    "Face outside walls with a finish (render, brick, timber cladding, stone...), optionally only one side of the house and/or one floor, so different wings or storeys can differ. A colour applies only to white_render, dark_render and painted_brick. finish 'house' puts walls back to the house's overall look.",
+  input: z.object({
+    finish: z.enum([...EXTERIOR_FINISHES, "house"]),
+    colour: z.enum(WALL_COLOURS).optional(),
+    side: sideSchema.optional(),
+    floor: floorSchema.optional(),
+  }),
+  run({ document, idPrefix }, { finish, colour, side, floor }) {
+    if (colour && (finish === "house" || !takesWallColour(finish))) return fail("invalid", "Only render and painted brick take a colour.");
+    const levels = floorsOf(document, floor);
+    if (!levels.length) return fail("not-found", "The house doesn't have that floor.");
+    const commands: PlanCommand[] = levels
+      .map((level) => ({ level, ids: wallsFacing(level, side) }))
+      .filter((x) => x.ids.length)
+      .map(({ ids }) => ({ type: "setWallFinish", wallIds: ids, finish: finish === "house" ? null : finish, colour: colour ?? null }));
+    if (!commands.length) return fail("not-found", `No outside walls face ${side}.`);
+    const result = runAll(document, commands, idPrefix);
+    if (!result.ok) return result;
+    const where = [side ? `the ${side} side` : "every outside wall", floor !== undefined ? `on the ${storeyName(floor).toLowerCase()}` : ""].filter(Boolean).join(" ");
+    const what = finish === "house" ? "the house's own finish" : `${colour ? `${colour.replace("_", " ")} ` : ""}${EXTERIOR_FINISH_LABEL[finish].toLowerCase()}`;
+    return { ok: true, kind: "change", document: result.document, summary: `Faced ${where} in ${what}.`, roomIds: [] };
+  },
+});
+
+const setWindowStyle = tool({
+  name: "set_window_style",
+  description: "Change how windows are divided (casement, sash, picture, or a slim steel grid) and whether they have shutters, for every window or only those on one side and/or floor.",
+  input: z.object({ style: z.enum(WINDOW_STYLES).optional(), shutters: z.boolean().optional(), side: sideSchema.optional(), floor: floorSchema.optional() }),
+  run({ document, idPrefix }, { style, shutters, side, floor }) {
+    if (style === undefined && shutters === undefined) return fail("invalid", "Give a style, shutters, or both.");
+    const commands: PlanCommand[] = [];
+    for (const level of floorsOf(document, floor)) {
+      const walls = new Set(wallsFacing(level, side));
+      for (const o of Object.values(level.openings)) {
+        if (o.kind !== "window" || !walls.has(o.wallId)) continue;
+        commands.push({ type: "updateOpening", openingId: o.id, changes: { ...(style ? { style: style === "casement" ? null : style } : {}), ...(shutters !== undefined ? { shutters: shutters || null } : {}) } });
+      }
+    }
+    if (!commands.length) return fail("not-found", "There are no outside windows there.");
+    const result = runAll(document, commands, idPrefix);
+    if (!result.ok) return result;
+    const parts = [style ? `${WINDOW_STYLE_LABEL[style].toLowerCase()} glazing` : "", shutters === undefined ? "" : shutters ? "shutters" : "no shutters"].filter(Boolean).join(" and ");
+    return { ok: true, kind: "change", document: result.document, summary: `Gave ${commands.length} window${commands.length > 1 ? "s" : ""} ${parts}.`, roomIds: [] };
+  },
+});
+
+/** Adds one element to the best wall facing a side, or fails saying why. */
+function addOn(document: PlanDocument, idPrefix: string, levelIndex: number, kind: ElementKind, side: EnvelopeSide, make: (wallId: Id, offset: number) => NewElement, width: number, onDoor: boolean): ToolOutcome {
+  const level = document.levels[levelIndex];
+  const axes = deriveLevelGeometry(level).axes;
+  for (const wallId of wallsFacing(level, side)) {
+    const axis = axes.get(wallId)!;
+    if (axis.length < width) continue;
+    const taken: Array<readonly [number, number]> = Object.values(level.elements ?? {})
+      .filter((e) => e.wallId === wallId && (e.kind === "dormer") === (kind === "dormer"))
+      .map((e) => [e.offset, e.offset + e.width] as const);
+    if (kind === "chimney") for (const o of Object.values(level.openings)) if (o.wallId === wallId) taken.push([o.offset, o.offset + o.width]);
+    const door = onDoor ? Object.values(level.openings).find((o) => o.wallId === wallId && o.kind === "door") : undefined;
+    const offset = fitOn(axis.length, width, door ? door.offset + door.width / 2 : axis.length / 2, taken);
+    if (offset === null) continue;
+    const result = runAll(document, [{ type: "addElement", levelId: level.id, element: make(wallId, offset) }], idPrefix);
+    if (!result.ok) return result;
+    return { ok: true, kind: "change", document: result.document, summary: `Added a ${m(width)} m ${ELEMENT_LABEL[kind].toLowerCase()} on the ${side} side${door ? ", over the door" : ""}.`, roomIds: [] };
+  }
+  return fail("no-space", `There's no free stretch of wall on the ${side} side for a ${m(width)} m ${ELEMENT_LABEL[kind].toLowerCase()}.`);
+}
+
+const addPorch = tool({
+  name: "add_porch",
+  description: "Add a porch (floor, posts and a flat or gabled roof) on the ground floor, centred over the outside door on that side when there is one. The side defaults to the front of the house.",
+  input: z.object({
+    side: sideSchema.optional(),
+    widthM: z.number().min(ELEMENT_LIMITS.porch.width.min).max(ELEMENT_LIMITS.porch.width.max).optional(),
+    depthM: z.number().min(ELEMENT_LIMITS.porch.depth.min).max(ELEMENT_LIMITS.porch.depth.max).optional(),
+    roof: z.enum(ELEMENT_ROOFS).optional(),
+  }),
+  run({ document, idPrefix }, { side, widthM, depthM, roof }) {
+    const width = widthM ?? ELEMENT_LIMITS.porch.width.default;
+    const s = side ?? frontSide(document.levels[0]);
+    return addOn(document, idPrefix, 0, "porch", s, (wallId, offset) => ({ kind: "porch", wallId, offset, width, depth: depthM ?? ELEMENT_LIMITS.porch.depth.default, roof: roof ?? "gabled" }), width, true);
+  },
+});
+
+const addChimney = tool({
+  name: "add_chimney",
+  description: "Add a chimney stack built against an outside wall on one side, rising clear of the roof. It can't cover a window or door.",
+  input: z.object({ side: sideSchema, widthM: z.number().min(ELEMENT_LIMITS.chimney.width.min).max(ELEMENT_LIMITS.chimney.width.max).optional(), finish: z.enum(EXTERIOR_FINISHES).optional() }),
+  run({ document, idPrefix }, { side, widthM, finish }) {
+    const width = widthM ?? ELEMENT_LIMITS.chimney.width.default;
+    return addOn(document, idPrefix, 0, "chimney", side, (wallId, offset) => ({ kind: "chimney", wallId, offset, width, depth: ELEMENT_LIMITS.chimney.depth.default, ...(finish && finish !== "brick" ? { finish } : {}) }), width, false);
+  },
+});
+
+const addDormers = tool({
+  name: "add_dormers",
+  description: "Add dormer windows in the roof above the top floor on one side, spaced evenly. Dormers only show on a hipped or gabled roof, above an eave (not on a gable end).",
+  input: z.object({ side: sideSchema, count: z.number().int().min(1).max(4).optional(), widthM: z.number().min(ELEMENT_LIMITS.dormer.width.min).max(ELEMENT_LIMITS.dormer.width.max).optional(), roof: z.enum(ELEMENT_ROOFS).optional() }),
+  run({ document, idPrefix }, { side, count, widthM, roof }) {
+    const index = document.levels.length - 1;
+    const level = document.levels[index];
+    const wallId = wallsFacing(level, side)[0];
+    if (!wallId) return fail("not-found", `No outside wall faces ${side}.`);
+    const axis = deriveLevelGeometry(level).axes.get(wallId)!;
+    const n = count ?? 1;
+    const width = widthM ?? ELEMENT_LIMITS.dormer.width.default;
+    const gap = (axis.length - n * width) / (n + 1);
+    if (gap < 0.6) return fail("no-space", `The ${side} wall is ${m(axis.length)} m long, too short for ${n} dormer${n > 1 ? "s" : ""} ${m(width)} m wide.`);
+    const commands: PlanCommand[] = Array.from({ length: n }, (_, i) => ({
+      type: "addElement" as const,
+      levelId: level.id,
+      element: { kind: "dormer" as const, wallId, offset: roundToPrecision(gap + i * (width + gap)), width, roof: roof ?? "gabled" },
+    }));
+    const result = runAll(document, commands, idPrefix);
+    if (!result.ok) return result;
+    return { ok: true, kind: "change", document: result.document, summary: `Added ${n} ${m(width)} m dormer${n > 1 ? "s" : ""} on the ${side} side of the roof.`, roomIds: [] };
+  },
+});
+
+const removeElement = tool({
+  name: "remove_exterior_element",
+  description: "Remove a porch, chimney or dormer by its id (listed under each floor's exterior in the plan summary).",
+  input: z.object({ elementId: z.string().min(1) }),
+  run({ document, idPrefix }, { elementId }) {
+    const element = document.levels.map((l) => l.elements?.[elementId]).find(Boolean);
+    if (!element) return fail("not-found", `There is no porch, chimney or dormer with id "${elementId}".`);
+    const result = runAll(document, [{ type: "deleteElement", elementId }], idPrefix);
+    if (!result.ok) return result;
+    return { ok: true, kind: "change", document: result.document, summary: `Removed the ${ELEMENT_LABEL[element.kind].toLowerCase()}.`, roomIds: [] };
+  },
+});
+
+export const exteriorTools: AgentTool[] = [setWallFinish, setWindowStyle, addPorch, addChimney, addDormers, removeElement];
+
+/** What the model sees of a floor's outside: finishes that differ from the house's, window styles, and elements with their ids. */
+export function exteriorSummary(level: Level) {
+  const env = analyzeEnvelope(level);
+  const sideOf = (wallId: Id) => (env.ok ? env.info.sideOfWall[wallId] : undefined);
+  const finishes = Object.values(level.walls)
+    .filter((w) => w.role === "external" && w.finish)
+    .map((w) => ({ side: sideOf(w.id), finish: w.finish, ...(w.finishColour ? { colour: w.finishColour } : {}) }));
+  const windows: Record<string, number> = {};
+  for (const o of Object.values(level.openings)) if (o.kind === "window") windows[`${o.style ?? "casement"}${o.shutters ? " with shutters" : ""}`] = (windows[`${o.style ?? "casement"}${o.shutters ? " with shutters" : ""}`] ?? 0) + 1;
+  const elements = Object.values(level.elements ?? {}).map((e) => ({ id: e.id, kind: e.kind, side: sideOf(e.wallId), widthM: Math.round(e.width * 10) / 10 }));
+  return { ...(finishes.length ? { wallFinishes: finishes } : {}), windowStyles: windows, ...(elements.length ? { elements } : {}) };
+}

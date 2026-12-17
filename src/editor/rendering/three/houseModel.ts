@@ -1,11 +1,14 @@
 import { roomAtPoint } from "@/domain/design/analysis";
+import { itemRoomStyles } from "@/domain/interior/itemStyles";
+import type { InteriorStyle } from "@/domain/project/schema";
 import { deriveLevelGeometry, deriveRoomRegions, roomFaceIndices } from "@/domain/geometry/derive";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
 import { outlineEdges, reflexVertices, SIDE_NORMAL, slabPartition } from "@/domain/geometry/outline";
 import type { PolygonWithHoles, Ring } from "@/domain/geometry/polygons";
 import type { Rect } from "@/domain/geometry/vector";
 import { pointAtParam, type WallAxis } from "@/domain/geometry/walls";
-import type { FloorMaterial, Furniture, Id, Level, Point2, RoomType, RoomPaint } from "@/domain/plan/types";
+import type { FloorMaterial, Furniture, Id, Level, Point2, RoomType, RoomPaint, WallColour, WallFinish, WindowStyle } from "@/domain/plan/types";
+import { elementGeometry } from "./exteriorElements";
 import type { Site } from "@/domain/project/site";
 import { buildGarden, type Garden } from "../scene/garden";
 import { furnitureBoxes, type FurnitureTone } from "./furnitureModel";
@@ -21,7 +24,28 @@ import { areaLabel, lengthText } from "@/components/units";
 
 /** An upright box: `length` along `angle` (radians, plan CCW from +x), `depth` across it, `height` up from `z0`. */
 export interface Box {
-  kind: "wall" | "lintel" | "sill" | "frame" | "door" | "glass" | "roof" | "parapet" | "furniture" | "slab" | "stair" | "balustrade";
+  kind:
+    | "wall"
+    | "lintel"
+    | "sill"
+    | "frame"
+    | "door"
+    | "glass"
+    | "roof"
+    | "parapet"
+    | "furniture"
+    | "slab"
+    | "stair"
+    | "balustrade"
+    /** Porch floors. */
+    | "deck"
+    /** Posts and beams, in the frames' colour. */
+    | "trim"
+    /** Chimney stacks and dormer walls: faced all round, in `finish` or the house's. */
+    | "cladding"
+    | "pot"
+    /** Window shutters, in the front door's colour. */
+    | "shutter";
   center: Point2;
   z0: number;
   length: number;
@@ -36,6 +60,10 @@ export interface Box {
   /** For furniture: what it's made of, and which piece it belongs to. */
   tone?: FurnitureTone;
   furnitureId?: Id;
+  /** For furniture in a room with its own interior style: that style. */
+  style?: InteriorStyle;
+  /** For outside wall pieces and cladding with a facing of their own: that facing, in place of the house's. */
+  finish?: { exterior: WallFinish; colour?: WallColour };
 }
 
 export interface FloorPiece {
@@ -82,6 +110,8 @@ export interface HouseModel {
   furniture?: FurniturePlacement[];
   /** A pitched roof, in pieces (a flat roof is boxes). */
   roofs?: RoofPiece[];
+  /** The small roofs of gabled porches and dormers, drawn on their own. */
+  elementRoofs?: RoofPiece[];
   /** The walls on the outside of the house, so doors in them can take the front door colour. */
   externalWallIds?: ReadonlySet<Id>;
   /** The highest point of the house, roof included. */
@@ -92,6 +122,8 @@ export interface FurniturePlacement {
   item: Furniture;
   /** The floor it stands on, m. */
   z: number;
+  /** The style of the room it stands in, when the room has its own. */
+  style?: InteriorStyle;
   /** In a cutaway, nothing rises more than this above its floor. */
   cap: number;
 }
@@ -111,6 +143,8 @@ export interface HouseModelOptions {
   roofForm?: RoofForm;
   /** Pitch of a hipped or gabled roof, degrees; 35 when absent. */
   roofPitch?: number;
+  /** Leave porches, chimneys and dormers off: the building model adds them once the whole roof is known. */
+  skipElements?: boolean;
 }
 
 export const CUTAWAY_HEIGHT = 1.2;
@@ -174,9 +208,11 @@ function build(level: Level, options: HouseModelOptions): HouseModel {
   const furniture: FurniturePlacement[] = [];
   if (options.furniture) {
     const cap = options.cutaway ? CUTAWAY_HEIGHT : Infinity;
+    const ownStyles = itemRoomStyles(level);
     for (const item of Object.values(level.furniture)) {
-      boxes.push(...furnitureBoxes(item, cap));
-      furniture.push({ item, z: 0, cap });
+      const style = ownStyles.get(item.id);
+      boxes.push(...furnitureBoxes(item, cap).map((b) => (style ? { ...b, style } : b)));
+      furniture.push({ item, z: 0, cap, ...(style ? { style } : {}) });
     }
   }
 
@@ -234,9 +270,22 @@ function build(level: Level, options: HouseModelOptions): HouseModel {
     }
   }
 
-  const top = roofs ? roofTop(roofs) : wallHeight + (options.roof && !options.cutaway ? ROOF_SLAB + PARAPET : 0);
+  let top = roofs ? roofTop(roofs) : wallHeight + (options.roof && !options.cutaway ? ROOF_SLAB + PARAPET : 0);
+  let elementRoofs: RoofPiece[] | undefined;
+  if (!options.cutaway && !options.skipElements) {
+    const flatTop = options.roof && !roofs ? wallHeight + ROOF_SLAB + PARAPET : null;
+    const extra = elementGeometry(level, { z: 0, roofs: roofs ?? [], flatTop, wallsTop: wallHeight });
+    boxes.push(...extra.boxes);
+    if (extra.roofs.length) elementRoofs = extra.roofs;
+    top = Math.max(top, elementsTop(extra.boxes, extra.roofs));
+  }
   const externalWallIds = new Set([...geometry.axes.values()].filter((a) => a.wall.role === "external").map((a) => a.wall.id));
-  return { boxes, floors, outside, outline, slabs, wallHeight, labels, externalWallIds, site: options.landscape && outside ? buildGarden(level, options.site) : null, furniture, ...(roofs ? { roofs } : {}), top };
+  return { boxes, floors, outside, outline, slabs, wallHeight, labels, externalWallIds, site: options.landscape && outside ? buildGarden(level, options.site) : null, furniture, ...(roofs ? { roofs } : {}), ...(elementRoofs ? { elementRoofs } : {}), top };
+}
+
+/** The highest point of a set of element boxes and roofs. */
+export function elementsTop(boxes: readonly Box[], roofs: readonly RoofPiece[]): number {
+  return Math.max(0, ...boxes.map((b) => b.z0 + b.height), roofs.length ? roofTop(roofs) : 0);
 }
 
 /**
@@ -281,6 +330,7 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
   // External walls run counterclockwise, so the outside is to the right of the axis.
   const outward = external && env?.ok ? { x: -axis.normal.x, y: -axis.normal.y } : undefined;
   const painted = Object.values(level.rooms).some((r) => r.wallColour);
+  const finish = outward && wall.finish ? { exterior: wall.finish, ...(wall.finishColour ? { colour: wall.finishColour } : {}) } : undefined;
   // The room on each side of a wall piece decides its paint; the +z face looks along (dir.y, −dir.x), against the axis normal.
   const paintOf = (at: Point2): Box["paint"] => {
     if (!painted) return undefined;
@@ -305,7 +355,7 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
       height: z1 - z0,
       angle,
       wallId: wall.id,
-      ...(outward && (kind === "wall" || kind === "lintel" || kind === "sill") ? { outward } : {}),
+      ...(outward && (kind === "wall" || kind === "lintel" || kind === "sill") ? { outward, ...(finish ? { finish } : {}) } : {}),
       ...(paint ? { paint } : {}),
     });
   };
@@ -331,6 +381,16 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
         if (paneTop === top) piece("frame", s0, s1, top - FRAME, top, t * 0.6);
         piece("frame", s0, s0 + FRAME, bottom, paneTop, t * 0.6);
         piece("frame", s1 - FRAME, s1, bottom, paneTop, t * 0.6);
+        for (const bar of glazingBars(o.style ?? "casement", s0 + FRAME, s1 - FRAME, bottom + FRAME, top - FRAME)) {
+          if (bar.z0 >= paneTop) continue;
+          piece("frame", bar.s0, bar.s1, bar.z0, Math.min(bar.z1, paneTop), bar.depth * t);
+        }
+        if (o.shutters && outward && top <= height + 1e-9) {
+          const w = Math.min(o.width / 2, 0.8);
+          const d = -(t / 2 + 0.03);
+          piece("shutter", s0 - 0.06 - w, s0 - 0.06, bottom, top, 0.04, d);
+          piece("shutter", s1 + 0.06, s1 + 0.06 + w, bottom, top, 0.04, d);
+        }
       }
     } else {
       // The door leaf, a little open, hinged at its jamb and swinging to its side.
@@ -357,4 +417,24 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
     piece("lintel", s0, s1, top, height);
   }
   piece("wall", cursor, axis.length + t / 2, 0, height);
+}
+
+/** The bars dividing a window's glass, in the wall's frame: along it from `s0` to `s1`, up from `z0` to `z1`; `depth` is a share of the wall's thickness. */
+export function glazingBars(style: WindowStyle, s0: number, s1: number, z0: number, z1: number): Array<{ s0: number; s1: number; z0: number; z1: number; depth: number }> {
+  const width = s1 - s0;
+  const height = z1 - z0;
+  const mid = (s0 + s1) / 2;
+  const upright = (s: number, w: number, depth = 0.5) => ({ s0: s - w / 2, s1: s + w / 2, z0, z1, depth });
+  const across = (z: number, w: number, depth = 0.5) => ({ s0, s1, z0: z - w / 2, z1: z + w / 2, depth });
+  if (style === "picture" || width <= 0 || height <= 0) return [];
+  // A wide casement is two, side by side.
+  if (style === "casement") return width > 1.5 ? [upright(mid, FRAME)] : [];
+  if (style === "sash") return [across(z0 + height / 2, FRAME * 1.2, 0.6), ...(width > 0.7 ? [upright(mid, 0.03, 0.3)] : [])];
+  // A slim steel grid of near-square panes.
+  const cols = Math.max(2, Math.round(width / 0.4));
+  const rows = Math.max(2, Math.round(height / 0.4));
+  const bars = [];
+  for (let i = 1; i < cols; i++) bars.push(upright(s0 + (width * i) / cols, 0.025, 0.3));
+  for (let j = 1; j < rows; j++) bars.push(across(z0 + (height * j) / rows, 0.025, 0.3));
+  return bars;
 }

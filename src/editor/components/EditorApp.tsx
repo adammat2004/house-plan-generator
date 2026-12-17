@@ -45,10 +45,14 @@ import { LayersPanel } from "./shell/LayersPanel";
 import { BackupReminder } from "./shell/BackupReminder";
 import { NoticeToast, StatusHint } from "./shell/StatusHint";
 import { ToolOptions } from "./shell/ToolOptions";
-import { useReadOnlySync } from "./shell/phone";
+import { usePhoneLayout, useReadOnlySync } from "./shell/phone";
+import { ChatColumn } from "./workspace/ChatColumn";
+import { ExteriorPanel } from "./workspace/ExteriorPanel";
+import { InteriorPanel } from "./workspace/InteriorPanel";
+import { VersionsBar } from "./workspace/VersionsBar";
 import { ReadOnlyNote } from "./shell/ReadOnlyNote";
-import { selectTool } from "./shell/tools";
-import { TopBar } from "./shell/TopBar";
+import { generateFromRooms, selectTool } from "./shell/tools";
+import { PlanBar, TopBar } from "./shell/TopBar";
 import { useKeyboardShortcuts } from "./useKeyboardShortcuts";
 import { furnitureStats3d, whenFurnitureReady } from "../rendering/three/registry";
 import { planSpriteCount } from "../rendering/konva/stageRegistry";
@@ -105,6 +109,8 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
   const showing3d = useSessionState(in3d);
   const split = useSessionState((s) => s.view3d.split);
   const readOnly = useSessionState((s) => s.readOnly);
+  const mode = useSessionState((s) => s.mode);
+  const phone = usePhoneLayout();
 
   useKeyboardShortcuts();
   useReadOnlySync();
@@ -124,7 +130,7 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
     let cancelled = false;
     let stop: (() => void) | null = null;
     // The editor stores outlive this component (client-side navigation), so reset the session first.
-    editorStores.session.setState({ ready: false, createDialogOpen: false, selection: null, hover: null, tool: "select", workspace: "design", designView: "plan", view: "plan", viewChosen: false, show3d: false, variations: null, view3d: DEFAULT_VIEW3D });
+    editorStores.session.setState({ ready: false, createDialogOpen: false, selection: null, hover: null, tool: "select", mode: "plan", workspace: "design", designView: "plan", view: "plan", viewChosen: false, show3d: false, variations: null, view3d: DEFAULT_VIEW3D });
     saveStatusStore.setState({ status: { state: "idle" }, previousAvailable: false });
     if (!projectId) return;
     const store = browserLibrary().storage(projectId);
@@ -150,7 +156,7 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
       editor.setView("plan");
       if (start === "draw") selectTool("wall");
       else if (start === "map") editor.setWorkspace("site");
-      else if (start === "rooms" || start === "requirements") editor.setWorkspace("brief");
+      else if (start === "rooms" || start === "requirements" || start === "generate") editor.setWorkspace("brief");
       else if (start === "review" && stepAvailable(editorStores.project.getState(), "review")) editor.setWorkspace("review");
       else if (start === "concepts" || start === "explore" || (!start && roomsFirst && hasLayouts)) {
         // Layouts, with the recommended one in focus (the page picks it).
@@ -162,6 +168,8 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
       if (start) window.history.replaceState(window.history.state, "", `/editor?project=${encodeURIComponent(projectId)}`);
       editorStores.session.setState({ ready: true });
       setPhase({ kind: "ready" });
+      // Arriving from a described home: make its layouts straight away.
+      if (start === "generate" && roomsFirst && !hasLayouts) void generateFromRooms();
       const stopSaving = startAutosave(projectAutosaveSource(editorStores), store, setSaveStatus);
       const stopCovers = startCovers(editorStores, {
         // three.js loads only when a cover is drawn.
@@ -315,10 +323,15 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
           if (file) void importFile(file);
         }}
       />
+      <div className={`workspace-body is-${mode}`}>
+      {/* Plot and Rooms have their own panel down the left, and nothing yet for the chat to change. */}
+      {!phone && (workspace === "design" || workspace === "review") && <ChatColumn />}
+      <div className="workspace-centre">
+      <PlanBar />
       <main
         id="main"
         tabIndex={-1}
-        className={`canvas-area is-${workspace === "site" ? "mapping" : workspace === "brief" ? "briefing" : workspace === "review" ? "reviewing" : "designing"}${readOnly ? " is-read-only" : ""}${showing3d ? " is-3d" : ""}${showing3d && split ? " is-split" : ""}`}
+        className={`canvas-area mode-${mode} is-${workspace === "site" ? "mapping" : workspace === "brief" ? "briefing" : workspace === "review" ? "reviewing" : "designing"}${readOnly ? " is-read-only" : ""}${showing3d ? " is-3d" : ""}${showing3d && split ? " is-split" : ""}`}
       >
         <PlanCanvas />
         <ConceptBoard />
@@ -326,7 +339,7 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
         <PlanCompare />
         <ThreeStage />
         {!simple && <FloatingToolbar />}
-        <PlanPill />
+        {mode !== "exterior" && <PlanPill />}
         <StagedBanner />
         {!simple && <SelectionToolbar />}
         <FloorCard />
@@ -334,25 +347,26 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
           {!simple && <ToolOptions />}
           {!simple && <LayersPanel />}
         </div>
-        {!refining && (
+        {phone && !refining && (
           <div className={`right-stack ai-dock${workspace === "design" || workspace === "review" ? " is-left" : ""}${workspace === "brief" ? " is-above-create" : ""}`} data-chrome={workspace === "design" || workspace === "review" ? "left" : "right"}>
             <AiDesignerPanel />
           </div>
         )}
-        {refining && (
+        {refining && mode !== "exterior" && (
           <div className="right-stack" data-chrome="right" data-chrome-min="340">
             {!showing3d && <RefineModeToggle />}
             <FurnishRenderButton />
-            {!showing3d && <ThreeCard />}
-            <AiDesignerPanel />
+            {!showing3d && mode === "plan" && <ThreeCard />}
+            {phone && <AiDesignerPanel />}
             {simple ? <SimpleRefine /> : <InspectorCard roomFocusKey={roomFocusKey} />}
+            <InteriorPanel />
           </div>
         )}
         <RenderPanel />
         <MapWorkspace />
         <BriefPanel />
         <ReviewPanel />
-        {(refining || workspace === "site" || workspace === "review") && (
+        {mode !== "exterior" && (refining || workspace === "site" || workspace === "review") && (
           <div className="bottom-centre" data-chrome="bottom">
             {!simple && <EraseBar />}
             <StatusHint />
@@ -363,6 +377,10 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
         <NoticeToast />
         <BackupReminder />
       </main>
+      {refining && !phone && <VersionsBar />}
+      </div>
+      {mode === "exterior" && refining && <ExteriorPanel />}
+      </div>
       {ready && <OutlineConfirmDialog />}
       {ready && <FurnishInStyleDialog />}
       {ready && dialogOpen && (
