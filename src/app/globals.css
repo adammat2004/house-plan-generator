@@ -6008,9 +6008,16 @@ button.action-row:hover:not(:disabled),
 
 .elevation-wall,
 .elevation-band,
-.elevation-roof {
+.elevation-roof,
+.elevation-piece,
+.elevation-shutter {
   stroke: color-mix(in srgb, var(--ink) 35%, transparent);
   stroke-width: 0.04;
+}
+
+.elevation-piece-glass,
+.elevation-piece-frame {
+  stroke-width: 0.02;
 }
 
 /* ── Describe your dream home ──────────────────────────────────────────── */
