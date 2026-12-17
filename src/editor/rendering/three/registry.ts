@@ -56,6 +56,11 @@ export function previewPart(...args: Parameters<HouseViewer["previewPart"]>): Re
   return current?.previewPart(...args) ?? null;
 }
 
+/** Where on the page a porch, chimney or dormer can be grabbed, for tests; null if it isn't in view. */
+export function partOnScreen(id: string): { x: number; y: number } | null {
+  return current?.partOnScreen(id) ?? null;
+}
+
 export function endPartPreview() {
   current?.endPreview();
 }

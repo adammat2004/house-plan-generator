@@ -1,20 +1,18 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createHouse, freshEditor, getDoc } from "./support";
 
-type Part = { kind: string; wallId: string; offset: number };
+type Part = { id: string; kind: string; wallId: string; offset: number };
 const parts = async (page: Page) =>
   (await getDoc(page)).levels.flatMap((l) => Object.values((l as unknown as { elements?: Record<string, Part> }).elements ?? {}));
 
-/** A point over the canvas where a porch, chimney or dormer can be grabbed, found by where the pointer turns to a hand. */
-async function grabPoint(page: Page) {
-  const box = (await page.locator("canvas.three-canvas").boundingBox())!;
-  for (let y = box.y + box.height * 0.3; y < box.y + box.height * 0.85; y += 20) {
-    for (let x = box.x + box.width * 0.15; x < box.x + box.width * 0.85; x += 20) {
-      await page.mouse.move(x, y);
-      if ((await page.locator("canvas.three-canvas").evaluate((c: HTMLElement) => c.style.cursor)) === "grab") return { x, y };
-    }
-  }
-  throw new Error("Nothing to grab in the 3D view.");
+/** A point on the page where the 3D view shows this porch, chimney or dormer, once it's drawn. */
+async function grabPoint(page: Page, id: string) {
+  await expect.poll(() => page.evaluate((e) => window.__floorPlanEditor!.partOnScreen(e), id)).not.toBeNull();
+  const at = (await page.evaluate((e) => window.__floorPlanEditor!.partOnScreen(e), id))!;
+  // The pointer turns to a hand over it.
+  await page.mouse.move(at.x, at.y);
+  await expect.poll(() => page.locator("canvas.three-canvas").evaluate((c: HTMLElement) => c.style.cursor)).toBe("grab");
+  return at;
 }
 
 async function dragBetween(page: Page, from: { x: number; y: number }, to: { x: number; y: number }) {
@@ -37,7 +35,7 @@ test("porches, chimneys and dormers are dragged onto and along the house in Exte
   const before = (await parts(page))[0];
 
   // Dragged sideways, it slides along its wall: one undoable edit.
-  const at = await grabPoint(page);
+  const at = await grabPoint(page, before.id);
   await dragBetween(page, at, { x: at.x + 160, y: at.y });
   await expect.poll(async () => (await parts(page))[0].offset).toBeGreaterThan(before.offset + 0.5);
   expect((await parts(page))[0].wallId).toBe(before.wallId);
