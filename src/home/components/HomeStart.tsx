@@ -138,7 +138,7 @@ export function HomeHero() {
               </button>
             </div>
             <button type="submit" className="btn btn-primary btn-md" disabled={!ready || !!busy} aria-busy={busy === "brief"} data-testid="home-design-it">
-              {busy === "brief" ? "Setting up your house…" : "Design it"}
+              {busy === "brief" ? (photo ? "Reading your photo…" : "Setting up your house…") : "Design it"}
               {busy !== "brief" && <ArrowRightIcon width={16} height={16} />}
             </button>
           </div>

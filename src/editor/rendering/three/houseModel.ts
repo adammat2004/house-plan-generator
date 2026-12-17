@@ -12,6 +12,7 @@ import { elementGeometry } from "./exteriorElements";
 import type { Site } from "@/domain/project/site";
 import { buildGarden, type Garden } from "../scene/garden";
 import { furnitureBoxes, type FurnitureTone } from "./furnitureModel";
+import { ridgeAxis, rearSideOf } from "@/domain/exterior/facing";
 import { pitchedRoof, pitchRadians, roofTop, type RoofForm, type RoofPiece } from "./roofModel";
 import { areaLabel, lengthText } from "@/components/units";
 
@@ -145,6 +146,8 @@ export interface HouseModelOptions {
   roofForm?: RoofForm;
   /** Pitch of a hipped or gabled roof, degrees; 35 when absent. */
   roofPitch?: number;
+  /** Which way a gabled roof's ends face; the longer way when absent. */
+  gableFacing?: "front" | "sides";
   /** Leave porches, chimneys and dormers off: the building model adds them once the whole roof is known. */
   skipElements?: boolean;
 }
@@ -223,7 +226,8 @@ function build(level: Level, options: HouseModelOptions): HouseModel {
   const slabs = outline ? slabPartition(outline) : [];
   let roofs: RoofPiece[] | undefined;
   if (options.roof && outside && outline && !options.cutaway && (options.roofForm === "hipped" || options.roofForm === "gabled")) {
-    roofs = pitchedRoof(options.roofForm, outline, wallHeight, options.roofPitch === undefined ? undefined : pitchRadians(options.roofPitch));
+    const ridge = options.gableFacing ? ridgeAxis(options.gableFacing, rearSideOf(level)) : undefined;
+    roofs = pitchedRoof(options.roofForm, outline, wallHeight, options.roofPitch === undefined ? undefined : pitchRadians(options.roofPitch), ridge);
   } else if (options.roof && outside && outline && !options.cutaway) {
     if (env.ok && env.info.isRectangle) {
       const cx = (outside.minX + outside.maxX) / 2;

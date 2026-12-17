@@ -60,7 +60,7 @@ const WALL_TILE = 1.2;
 export class TextureCache {
   private readonly made = new Map<string, THREE.Texture | null>();
 
-  get(kind: "brick" | "timber" | "painted_brick" | "stone" | "fade"): THREE.Texture | null {
+  get(kind: PatternKind | "fade"): THREE.Texture | null {
     if (!this.made.has(kind)) this.made.set(kind, kind === "fade" ? fadeTexture() : patternTexture(kind));
     return this.made.get(kind) ?? null;
   }
@@ -122,8 +122,14 @@ const LIGHTS: Record<Lighting, { azimuth: number; elevation: number; sun: string
   night: { azimuth: 210, elevation: 40, sun: "#9fb4d8", sunPower: 0.35, sky: "#2a3550", ground: "#141821", hemi: 0.35, background: "#1c2230" },
 };
 
+/** The facings drawn with a pattern; the rest are plain colours. */
+type PatternKind = "brick" | "timber" | "painted_brick" | "stone" | "weatherboard";
+const PATTERNED = new Set<string>(["brick", "timber", "painted_brick", "stone", "weatherboard"]);
+/** Patterns near white, so the chosen wall colour tints them. */
+const TINTED = new Set<string>(["painted_brick", "weatherboard"]);
+
 /** Tiled canvas textures for the finishes that aren't plain colours. */
-function patternTexture(kind: "brick" | "timber" | "painted_brick" | "stone"): THREE.CanvasTexture | null {
+function patternTexture(kind: PatternKind): THREE.CanvasTexture | null {
   if (typeof document === "undefined") return null;
   const canvas = document.createElement("canvas");
   canvas.width = 128;
@@ -150,6 +156,17 @@ function patternTexture(kind: "brick" | "timber" | "painted_brick" | "stone"): T
         g.fillStyle = `rgb(${shade}, ${shade}, ${shade})`;
         g.fillRect(col * 32 + (row % 2) * 16 + 1, row * 16 + 1, 30, 14);
       }
+    }
+  } else if (kind === "weatherboard") {
+    // Lapped boards: each a touch lighter at its foot, with a shadow line under it.
+    for (let row = 0; row < 8; row++) {
+      const grad = g.createLinearGradient(0, row * 16, 0, row * 16 + 16);
+      grad.addColorStop(0, "#e6e3dc");
+      grad.addColorStop(1, "#f6f4ef");
+      g.fillStyle = grad;
+      g.fillRect(0, row * 16, 128, 16);
+      g.fillStyle = "#b4b0a8";
+      g.fillRect(0, row * 16 + 14.5, 128, 1.5);
     }
   } else if (kind === "stone") {
     g.fillStyle = "#8c867b";
@@ -247,10 +264,9 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
     const key = `${finish}/${colour ?? ""}`;
     let made = facings.get(key);
     if (!made) {
-      const patterned = finish === "brick" || finish === "timber" || finish === "painted_brick" || finish === "stone";
-      const map = patterned ? textures.get(finish) : null;
+      const map = PATTERNED.has(finish) ? textures.get(finish as PatternKind) : null;
       const tint = colour && takesWallColour(finish) ? WALL_COLOUR[colour] : EXTERIOR[finish];
-      made = { material: std(map ? (finish === "painted_brick" ? tint : "#ffffff") : tint, map ? { map } : {}), tiled: !!map };
+      made = { material: std(map ? (TINTED.has(finish) ? tint : "#ffffff") : tint, map ? { map } : {}), tiled: !!map };
       facings.set(key, made);
     }
     return made;

@@ -24,7 +24,7 @@ export function setWallFinish(level: Level, wallIds: readonly Id[], finish: Wall
   if (!Array.isArray(wallIds) || wallIds.length === 0) fail("invalid-value", "Pick at least one outside wall.");
   if (finish !== null && !(EXTERIOR_FINISHES as readonly string[]).includes(finish)) fail("invalid-value", "Unknown wall finish.");
   if (colour != null && !(WALL_COLOURS as readonly string[]).includes(colour)) fail("invalid-value", "Unknown wall colour.");
-  if (colour != null && finish !== null && !takesWallColour(finish)) fail("invalid-value", "Only render and painted brick take a colour.");
+  if (colour != null && finish !== null && !takesWallColour(finish)) fail("invalid-value", "Only render, painted brick and weatherboard take a colour.");
   if (colour != null && finish === null) fail("invalid-value", "Pick a finish for the colour to go on.");
   const walls = { ...level.walls };
   let changed = false;

@@ -10,7 +10,7 @@ import { browserLibrary } from "@/persistence/browserLibrary";
 import { readProjectFile } from "@/persistence/jsonFile";
 import { loadPreviousRevision, loadStartupProject, type PlanStorage } from "@/persistence/planStorage";
 import { assistant, design, editor, editorStores, renders, useProjectState, useSessionState } from "../state/editor";
-import { takeStartMessage } from "../state/startMessage";
+import { PHOTO_ONLY_REQUEST, takeStartMessage } from "../state/startMessage";
 import { saveStatusStore, setSaveStatus } from "../state/saveStatus";
 import { stepAvailable } from "../state/steps";
 import { DEFAULT_VIEW3D, in3d, inRefine, projectAutosaveSource, projectDocument } from "../state/stores";
@@ -95,17 +95,26 @@ interface EditorAppProps {
   start?: string | null;
 }
 
-/** Sends what was typed on Home (and its photo) as the chat's first message, once the assistant says it's there. */
+/**
+ * Opens the chat on what was started on Home: the photo matched there, then
+ * what was typed, sent as the first message once the assistant says it's there.
+ */
 async function sendStartMessage(projectId: string) {
   const message = takeStartMessage(projectId);
   if (!message) return;
   editorStores.session.setState({ chatFolded: false });
+  const { matchedPhoto } = message;
+  if (matchedPhoto) {
+    const reply = `${matchedPhoto.summary} I've built your house to match it.${matchedPhoto.skipped.length ? " A few things in the photo aren't something I can make yet; they're listed below." : ""}`.trim();
+    assistant.show(PHOTO_ONLY_REQUEST, reply, { ...(matchedPhoto.photo ? { photo: matchedPhoto.photo } : {}), changes: matchedPhoto.matched, unsupported: matchedPhoto.skipped });
+  }
+  if (!message.text) return;
   const available = assistant.store.getState().available === "yes" || (await assistant.checkAvailable());
   if (!available) {
     editor.notify("info", "The AI assistant isn't set up here, so your description wasn't sent. Change the outside from the panel on the right.");
     return;
   }
-  await assistant.ask(message.text, message.photo ? { photo: message.photo } : {});
+  await assistant.ask(message.text, message.photo && !matchedPhoto ? { photo: message.photo } : {});
 }
 
 export default function EditorApp({ projectId, start }: EditorAppProps) {
