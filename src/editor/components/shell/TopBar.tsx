@@ -10,7 +10,7 @@ import { useSaveStatus } from "../../state/saveStatus";
 import { STEP_UNAVAILABLE, STEPS, stepAvailable, stepOf } from "../../state/steps";
 import { in3d, inRefine } from "../../state/stores";
 import { exportProjectFile } from "./exports";
-import { chooseView, goToStep, VIEW_CHOICES, viewChoiceOf, type ViewChoice } from "./tools";
+import { chooseView, goToStep, MODES, modeAvailable, openMode, VIEW_CHOICES, viewChoiceOf, type ViewChoice } from "./tools";
 
 export interface TopBarActions {
   onNew: () => void;
@@ -28,9 +28,9 @@ export interface TopBarActions {
 }
 
 /**
- * Slim project bar: identity and save state on the left, the five steps in
- * the centre, and on the right how the plan is shown (in Refine and Review)
- * and Export.
+ * Slim project bar: identity and save state on the left, the workspace's
+ * tabs (Plan, Exterior, Interior) in the centre, and Export on the right.
+ * Plan's own steps and how the plan is drawn sit over the canvas (PlanBar).
  */
 export function TopBar(actions: TopBarActions) {
   const showing3d = useSessionState(in3d);
@@ -50,10 +50,9 @@ export function TopBar(actions: TopBarActions) {
         <span className="top-bar-divider" aria-hidden />
         <SaveStatus />
       </div>
-      <Stepper />
-      <CompactStepper />
+      <ModeTabs />
       <div className="top-bar-end">
-        <ViewSwitch />
+        <CompactStepper />
         <Menu
           label="Export"
           align="right"
@@ -145,7 +144,37 @@ function ProjectName() {
   );
 }
 
-/** The five steps. Steps with nothing to show yet are dimmed and say why. */
+/** Plan, Exterior and Interior. Exterior and Interior wait for a plan, as Refine does. */
+function ModeTabs() {
+  const mode = useSessionState((s) => s.mode);
+  // Re-render when plans arrive, so the tabs light up.
+  useProjectState((s) => s.plans.length);
+  useProjectState((s) => s.sizing?.footprint);
+  return (
+    <nav className="mode-tabs" aria-label="Workspace">
+      {MODES.map(({ id, label }) => {
+        const available = modeAvailable(id);
+        return (
+          <button
+            key={id}
+            type="button"
+            className={mode === id ? "is-current" : undefined}
+            aria-current={mode === id ? "page" : undefined}
+            aria-disabled={!available || undefined}
+            data-tooltip={available ? undefined : STEP_UNAVAILABLE}
+            data-tooltip-side="bottom"
+            onClick={() => openMode(id)}
+            data-testid={`mode-${id}`}
+          >
+            {label}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+/** Plan's steps, over the canvas. Steps with nothing to show yet are dimmed and say why. */
 export function Stepper() {
   const current = useSessionState(stepOf);
   const plans = useProjectState((s) => s.plans);
@@ -187,8 +216,8 @@ export function Stepper() {
 const VIEW_ICON: Record<ViewChoice, typeof RoomIcon> = { plan: RoomIcon, "3d": CubeIcon, furnished: SofaIcon };
 
 /** How the plan is shown, apart from the steps: the 2D plan, the house in 3D, or the plan furnished. */
-function ViewSwitch() {
-  const shown = useSessionState((s) => inRefine(s) || s.workspace === "review");
+export function ViewSwitch() {
+  const shown = useSessionState((s) => s.mode === "plan" && (inRefine(s) || s.workspace === "review"));
   const value = useSessionState(viewChoiceOf);
   if (!shown) return null;
   return (
@@ -260,7 +289,19 @@ function useNow(interval: number | null) {
   return now;
 }
 
-/** Phones: "Step 3 of 5 · Explore", opening the list of steps. */
+/** Plan's steps along the top of the canvas while the Plan tab is open, and how the plan is drawn (phones use the compact stepper). */
+export function PlanBar() {
+  const shown = useSessionState((s) => s.mode === "plan");
+  if (!shown) return null;
+  return (
+    <div className="plan-bar" data-testid="plan-bar">
+      <Stepper />
+      <ViewSwitch />
+    </div>
+  );
+}
+
+/** Phones: "Step 3 of 5 · Layouts", opening the list of steps. */
 function CompactStepper() {
   const current = useSessionState(stepOf);
   const plans = useProjectState((s) => s.plans);

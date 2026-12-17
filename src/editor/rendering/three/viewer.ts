@@ -22,8 +22,12 @@ export type { Lighting };
  * to +y. Imperative by design; ThreeView feeds it state from the stores.
  */
 
-/** "exterior" is the garden-side quick view, orbitable like "orbit". */
-export type CameraMode = "orbit" | "pan" | "walk" | "interior" | "aerial" | "exterior";
+/**
+ * "exterior" is the garden-side quick view, orbitable like "orbit"; "front",
+ * "back" and "side" look square at the street side, the garden side and the
+ * side between them, for the Exterior tab.
+ */
+export type CameraMode = "orbit" | "pan" | "walk" | "interior" | "aerial" | "exterior" | "front" | "back" | "side";
 
 export interface ViewerState {
   plan: PlanDocument;
@@ -231,6 +235,13 @@ export class HouseViewer {
     return floors.find((f) => f.roomId === id) ?? [...floors].filter((f) => DAY_ROOMS.has(f.type)).sort((a, b) => b.area - a.area)[0] ?? floors[0];
   }
 
+  /** The compass side the garden is on: the rear wall's side, else north. */
+  private rearSide(): "north" | "south" | "east" | "west" {
+    const ground = this.state ? groundLevel(this.state.plan) : null;
+    const env = ground ? analyzeEnvelope(ground) : null;
+    return env?.ok && ground?.rearWallId ? (env.info.sideOfWall[ground.rearWallId] ?? "north") : "north";
+  }
+
   /** Where a camera mode stands and looks. */
   private pose(mode: CameraMode, roomId?: Id | null): { position: THREE.Vector3; target: THREE.Vector3 } {
     const { o, c, size, extra } = this.frame();
@@ -248,11 +259,21 @@ export class HouseViewer {
       // Start outside the front (south) of the house, looking in.
       return { position: new THREE.Vector3(c.x, EYE, -(o.minY - 3)), target: new THREE.Vector3(c.x, EYE, c.z) };
     }
+    if (mode === "front" || mode === "back" || mode === "side") {
+      // Square on to one face of the house, a little above eye height, far enough back to see it whole.
+      const rear = this.rearSide();
+      const back = { north: [0, 1], south: [0, -1], east: [1, 0], west: [-1, 0] }[rear];
+      const dir = mode === "back" ? back : mode === "front" ? [-back[0], -back[1]] : [back[1], -back[0]];
+      // High enough to see over a front hedge, low enough to read as standing in the street.
+      const distance = size * 1.35 + extra;
+      return {
+        position: new THREE.Vector3(c.x + dir[0] * distance, size * 0.24 + extra * 0.6, c.z - dir[1] * distance),
+        target: new THREE.Vector3(c.x, 1.2 + extra / 2, c.z),
+      };
+    }
     if (mode === "exterior") {
       // From the garden, across the rear corner.
-      const ground = this.state ? groundLevel(this.state.plan) : null;
-      const env = ground ? analyzeEnvelope(ground) : null;
-      const rear = env?.ok && ground?.rearWallId ? env.info.sideOfWall[ground.rearWallId] : "north";
+      const rear = this.rearSide();
       const dir = { north: [0.45, 1], south: [-0.45, -1], east: [1, -0.45], west: [-1, 0.45] }[rear];
       return { position: new THREE.Vector3(c.x + dir[0] * size * 1.7, 3.2 + extra * 0.6, c.z - dir[1] * size * 1.7), target: new THREE.Vector3(c.x, 1.2 + extra / 2, c.z) };
     }

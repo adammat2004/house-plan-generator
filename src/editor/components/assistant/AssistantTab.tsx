@@ -104,7 +104,7 @@ export function AssistantTab({ onUseQuickChat, canEdit = true }: { onUseQuickCha
   );
 }
 
-function Turn({ turn }: { turn: AssistantTurn }) {
+export function Turn({ turn }: { turn: AssistantTurn }) {
   // Read from the history, so the editor's own undo and redo keep the buttons right.
   const status = useDocumentState(() => assistant.statusOf(turn));
   return (

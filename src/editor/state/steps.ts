@@ -2,7 +2,8 @@ import type { PlanVariantMeta, Sizing } from "@/domain/project/schema";
 import type { DesignView, Workspace } from "./stores";
 
 /**
- * The five steps people see: Map, Requirements, Explore, Refine, Review.
+ * Plan's five steps, as people see them: Plot, Rooms, Layouts, Edit plan and
+ * Summary (in the code: map, requirements, explore, refine, review).
  * They're a view over the session's workspace and design view, not separate
  * state:
  *
@@ -20,11 +21,11 @@ import type { DesignView, Workspace } from "./stores";
 export type Step = "map" | "requirements" | "explore" | "refine" | "review";
 
 export const STEPS: ReadonlyArray<{ id: Step; label: string; key: string }> = [
-  { id: "map", label: "Map", key: "1" },
-  { id: "requirements", label: "Requirements", key: "2" },
-  { id: "explore", label: "Explore", key: "3" },
-  { id: "refine", label: "Refine", key: "4" },
-  { id: "review", label: "Review", key: "5" },
+  { id: "map", label: "Plot", key: "1" },
+  { id: "requirements", label: "Rooms", key: "2" },
+  { id: "explore", label: "Layouts", key: "3" },
+  { id: "refine", label: "Edit plan", key: "4" },
+  { id: "review", label: "Summary", key: "5" },
 ];
 
 export function stepOf(session: { workspace: Workspace; designView: DesignView }): Step {

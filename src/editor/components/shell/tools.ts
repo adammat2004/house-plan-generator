@@ -2,7 +2,8 @@ import { ArmchairIcon, DoorIcon, EraserIcon, OutlineIcon, RoomIcon, SelectIcon, 
 import { design, editor, editorStores } from "../../state/editor";
 import type { FurnitureKind } from "@/domain/plan/types";
 import { stepAvailable, stepOf, type Step } from "../../state/steps";
-import { inRefine, only3d, type PlanView, type SessionState, type ToolId, type Workspace } from "../../state/stores";
+import { inRefine, only3d, type Mode, type PlanView, type SessionState, type ToolId, type Workspace } from "../../state/stores";
+import { setPresentTab } from "../present/presentTabs";
 import { toolController } from "../../tools/instance";
 
 export interface ToolDef {
@@ -158,9 +159,59 @@ export function editWalls() {
   chooseView("plan");
 }
 
+/** The workspace's tabs, in order. */
+export const MODES: ReadonlyArray<{ id: Mode; label: string }> = [
+  { id: "plan", label: "Plan" },
+  { id: "exterior", label: "Exterior" },
+  { id: "interior", label: "Interior" },
+];
+
+/** Exterior and Interior work on a plan, so they wait for one, as Refine does. */
+export const modeAvailable = (mode: Mode) => mode === "plan" || stepAvailable(editorStores.project.getState(), "refine");
+
+/**
+ * Opens one of the workspace's tabs. Plan goes back to the plan as it was
+ * left (the 2D plan when coming from Exterior); Exterior shows the house in
+ * 3D, square on to the front; Interior shows the plan furnished.
+ */
+export function openMode(mode: Mode) {
+  const s = editorStores.session.getState();
+  if (s.mode === mode || !modeAvailable(mode)) return;
+  toolController.reset();
+  if (mode !== "plan" && !inRefine(s)) openConcept(s.designer.focusPlanId ?? editorStores.project.getState().activePlanId);
+  if (mode === "plan") {
+    editor.setMode("plan");
+    if (s.mode === "exterior") editor.setShow3d(false);
+    if (s.mode === "interior") editor.setView("plan");
+    requestAnimationFrame(() => toolController.fitPlan());
+    return;
+  }
+  if (mode === "exterior") {
+    // Walls and what's on them are picked in this tab; anything inside the house isn't.
+    const keep = s.selection?.kind === "wall" || s.selection?.kind === "house";
+    if (!keep) editor.select(null);
+    // The outside is the point here: the roof on, nothing cut away.
+    editor.setView3d({ split: false, panelOpen: false, camera: "front", cameraKey: s.view3d.cameraKey + 1, display: { ...s.view3d.display, roof: true, cutaway: false } });
+    setPresentTab("3d");
+    editor.setShow3d(true);
+  } else {
+    if (s.selection?.kind === "wall") editor.select(null);
+    editor.setShow3d(false);
+    editor.setView("furnished", true);
+    editor.setTool("select");
+    requestAnimationFrame(() => toolController.fitPlan());
+  }
+  editor.setMode(mode);
+}
+
 /** Goes to one of the five steps, if it has something to show. */
 export function goToStep(step: Step) {
   const s = editorStores.session.getState();
+  if (s.mode !== "plan" && stepAvailable(editorStores.project.getState(), step)) {
+    if (s.mode === "exterior") editor.setShow3d(false);
+    editor.setMode("plan");
+    if (stepOf(s) === step) return;
+  }
   if (!stepAvailable(editorStores.project.getState(), step) || stepOf(s) === step) return;
   switch (step) {
     case "map":
