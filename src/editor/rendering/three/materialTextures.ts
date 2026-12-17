@@ -9,7 +9,7 @@ import * as THREE from "three";
  * No downloads: everything is drawn here, so it works offline and in tests.
  */
 
-export type SurfaceId = "brick" | "painted_brick" | "stone" | "timber" | "render" | "slate" | "clay_tile" | "zinc" | "membrane";
+export type SurfaceId = "brick" | "painted_brick" | "stone" | "timber" | "weatherboard" | "render" | "slate" | "clay_tile" | "shingle" | "zinc" | "membrane";
 
 export interface Surface {
   map: THREE.Texture;
@@ -256,6 +256,24 @@ function boarding(): Tile {
   return tile;
 }
 
+/** Lapped weatherboards: near white so the wall colour tints them, each board's foot standing proud with a shadow under it. */
+function weatherboards(): Tile {
+  const board = 0.15;
+  const rows = 8;
+  const tile = new Tile(Math.round(1.2 * DENSITY * 0.5), Math.round(board * rows * DENSITY * 0.5));
+  const sy = tile.h / (board * rows);
+  for (let r = 0; r < rows; r++) {
+    tile.rect(0, r * board * sy, tile.w, board * sy, (i, u, v) => {
+      // v runs down the board: thin at the top, thickest at its foot, then the shadow line under the lap.
+      const lap = v > 0.93;
+      tile.set(i, lap ? [0.72, 0.71, 0.69] : shade([0.97, 0.96, 0.94], 0.94 + v * 0.06), lap ? 0 : 0.2 + v * 0.8);
+    });
+  }
+  tile.grain(0.03, 0.02, 103);
+  tile.blotches(160, 0.03, 107);
+  return tile;
+}
+
 /** A smooth render: near white, so the wall colour tints it, with a faint float-finish texture. */
 function rendering(): Tile {
   const tile = new Tile(Math.round(1.6 * DENSITY * 0.4), Math.round(1.6 * DENSITY * 0.4));
@@ -315,6 +333,28 @@ function clayTiles(): Tile {
   return tile;
 }
 
+/** Asphalt shingles: courses of tabs with slots between them, in mixed dark tones and gritty. */
+function shingles(): Tile {
+  const tab = 0.33;
+  const course = 0.14;
+  const tile = new Tile(Math.round(tab * 3 * DENSITY * 0.6), Math.round(course * 6 * DENSITY * 0.6));
+  const s = tile.w / (tab * 3);
+  tile.fill(hex("#26231f"), 0);
+  const rnd = random(109);
+  for (let r = 0; r < 6; r++) {
+    for (let c = -1; c < 3; c++) {
+      const x = (c * tab + (r % 2 ? tab / 2 : 0)) * s;
+      const base = shade(hex("#4a4540"), 0.85 + rnd() * 0.3);
+      tile.rect(x + 2, r * course * s, tab * s - 4, course * s, (i, u, v) => {
+        tile.set(i, shade(base, 0.9 + v * 0.12), 0.3 + v * 0.6);
+      });
+    }
+  }
+  tile.grain(0.18, 0.1, 113);
+  tile.blotches(80, 0.06, 127);
+  return tile;
+}
+
 /** Standing-seam zinc: flat trays between upright seams every half metre. */
 function zinc(): Tile {
   const tray = 0.5;
@@ -346,9 +386,11 @@ const MAKE: Record<SurfaceId, { draw: () => Tile; depth: number; normalScale: nu
   painted_brick: { draw: () => brickwork(true), depth: 3, normalScale: 0.8, roughness: 0.85, perMetre: [0.9, 0.6] },
   stone: { draw: stonework, depth: 4, normalScale: 1.1, roughness: 0.95, perMetre: [1.2, 1.2] },
   timber: { draw: boarding, depth: 3, normalScale: 0.9, roughness: 0.8, perMetre: [1.2, 2.4] },
+  weatherboard: { draw: weatherboards, depth: 4, normalScale: 1, roughness: 0.75, perMetre: [1.2, 1.2] },
   render: { draw: rendering, depth: 1.2, normalScale: 0.6, roughness: 0.96, perMetre: [1.6, 1.6] },
   slate: { draw: slates, depth: 2, normalScale: 1, roughness: 0.55, perMetre: [1.2, 1] },
   clay_tile: { draw: clayTiles, depth: 4, normalScale: 1, roughness: 0.8, perMetre: [1, 1] },
+  shingle: { draw: shingles, depth: 2.5, normalScale: 1, roughness: 0.95, perMetre: [0.99, 0.84] },
   zinc: { draw: zinc, depth: 4, normalScale: 0.8, roughness: 0.4, metalness: 0.55, perMetre: [1, 1] },
   membrane: { draw: membrane, depth: 1, normalScale: 0.5, roughness: 0.9, perMetre: [1, 1] },
 };

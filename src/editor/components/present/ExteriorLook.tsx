@@ -1,6 +1,7 @@
 "use client";
 
 import { EXTERIOR_PRESET_IDS, EXTERIOR_PRESETS, effectiveRoofPitch, matchingPreset, takesWallColour } from "@/domain/project/exterior";
+import { WALL_COLOUR_LABEL as CATALOG_WALL_COLOUR_LABEL } from "@/domain/exterior/catalog";
 import {
   DEFAULT_APPEARANCE,
   DOOR_COLOURS,
@@ -27,6 +28,7 @@ const EXTERIOR_LABEL: Record<ExteriorFinish, string> = {
   timber: "Timber cladding",
   stone: "Stone",
   dark_render: "Dark render",
+  weatherboard: "Weatherboard",
 };
 const EXTERIOR_SWATCH: Record<ExteriorFinish, string> = {
   white_render: EXTERIOR.white_render,
@@ -35,11 +37,12 @@ const EXTERIOR_SWATCH: Record<ExteriorFinish, string> = {
   timber: "repeating-linear-gradient(90deg, #8a6847 0 6px, #4e3a28 6px 7px)",
   stone: "repeating-linear-gradient(0deg, #b9b1a3 0 8px, #8c867b 8px 9px)",
   dark_render: EXTERIOR.dark_render,
+  weatherboard: "repeating-linear-gradient(0deg, #f1eee7 0 5px, #c9c5bd 5px 6px)",
 };
-const WALL_COLOUR_LABEL: Record<WallColour, string> = { white: "White", cream: "Cream", sage: "Sage", sky: "Sky", stone_grey: "Stone grey", sand: "Sand", terracotta: "Terracotta", charcoal: "Charcoal" };
+const WALL_COLOUR_LABEL: Record<WallColour, string> = CATALOG_WALL_COLOUR_LABEL;
 const FRAME_LABEL: Record<FrameFinish, string> = { black: "Black", white: "White", oak: "Oak", grey: "Grey", bronze: "Bronze" };
 const DOOR_LABEL: Record<DoorColour, string> = { white: "White", black: "Black", navy: "Navy", green: "Green", red: "Red", yellow: "Yellow", oak: "Oak" };
-const ROOF_LABEL: Record<RoofFinish, string> = { membrane: "Flat membrane", zinc: "Zinc", slate: "Slate", tile: "Clay tile" };
+const ROOF_LABEL: Record<RoofFinish, string> = { membrane: "Flat membrane", zinc: "Zinc", slate: "Slate", tile: "Clay tile", shingle: "Shingle" };
 
 export function Swatches<T extends string>({ label, options, value, names, swatch, onPick, testPrefix }: { label: string; options: readonly T[]; value: T | undefined; names: Record<T, string>; swatch: Record<T, string>; onPick: (v: T) => void; testPrefix: string }) {
   return (
@@ -124,6 +127,22 @@ export function ExteriorLook() {
         onChange={(form) => editor.setExterior({ roofForm: form })}
         testIdPrefix="roof-form"
       />
+      {roofForm === "gabled" && (
+        <>
+          <h3 className="detail-heading">Gable ends</h3>
+          <SegmentedControl
+            label="Gable ends face"
+            value={appearance.gableFacing ?? "auto"}
+            options={[
+              { value: "auto", label: "Longest way" },
+              { value: "front", label: "To the street" },
+              { value: "sides", label: "To the sides" },
+            ]}
+            onChange={(facing) => editor.setExterior({ gableFacing: facing === "auto" ? undefined : facing })}
+            testIdPrefix="gable-facing"
+          />
+        </>
+      )}
       {range && pitch !== undefined && (
         <>
           <h3 className="detail-heading">Roof pitch</h3>

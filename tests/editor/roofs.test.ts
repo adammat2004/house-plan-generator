@@ -137,7 +137,7 @@ describe("pitched roofs", () => {
     // No roof in a cutaway, whatever its shape.
     expect(buildHouseModel(lvl, { ...options, roofForm: "hipped", cutaway: true }).roofs).toBeUndefined();
     // A house of one floor is the same model either way.
-    expect(buildBuildingModel({ schemaVersion: 7, id: "d", name: "d", units: "m", levels: [lvl] }, { ...options, roofForm: "hipped" }).roofs).toHaveLength(3);
+    expect(buildBuildingModel({ schemaVersion: 8, id: "d", name: "d", units: "m", levels: [lvl] }, { ...options, roofForm: "hipped" }).roofs).toHaveLength(3);
   });
 
   it("gables a rectangle along its length, with eaves on the long sides and flush gable ends", () => {
@@ -177,7 +177,7 @@ describe("pitched roofs", () => {
     const gabled = buildHouseModel(lvl, options);
     expect(gabled.roofs?.every((p) => p.gable)).toBe(true);
     expect(gabled.boxes.some((b) => b.kind === "parapet")).toBe(false);
-    expect(buildBuildingModel({ schemaVersion: 7, id: "d", name: "d", units: "m", levels: [lvl] }, options).roofs?.length).toBe(gabled.roofs?.length);
+    expect(buildBuildingModel({ schemaVersion: 8, id: "d", name: "d", units: "m", levels: [lvl] }, options).roofs?.length).toBe(gabled.roofs?.length);
   });
 
   it("merges faces whose outlines carry float noise from the overhang, without failing", () => {
@@ -191,6 +191,31 @@ describe("pitched roofs", () => {
     // Every face merged: the shared eave planes come out as one shape each, not overlapping pairs.
     for (const slope of surfaces.slopes) expect(slope.polygons.length).toBe(1);
     expect(multiPolygonArea(surfaces.soffits[0].polygons)).toBeCloseTo(10.3 * 10.8 + 4.7 * 5, 3);
+  });
+});
+
+describe("gable ends facing a chosen way", () => {
+  const square = rectRing(10, 9);
+  const ridgeAlongX = (p: RoofPiece) => p.eaves.minY && p.eaves.maxY && !p.eaves.minX;
+
+  it("turn the ridge of a squarish house, and leave it the longer way when asked nothing", () => {
+    expect(ridgeAlongX(gabledRoof(square, 3)[0])).toBe(true);
+    expect(ridgeAlongX(gabledRoof(square, 3, ROOF_PITCH, "y")[0])).toBe(false);
+    expect(ridgeAlongX(gabledRoof(square, 3, ROOF_PITCH, "x")[0])).toBe(true);
+  });
+
+  it("leave a long wing's ridge along its length", () => {
+    const long = rectRing(20, 6);
+    expect(ridgeAlongX(gabledRoof(long, 3, ROOF_PITCH, "y")[0])).toBe(true);
+  });
+
+  it("follow the street: the gable faces the front, which is south unless the garden is marked", () => {
+    const doc = newOutlineHouse(square);
+    const options = { cutaway: false, roof: true, dimensions: false, landscape: false, furniture: false, roofForm: "gabled" as const };
+    const toStreet = buildBuildingModel(doc, { ...options, gableFacing: "front" }).roofs!;
+    const toSides = buildBuildingModel(doc, { ...options, gableFacing: "sides" }).roofs!;
+    expect(toStreet.every((p) => !ridgeAlongX(p))).toBe(true);
+    expect(toSides.every(ridgeAlongX)).toBe(true);
   });
 });
 

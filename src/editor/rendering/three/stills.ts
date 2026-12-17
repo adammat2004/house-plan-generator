@@ -91,7 +91,7 @@ function prepare(plan: PlanDocument, appearance: Appearance, mode: StillView["ki
   scene.add(hemi, sun, sun.target, group, nightLights);
   // A roof gives rooms a ceiling; dimensions and cutaways are for the interactive view.
   // From above the roof comes off, to see into the rooms.
-  const model = buildBuildingModel(plan, { cutaway: false, roof: mode !== "aerial", dimensions: false, landscape: true, furniture: true, roofForm: appearance.roofForm, roofPitch: effectiveRoofPitch(appearance) });
+  const model = buildBuildingModel(plan, { cutaway: false, roof: mode !== "aerial", dimensions: false, landscape: true, furniture: true, roofForm: appearance.roofForm, roofPitch: effectiveRoofPitch(appearance), ...(appearance.gableFacing ? { gableFacing: appearance.gableFacing } : {}) });
   buildHouse(group, model, { appearance, ground: "lawn", landscape: true, labels: false }, textures, furnitureModels);
   if (interior) {
     // A plain white ceiling on every floor, as rooms have, and none over the garden.

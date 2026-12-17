@@ -29,6 +29,7 @@ const FACING: Record<WallFinish, { material: string; thickness: number; cavity: 
   painted_brick: { material: "Painted brick", thickness: 0.1, cavity: true },
   timber: { material: "Timber cladding on battens", thickness: 0.045, cavity: true },
   stone: { material: "Natural stone", thickness: 0.1, cavity: true },
+  weatherboard: { material: "Painted weatherboard on battens", thickness: 0.045, cavity: true },
 };
 
 const round = (v: number) => Math.round(v * 1000) / 1000;

@@ -5,6 +5,7 @@ import { planSummary } from "@/domain/agent/summary";
 import type { AgentContext, AgentPhoto } from "@/domain/agent/request";
 import type { AgentChange, AgentEvent, AgentFailure, AgentTurnResult, AgentUnsupported } from "@/domain/agent/types";
 import type { Id, PlanDocument } from "@/domain/plan/types";
+import { DEFAULT_APPEARANCE, type Appearance } from "@/domain/project/schema";
 
 /**
  * The assistant's turn: a tool-use loop over the domain's tools. The model
@@ -45,14 +46,14 @@ export const DEADLINE_MS = 50_000;
 export const SYSTEM = `You are the design assistant in a house design editor, like a pair-designer sitting next to the user. The user types what they want ("make the kitchen bigger", "add a downstairs toilet", "swap bedroom 2 and the study", "brick on the ground floor and timber above", "add a porch over the front door") and you change the house for them with your tools.
 
 How you work:
-- Each turn starts with a JSON summary of the plan: floors, rooms with ids, uses, sizes and openings, and each floor's outside (wall finishes that differ from the house's, window styles, porches, chimneys and dormers with ids). Use room and opening ids exactly as given. Never invent ids, and never describe or ask for coordinates: the tools work out the geometry.
+- Each turn starts with a JSON summary of the plan: the house-wide look (overall wall finish and colour, frames, front door, and the roof's shape, covering, pitch and gables), then floors, rooms with ids, uses, sizes and openings, and each floor's outside (wall finishes that differ from the house's, window styles, porches, chimneys and dormers with ids). The roof and overall colours change with set_house_look. Use room and opening ids exactly as given. Never invent ids, and never describe or ask for coordinates: the tools work out the geometry.
 - Make the change with tools, then say what you did. You may call several tools in a turn. After a tool succeeds its result tells you the new sizes; you don't need to re-read the plan.
 - If a tool fails, read its message. Retry with a different corner, side, size or tool when that could work. If it can't work, tell the user why in plain words.
-- Be honest. If part of a request can't be done with your tools (the roof shape or the house-wide colour scheme, inside colours, furniture, exact positions, a stair design), call report_unsupported for that part, or say so. Never claim a change you didn't make, and don't say "done" about something a tool refused.
+- Be honest. If part of a request can't be done with your tools (inside colours, furniture, exact positions, a stair design), call report_unsupported for that part, or say so. Never claim a change you didn't make, and don't say "done" about something a tool refused.
 - If the request is ambiguous in a way that matters (two rooms could be meant), ask one short question and change nothing yet.
 - If the user is only asking a question, answer it from the summary without changing anything.
 - The plan's north is the top of the screen. "Downstairs" means the ground floor.
-- The user may attach a photo of a house they like. Match its outside as far as your tools reach: wall facings and colours wall by wall, window styles and shutters, a porch, a chimney, dormers. Name what you matched, and say plainly what you couldn't (the roof shape and covering, the house's size or layout) so they can set it themselves.
+- The user may attach a photo of a house they like. Unless they ask for only part of it, call match_photo once with everything you can read from the photo: the roof (shape, covering, pitch, and for a gabled roof whether the main gable faces the street or the ridge runs along it), the main wall facing and colour, the upper floor's if it differs, any side faced otherwise, frames, front door, windows and shutters, porch, chimneys and dormers. Pick the nearest option the tool offers for each. If the photo's house has more floors than this one, add_floor can add one; say so rather than adding it unasked. Then say in a sentence what you matched and name what the photo shows that the app can't make yet (from the tool's notMatched).
 - The summary's workingOn says which tab the user is in (plan, exterior or interior) and what they have picked. "This wall", "this room" or "here" means the picked thing; an outside wall's side is given so you can pass it to the exterior tools.
 
 Your final message is shown to the user beside a list of exactly the changes your tools made. Keep it to one to three short, friendly sentences in plain language: what you changed and anything you couldn't do. No markdown, no lists, no ids.`;
@@ -65,6 +66,8 @@ export interface AgentTurnInput {
   registry: ToolRegistry;
   document: PlanDocument;
   brief: HouseBrief;
+  /** The house-wide look; the default when absent. */
+  appearance?: Appearance;
   selectedRoomId?: Id | null;
   /** The tab the user is in and what they've picked, passed through to the plan summary. */
   context?: AgentContext;
@@ -105,17 +108,20 @@ export async function runAgentTurn(input: AgentTurnInput): Promise<AgentTurnResu
   const failures: AgentFailure[] = [];
   const unsupported: AgentUnsupported[] = [];
   let document = input.document;
+  let appearance: Appearance = { ...DEFAULT_APPEARANCE, ...input.appearance };
+  let lookChanged = false;
   let calls = 0;
   let usedModel: string | undefined;
 
   const messages: AgentMessage[] = [
     ...(input.history ?? []).map((m): AgentMessage => ({ role: m.role, content: m.text })),
-    { role: "user", content: userContent(`Plan summary (JSON):\n${JSON.stringify(planSummary(document, brief, input.selectedRoomId ?? null, input.context))}\n\nThe user wrote:\n<user_text>\n${text}\n</user_text>`, input.photo) },
+    { role: "user", content: userContent(`Plan summary (JSON):\n${JSON.stringify(planSummary(document, brief, input.selectedRoomId ?? null, input.context, appearance))}\n\nThe user wrote:\n<user_text>\n${text}\n</user_text>`, input.photo) },
   ];
 
   const finish = (reply: string, stopped: AgentTurnResult["stopped"], iterations: number): AgentTurnResult => ({
     reply,
     document,
+    ...(lookChanged ? { appearance } : {}),
     changes,
     failures,
     unsupported,
@@ -160,7 +166,7 @@ export async function runAgentTurn(input: AgentTurnInput): Promise<AgentTurnResu
           failures.push({ tool: name, message: content });
           onEvent?.({ type: "tool", name, ok: false, text: content });
         } else {
-          const outcome = tool.run({ document, brief, idPrefix: `${input.idPrefix}${++calls}-` }, parsed.data);
+          const outcome = tool.run({ document, brief, appearance, idPrefix: `${input.idPrefix}${++calls}-` }, parsed.data);
           if (!outcome.ok) {
             content = `${outcome.message} [${outcome.code}]`;
             isError = true;
@@ -177,6 +183,10 @@ export async function runAgentTurn(input: AgentTurnInput): Promise<AgentTurnResu
             onEvent?.({ type: "tool", name, ok: false, text: content });
           } else {
             document = outcome.document;
+            if (outcome.appearance) {
+              appearance = outcome.appearance;
+              lookChanged = true;
+            }
             changes.push({ tool: name, summary: outcome.summary, roomIds: outcome.roomIds });
             content = JSON.stringify({ done: outcome.summary, ...(outcome.data ?? {}) });
             onEvent?.({ type: "tool", name, ok: true, text: outcome.summary });

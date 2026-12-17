@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { houseBriefSchema } from "../brief/schema";
 import { planDocumentSchema } from "../plan/schema";
+import { appearanceSchema } from "../project/schema";
 
 export const agentContextSchema = z.object({
   tab: z.enum(["plan", "exterior", "interior"]),
@@ -43,6 +44,8 @@ export const agentRequestSchema = z.object({
   selectedRoomId: z.string().max(200).nullable().optional(),
   /** Which workspace tab the user is in, and what they have picked there, so "this wall" or "here" has a meaning. */
   context: agentContextSchema.optional(),
+  /** The house-wide look, so the assistant can read and change the roof and overall colours. Absent: the default look. */
+  appearance: appearanceSchema.optional(),
   /** A photo for this turn only; earlier turns are sent as text. */
   photo: agentPhotoSchema.optional(),
 });

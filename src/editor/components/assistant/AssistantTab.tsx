@@ -192,7 +192,8 @@ export function Turn({ turn }: { turn: AssistantTurn }) {
                 <ul>
                   {turn.unsupported.map((u, i) => (
                     <li key={i}>
-                      <strong>{u.request}</strong>: {u.reason}
+                      <strong>{u.request}</strong>
+                      {u.reason && `: ${u.reason}`}
                     </li>
                   ))}
                 </ul>

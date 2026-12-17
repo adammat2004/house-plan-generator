@@ -8,6 +8,7 @@ import { CURRENT_SCHEMA_VERSION } from "@/domain/plan/schema";
 import type { Id, Level, PlanDocument } from "@/domain/plan/types";
 import { elementGeometry } from "./exteriorElements";
 import { buildHouseModel, CUTAWAY_HEIGHT, elementsTop, parapets, ROOF_SLAB, type Box, type DimensionLabel, type FloorPiece, type FurniturePlacement, type HouseModel, type HouseModelOptions } from "./houseModel";
+import { ridgeAxis, rearSideOf } from "@/domain/exterior/facing";
 import { leanToRoof, pitchedRoof, pitchRadians, roofTop, type RoofPiece } from "./roofModel";
 import { lengthText } from "@/components/units";
 
@@ -199,11 +200,12 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
   // A floor shown with the ones above it left off stays open, like a dollhouse.
   const roofs: RoofPiece[] = [];
   const pitched = base.roofForm === "hipped" || base.roofForm === "gabled" ? base.roofForm : null;
+  const ridge = base.gableFacing ? ridgeAxis(base.gableFacing, rearSideOf(doc.levels[0])) : undefined;
   if (base.roof && !base.cutaway && pitched) {
     for (let i = 0; i <= top; i++) {
       if (i === top && top < n - 1) continue;
       if (!outlines[i].length) continue;
-      if (i === top) roofs.push(...pitchedRoof(pitched, outlines[i], wallTops[i], base.roofPitch === undefined ? undefined : pitchRadians(base.roofPitch)));
+      if (i === top) roofs.push(...pitchedRoof(pitched, outlines[i], wallTops[i], base.roofPitch === undefined ? undefined : pitchRadians(base.roofPitch), ridge));
       else roofs.push(...leanToRoof(outlines[i], outlines[i + 1], wallTops[i], doc.levels[i + 1].elevation));
     }
   } else if (base.roof && !base.cutaway) {

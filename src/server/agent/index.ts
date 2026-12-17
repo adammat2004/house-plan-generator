@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { exteriorTools } from "@/domain/agent/exteriorTools";
+import { lookTools } from "@/domain/agent/lookTools";
 import { builtinTools } from "@/domain/agent/tools";
 import { createToolRegistry, type ToolRegistry } from "@/domain/agent/registry";
 import type { AgentClient, AgentRequestParams, AgentResponse } from "./loop";
@@ -14,7 +15,7 @@ import type { AgentClient, AgentRequestParams, AgentResponse } from "./loop";
 export const DEFAULT_AGENT_MODEL = "claude-sonnet-5-5";
 export const agentModel = () => process.env.ANTHROPIC_AGENT_MODEL || DEFAULT_AGENT_MODEL;
 
-export const agentRegistry: ToolRegistry = createToolRegistry([...builtinTools, ...exteriorTools]);
+export const agentRegistry: ToolRegistry = createToolRegistry([...builtinTools, ...exteriorTools, ...lookTools]);
 
 export const agentAvailable = () => !!process.env.ANTHROPIC_API_KEY;
 

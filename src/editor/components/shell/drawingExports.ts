@@ -131,7 +131,7 @@ export async function exportPdf() {
   }
 
   // 4. The elevations.
-  const elevations = buildElevations(plan, appearance.roofForm, effectiveRoofPitch(appearance));
+  const elevations = buildElevations(plan, appearance.roofForm, effectiveRoofPitch(appearance), appearance.gableFacing);
   if (elevations.length) {
     let scale = "";
     sheets.push({

@@ -211,7 +211,7 @@ export class HouseViewer {
   private rebuild() {
     const state = this.state!;
     clearGroup(this.house, this.textures);
-    const options = { ...state.display, roofForm: state.appearance.roofForm, roofPitch: effectiveRoofPitch(state.appearance), upTo: state.upTo };
+    const options = { ...state.display, roofForm: state.appearance.roofForm, roofPitch: effectiveRoofPitch(state.appearance), ...(state.appearance.gableFacing ? { gableFacing: state.appearance.gableFacing } : {}), upTo: state.upTo };
     let model: ReturnType<typeof buildBuildingModel>;
     try {
       model = buildBuildingModel(state.plan, options);

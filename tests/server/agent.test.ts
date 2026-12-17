@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { createToolRegistry } from "@/domain/agent/registry";
 import { builtinTools } from "@/domain/agent/tools";
+import { lookTools } from "@/domain/agent/lookTools";
+import { NEW_PROJECT_APPEARANCE } from "@/domain/project/schema";
 import { DEFAULT_BRIEF } from "@/domain/brief/schema";
 import { validateDocument } from "@/domain/commands";
 import type { PlanDocument } from "@/domain/plan/types";
@@ -152,4 +154,16 @@ describe("agent turn", () => {
     expect(agentRequestSchema.safeParse({ ...base, photo: { mediaType: "image/jpeg", data: "not base64!" } }).success).toBe(false);
     expect(agentRequestSchema.safeParse({ ...base, photo: { mediaType: "image/jpeg", data: "A".repeat(AGENT_PHOTO_MAX_CHARS + 4) } }).success).toBe(false);
   });
+
+  it("reads and changes the house-wide look, and returns it only when changed", async () => {
+    const looks = createToolRegistry([...builtinTools, ...lookTools]);
+    const { client, calls } = scripted(toolTurn(use("a", "set_house_look", { roofForm: "gabled", gables: "front" })), say("Gabled it."));
+    const result = await runAgentTurn({ client, model: "test-model", registry: looks, document: house(), brief: DEFAULT_BRIEF, appearance: NEW_PROJECT_APPEARANCE, text: "gable to the street", idPrefix: "ag9-" });
+    expect(result.appearance).toMatchObject({ roofForm: "gabled", gableFacing: "front", roof: "slate" });
+    const opening = JSON.stringify(calls[0].messages[0].content);
+    expect(opening).toMatch(/\\"look\\":\{\\"walls\\":\\"white_render\\"/);
+    const { client: quiet } = scripted(say("It's hipped."));
+    expect(await runAgentTurn({ client: quiet, model: "test-model", registry: looks, document: house(), brief: DEFAULT_BRIEF, appearance: NEW_PROJECT_APPEARANCE, text: "what roof is it?", idPrefix: "ag10-" })).not.toHaveProperty("appearance");
+  });
 });
+

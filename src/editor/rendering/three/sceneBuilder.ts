@@ -61,12 +61,13 @@ const FACING_SURFACE: Partial<Record<Appearance["exterior"], SurfaceId>> = {
   painted_brick: "painted_brick",
   stone: "stone",
   timber: "timber",
+  weatherboard: "weatherboard",
   white_render: "render",
   dark_render: "render",
 };
 /** Facings whose surface is a near-white texture the wall colour tints; the rest carry their own colours. */
-const TINTED_SURFACE = new Set<SurfaceId>(["painted_brick", "render", "membrane"]);
-const ROOF_SURFACE: Partial<Record<Appearance["roof"], SurfaceId>> = { slate: "slate", tile: "clay_tile", zinc: "zinc", membrane: "membrane" };
+const TINTED_SURFACE = new Set<SurfaceId>(["painted_brick", "render", "weatherboard", "membrane"]);
+const ROOF_SURFACE: Partial<Record<Appearance["roof"], SurfaceId>> = { slate: "slate", tile: "clay_tile", zinc: "zinc", membrane: "membrane", shingle: "shingle" };
 
 /** A material and, when it's textured, the tile size its UVs are laid at. */
 interface Finish {
