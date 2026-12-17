@@ -23,7 +23,7 @@ export interface Surface {
 }
 
 /** Pixels per metre the tiles are drawn at. */
-const DENSITY = 1100;
+const DENSITY = 800;
 
 /** A small fixed pseudo-random sequence (mulberry32), so every tile is drawn the same every time. */
 function random(seed: number): () => number {
