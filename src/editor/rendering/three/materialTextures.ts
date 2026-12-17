@@ -13,7 +13,8 @@ export type SurfaceId = "brick" | "painted_brick" | "stone" | "timber" | "weathe
 
 export interface Surface {
   map: THREE.Texture;
-  normalMap: THREE.Texture;
+  /** Absent when made without relief. */
+  normalMap?: THREE.Texture;
   /** Tile size, m: [along, up]. */
   size: [number, number];
   /** How strongly the normal map shows. */
@@ -396,23 +397,28 @@ const MAKE: Record<SurfaceId, { draw: () => Tile; depth: number; normalScale: nu
 };
 
 /** Each surface's drawn canvases, kept for the page's life: every viewer and stills renderer makes its textures from the same ones. */
-const drawn = new Map<SurfaceId, { colour: HTMLCanvasElement; normals: HTMLCanvasElement } | null>();
+/** `tile` is kept only until the normal canvas is drawn from it. */
+const drawn = new Map<SurfaceId, { tile?: Tile; colour: HTMLCanvasElement; normals?: HTMLCanvasElement | null } | null>();
 
-function draw(id: SurfaceId) {
+/** The surface's colour canvas, and its normal canvas when `relief` asks for it (drawn the first time it's asked for). */
+function draw(id: SurfaceId, relief: boolean) {
   if (!drawn.has(id)) {
-    const spec = MAKE[id];
-    const tile = spec.draw();
+    const tile = MAKE[id].draw();
     const colour = tile.colourCanvas();
-    const normals = tile.normalCanvas(spec.depth);
-    drawn.set(id, colour && normals ? { colour, normals } : null);
+    drawn.set(id, colour ? { tile, colour } : null);
   }
-  return drawn.get(id) ?? null;
+  const made = drawn.get(id);
+  if (made?.tile && relief) {
+    made.normals = made.tile.normalCanvas(MAKE[id].depth);
+    delete made.tile;
+  }
+  return made ?? null;
 }
 
-/** A surface's textures; null where there's no canvas (tests, the server). */
-export function makeSurface(id: SurfaceId): Surface | null {
+/** A surface's textures, with its relief as a normal map when `relief`; null where there's no canvas (tests, the server). */
+export function makeSurface(id: SurfaceId, relief = true): Surface | null {
   const spec = MAKE[id];
-  const canvases = draw(id);
+  const canvases = draw(id, relief);
   if (!canvases) return null;
   const { colour, normals } = canvases;
   const texture = (canvas: HTMLCanvasElement, srgb: boolean) => {
@@ -424,7 +430,7 @@ export function makeSurface(id: SurfaceId): Surface | null {
   };
   return {
     map: texture(colour, true),
-    normalMap: texture(normals, false),
+    ...(relief && normals ? { normalMap: texture(normals, false) } : {}),
     size: spec.perMetre,
     normalScale: spec.normalScale,
     roughness: spec.roughness,
