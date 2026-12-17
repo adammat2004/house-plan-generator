@@ -5,14 +5,21 @@ type Part = { kind: string; wallId: string; offset: number };
 const parts = async (page: Page) =>
   (await getDoc(page)).levels.flatMap((l) => Object.values((l as unknown as { elements?: Record<string, Part> }).elements ?? {}));
 
-/** A point over the canvas where a porch, chimney or dormer can be grabbed, found by where the pointer turns to a hand. */
+/**
+ * A point over the canvas where a porch, chimney or dormer can be grabbed, found by where the pointer turns to a hand.
+ * Each probe costs a software-rendered frame, so look outward from where a new porch sits rather than scanning from a corner.
+ */
 async function grabPoint(page: Page) {
-  const box = (await page.locator("canvas.three-canvas").boundingBox())!;
-  for (let y = box.y + box.height * 0.3; y < box.y + box.height * 0.85; y += 20) {
-    for (let x = box.x + box.width * 0.15; x < box.x + box.width * 0.85; x += 20) {
-      await page.mouse.move(x, y);
-      if ((await page.locator("canvas.three-canvas").evaluate((c: HTMLElement) => c.style.cursor)) === "grab") return { x, y };
-    }
+  const canvas = page.locator("canvas.three-canvas");
+  const box = (await canvas.boundingBox())!;
+  const centre = { x: box.x + box.width * 0.5, y: box.y + box.height * 0.42 };
+  const candidates: { x: number; y: number }[] = [];
+  for (let y = box.y + box.height * 0.3; y < box.y + box.height * 0.85; y += 40)
+    for (let x = box.x + box.width * 0.15; x < box.x + box.width * 0.85; x += 40) candidates.push({ x, y });
+  candidates.sort((a, b) => Math.hypot(a.x - centre.x, a.y - centre.y) - Math.hypot(b.x - centre.x, b.y - centre.y));
+  for (const point of candidates) {
+    await page.mouse.move(point.x, point.y);
+    if ((await canvas.evaluate((c: HTMLElement) => c.style.cursor)) === "grab") return point;
   }
   throw new Error("Nothing to grab in the 3D view.");
 }
@@ -20,11 +27,13 @@ async function grabPoint(page: Page) {
 async function dragBetween(page: Page, from: { x: number; y: number }, to: { x: number; y: number }) {
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
-  for (let i = 1; i <= 16; i++) await page.mouse.move(from.x + ((to.x - from.x) * i) / 16, from.y + ((to.y - from.y) * i) / 16);
+  for (let i = 1; i <= 4; i++) await page.mouse.move(from.x + ((to.x - from.x) * i) / 4, from.y + ((to.y - from.y) * i) / 4);
   await page.mouse.up();
 }
 
 test("porches, chimneys and dormers are dragged onto and along the house in Exterior", async ({ page }) => {
+  // The 3D view renders continuously in software on CI, a few seconds a frame, and every pointer event waits on one.
+  test.slow();
   await freshEditor(page);
   await createHouse(page, { width: "12", depth: "9" });
   await page.getByTestId("mode-exterior").click();
