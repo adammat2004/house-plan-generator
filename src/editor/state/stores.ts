@@ -14,6 +14,7 @@ import { changedLevelId, levelById, levelIndex, levelOf, storeyName } from "@/do
 import type { Furniture, FurnitureKind, FurnitureRotation, Id, Level, PlanDocument, Point2, Staircase, StairShape } from "@/domain/plan/types";
 import {
   DEFAULT_APPEARANCE,
+  sameAppearance,
   INTERIOR_STYLE_LABEL,
   MAX_PLANS,
   MAX_VERSIONS,
@@ -349,7 +350,10 @@ export interface SessionState {
   activeLevelId: Id | null;
   /** Which of the workspace's tabs is open; see Mode. */
   mode: Mode;
-  /** The chat column folded to a rail (true) or open (false) by the user; null leaves it to the view (see chatFolded). */
+  /**
+   * The chat column folded to a rail (true) or open (false) by the user; null leaves it to the view (see chatFolded):
+   * open everywhere except room variations and side-by-side 3D, whose panels need the width.
+   */
   chatFolded: boolean | null;
   workspace: Workspace;
   designView: DesignView;
@@ -545,7 +549,11 @@ let noticeCounter = 0;
  * plans compared, the plan and 3D side by side).
  */
 export const chatFolded = (s: Pick<SessionState, "chatFolded" | "workspace" | "designView" | "show3d" | "view3d">) =>
-  s.chatFolded ?? (s.workspace === "design" && (s.designView === "variations" || s.designView === "compare" || (s.designView === "plan" && s.show3d && s.view3d.split)));
+  s.chatFolded ?? (s.workspace === "design" && (s.designView === "variations" || (s.designView === "plan" && s.show3d && s.view3d.split)));
+
+/** Whether a version is what's on show: its plan, and its look when it has one. */
+export const versionOnShow = (version: PlanVersion, document: PlanDocument, appearance: Appearance | undefined) =>
+  version.document === document && (!version.appearance || sameAppearance(version.appearance, appearance ?? DEFAULT_APPEARANCE));
 
 /** Refine: one plan open, with every part of it editable. */
 export const inRefine = (s: Pick<SessionState, "workspace" | "designView">) => s.workspace === "design" && s.designView === "plan";
@@ -681,16 +689,27 @@ export function createEditorActions({ documents, session, project }: EditorStore
 
   /** The looks before each exterior change, newest last; session only, like the 3D view's other settings. */
   const lookUndo: Appearance[] = [];
-  function changeLook(next: (current: Appearance | undefined) => Appearance) {
-    const before = project.getState().appearance ?? DEFAULT_APPEARANCE;
+  const lookNow = () => project.getState().appearance ?? DEFAULT_APPEARANCE;
+  function changeLook(next: (current: Appearance | undefined) => Appearance): boolean {
+    const before = lookNow();
     const after = next(before);
-    const keys = new Set([...Object.keys(before), ...Object.keys(after)]) as Set<keyof Appearance>;
-    if ([...keys].every((k) => before[k] === after[k])) return;
+    if (sameAppearance(before, after)) return false;
     lookUndo.push(before);
     if (lookUndo.length > 30) lookUndo.shift();
     project.setState((p) => ({ appearance: after, revision: p.revision + 1 }));
     session.setState((s) => ({ view3d: { ...s.view3d, lookUndoDepth: lookUndo.length } }));
+    return true;
   }
+  /** Puts a look back without an undo step of its own (Undo and Redo of a restored version). */
+  function putLook(look: Appearance) {
+    project.setState((p) => ({ appearance: look, revision: p.revision + 1 }));
+  }
+  /**
+   * Restoring a version can change the plan and the look together. Keyed by
+   * the plan it restored, so Undo and Redo of that one step take the look
+   * back and forth with the plan.
+   */
+  const restoredLooks = new WeakMap<PlanDocument, { before: Appearance; after: Appearance }>();
   return {
     current,
     activeLevel,
@@ -790,6 +809,8 @@ export function createEditorActions({ documents, session, project }: EditorStore
       }
       if (readOnly() || state.preview || state.history.past.length === 0) return false;
       const history = undoHistory(state.history);
+      const restored = restoredLooks.get(state.history.present);
+      if (restored && sameAppearance(lookNow(), restored.after)) putLook(restored.before);
       documents.setState({ history, revision: state.revision + 1, notice: null });
       reconcileSelection(history.present);
       followChange(state.history.present, history.present, "Undone");
@@ -800,6 +821,8 @@ export function createEditorActions({ documents, session, project }: EditorStore
       const state = documents.getState();
       if (readOnly() || state.preview || state.staged || state.history.future.length === 0) return false;
       const history = redoHistory(state.history);
+      const restored = restoredLooks.get(history.present);
+      if (restored && sameAppearance(lookNow(), restored.before)) putLook(restored.after);
       documents.setState({ history, revision: state.revision + 1, notice: null });
       reconcileSelection(history.present);
       followChange(state.history.present, history.present, "Redone");
@@ -906,29 +929,46 @@ export function createEditorActions({ documents, session, project }: EditorStore
     },
 
     /**
-     * Saves the plan being edited as a version, unless it is the same as the
-     * latest one. The oldest version goes once there are too many.
+     * Saves the design as a version: the plan being edited and the house's
+     * look (roof, frames, door, walls). Nothing is saved when both are the
+     * same as the latest version's. The oldest version goes once there are too many.
      */
     saveVersion(label: string): PlanVersion | null {
       const p = project.getState();
       const document = documents.getState().history.present;
-      const mine = p.versions.filter((v) => v.planId === p.activePlanId);
-      if (mine.at(-1)?.document === document) return null;
+      const appearance = lookNow();
+      const latest = p.versions.filter((v) => v.planId === p.activePlanId).at(-1);
+      if (latest && versionOnShow(latest, document, appearance)) return null;
       const name = label.trim().replace(/\s+/g, " ").slice(0, 80) || "Saved version";
-      const version: PlanVersion = { id: `version-${newIdPrefix()}`, planId: p.activePlanId, label: name, createdAt: now(), document };
+      const version: PlanVersion = { id: `version-${newIdPrefix()}`, planId: p.activePlanId, label: name, createdAt: now(), document, appearance };
       const versions = [...p.versions, version];
       project.setState({ versions: versions.slice(Math.max(0, versions.length - MAX_VERSIONS)), revision: p.revision + 1 });
       return version;
     },
 
-    /** Brings a saved version back as one undoable step, opening its plan first if another is open. */
+    /**
+     * Brings a saved version back, plan and look, opening its plan first if
+     * another is open. A plan change is one step for Undo, which takes the
+     * look back with it; a version that differs only in its look is one step
+     * for Undo look. Versions saved before the look was kept leave it as it is.
+     */
     restoreVersion(versionId: Id): boolean {
       const version = project.getState().versions.find((v) => v.id === versionId);
       if (!version) return false;
       if (version.planId !== project.getState().activePlanId) this.switchPlan(version.planId);
-      if (documents.getState().history.present === version.document) return true;
+      const before = lookNow();
+      const look = version.appearance;
+      if (documents.getState().history.present === version.document) {
+        if (look) changeLook(() => look);
+        return true;
+      }
       const result = this.dispatch({ type: "replaceDocument", document: version.document });
-      return result.ok;
+      if (!result.ok) return false;
+      if (look && !sameAppearance(before, look)) {
+        putLook(look);
+        restoredLooks.set(documents.getState().history.present, { before, after: look });
+      }
+      return true;
     },
 
     deleteVersion(versionId: Id) {
