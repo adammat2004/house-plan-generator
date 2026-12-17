@@ -1,0 +1,147 @@
+import { ELEMENT_KINDS, ELEMENT_ROOFS, EXTERIOR_FINISHES, takesWallColour, WALL_COLOURS, WINDOW_STYLES } from "../exterior/catalog";
+import { analyzeEnvelope, type EnvelopeSide } from "../geometry/envelope";
+import { OPPOSITE_SIDE } from "../geometry/outline";
+import type { PlanDocument } from "../plan/types";
+import type { Appearance } from "../project/schema";
+
+/**
+ * The exterior model (ADR 0020) as plain facts for a photo prompt: which
+ * sides and floors are faced differently from the rest, the windows' style
+ * and shutters, and the porches, chimneys and dormers. Sides are named for
+ * the house (front, rear, left and right as seen from the front), never by
+ * compass or coordinates.
+ */
+
+export const HOUSE_SIDES = ["front", "rear", "left", "right"] as const;
+export type HouseSide = (typeof HOUSE_SIDES)[number];
+type Finish = (typeof EXTERIOR_FINISHES)[number];
+type Colour = (typeof WALL_COLOURS)[number];
+
+export interface Facing {
+  finish: Finish;
+  colour?: Colour;
+}
+
+export interface FacingAccent extends Facing {
+  where: HouseSide;
+  /** Only one floor of that side; absent means every floor. */
+  floor?: "ground" | "upper";
+  /** Only some of that side (or floor of it). */
+  part?: boolean;
+}
+
+export interface ElementFact {
+  kind: (typeof ELEMENT_KINDS)[number];
+  where: HouseSide;
+  roof?: (typeof ELEMENT_ROOFS)[number];
+  /** A chimney's facing; absent means brick. */
+  finish?: Finish;
+}
+
+export interface ExteriorFacts {
+  /** The facing over most of the outside wall, by length: the house's look unless walls of their own outweigh it. */
+  main: Facing;
+  /** Sides or floors faced otherwise. */
+  accents: FacingAccent[];
+  /** The most common window style when it isn't the default casement. */
+  windowStyle?: (typeof WINDOW_STYLES)[number];
+  /** Some windows have shutters. */
+  shutters: boolean;
+  elements: ElementFact[];
+}
+
+const LEFT_OF: Record<EnvelopeSide, EnvelopeSide> = { south: "west", north: "east", east: "south", west: "north" };
+
+/** A wall's facing: its own finish (and colour where the finish takes one), else the house's. */
+function facingOf(finish: Finish | undefined, colour: Colour | undefined, appearance: Appearance): Facing {
+  if (finish) return { finish, ...(colour && takesWallColour(finish) ? { colour } : {}) };
+  return { finish: appearance.exterior, ...(appearance.wallColour && takesWallColour(appearance.exterior) ? { colour: appearance.wallColour } : {}) };
+}
+
+const key = (f: Facing) => `${f.finish}/${f.colour ?? ""}`;
+const parse = (k: string): Facing => {
+  const [finish, colour] = k.split("/") as [Finish, Colour | ""];
+  return { finish, ...(colour ? { colour } : {}) };
+};
+
+/** The facts about a house's outside; null when the ground floor has no closed outline. */
+export function exteriorFacts(plan: Pick<PlanDocument, "levels">, appearance: Appearance): ExteriorFacts | null {
+  const ground = analyzeEnvelope(plan.levels[0]);
+  if (!ground.ok) return null;
+  const rear = (plan.levels[0].rearWallId && ground.info.sideOfWall[plan.levels[0].rearWallId]) || "north";
+  const front = OPPOSITE_SIDE[rear];
+  const named: Record<EnvelopeSide, HouseSide> = { [front]: "front", [rear]: "rear", [LEFT_OF[front]]: "left", [OPPOSITE_SIDE[LEFT_OF[front]]]: "right" } as Record<EnvelopeSide, HouseSide>;
+
+  // Metres of each facing, overall and by side and floor.
+  const total = new Map<string, number>();
+  const groups = new Map<string, Map<string, number>>();
+  const windowStyles = new Map<string, number>();
+  let shutters = false;
+  const elements: ElementFact[] = [];
+  const pitched = appearance.roofForm === "hipped" || appearance.roofForm === "gabled";
+  const topIndex = plan.levels.length - 1;
+  plan.levels.forEach((level, i) => {
+    const env = analyzeEnvelope(level);
+    if (!env.ok) return;
+    const floor = i === 0 ? "ground" : "upper";
+    for (const edge of env.info.edges) {
+      const wall = level.walls[edge.wallId];
+      if (!wall) continue;
+      const k = key(facingOf(wall.finish, wall.finishColour, appearance));
+      const length = edge.outside.length;
+      total.set(k, (total.get(k) ?? 0) + length);
+      const g = `${named[edge.facing]}|${floor}`;
+      const group = groups.get(g) ?? new Map<string, number>();
+      group.set(k, (group.get(k) ?? 0) + length);
+      groups.set(g, group);
+    }
+    for (const o of Object.values(level.openings)) {
+      if (o.kind !== "window" || !(o.wallId in env.info.sideOfWall)) continue;
+      const style = o.style ?? "casement";
+      windowStyles.set(style, (windowStyles.get(style) ?? 0) + 1);
+      if (o.shutters) shutters = true;
+    }
+    for (const e of Object.values(level.elements ?? {})) {
+      const side = env.info.sideOfWall[e.wallId];
+      if (!side) continue;
+      if (e.kind === "dormer") {
+        // As in 3D: only in a pitched roof over the top floor, and not on a gable end (a gabled roof's ridge runs along the longer side).
+        if (!pitched || i !== topIndex) continue;
+        const ridgeAlongX = env.info.width >= env.info.depth;
+        if (appearance.roofForm === "gabled" && (side === "east" || side === "west") === ridgeAlongX) continue;
+      }
+      elements.push({ kind: e.kind, where: named[side], ...(e.kind !== "chimney" ? { roof: e.roof } : e.finish ? { finish: e.finish } : {}) });
+    }
+  });
+
+  const main = parse([...total].sort((a, b) => b[1] - a[1] || (a[0] === key(facingOf(undefined, undefined, appearance)) ? -1 : 1))[0]?.[0] ?? key(facingOf(undefined, undefined, appearance)));
+  const mainKey = key(main);
+  const storeys = plan.levels.length;
+  const accents: FacingAccent[] = [];
+  for (const where of HOUSE_SIDES) {
+    const byFloor = (["ground", "upper"] as const).map((floor) => {
+      const group = groups.get(`${where}|${floor}`);
+      if (!group) return [];
+      const length = [...group.values()].reduce((a, b) => a + b, 0);
+      return [...group]
+        .filter(([k]) => k !== mainKey)
+        .sort((a, b) => b[1] - a[1])
+        .map(([k, l]) => ({ where, floor, ...parse(k), ...(l < length * 0.9 ? { part: true } : {}) }));
+    });
+    const [g, u] = byFloor;
+    // The same facing over every floor of a side is said once, for the side.
+    const whole = storeys > 1 && g.length === 1 && u.length === 1 && key(g[0]) === key(u[0]) && !g[0].part && !u[0].part;
+    if (storeys === 1 || whole) {
+      for (const a of whole ? [g[0]] : g) accents.push({ where: a.where, finish: a.finish, ...(a.colour ? { colour: a.colour } : {}), ...(a.part ? { part: true } : {}) });
+    } else accents.push(...g, ...u);
+  }
+
+  const [topStyle] = [...windowStyles].sort((a, b) => b[1] - a[1]);
+  return {
+    main,
+    accents: accents.slice(0, 8),
+    ...(topStyle && topStyle[0] !== "casement" ? { windowStyle: topStyle[0] as (typeof WINDOW_STYLES)[number] } : {}),
+    shutters,
+    elements: elements.slice(0, 12),
+  };
+}

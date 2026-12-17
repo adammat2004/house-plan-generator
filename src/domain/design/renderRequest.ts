@@ -12,7 +12,9 @@ import { storeysWord } from "../plan/levels";
 import type { Id, Level, PlanDocument } from "../plan/types";
 import { effectiveRoofPitch, takesWallColour } from "../project/exterior";
 import { DOOR_COLOURS, EXTERIOR_FINISHES, EXTERIOR_STYLES, FRAME_FINISHES, WALL_COLOURS, INTERIOR_STYLES, ROOF_FINISHES, ROOF_FORMS, type Appearance, type InteriorStyle } from "../project/schema";
+import { ELEMENT_KINDS, ELEMENT_ROOFS, WINDOW_STYLES } from "../exterior/catalog";
 import { roomConnections, roomRegion } from "./analysis";
+import { exteriorFacts, HOUSE_SIDES, type HouseSide } from "./exteriorFacts";
 
 /**
  * A request to turn a 3D render of a room (or the house) into a realistic
@@ -76,6 +78,19 @@ const exteriorViewSchema = z.object({
   /** Absent for the front, in daylight. */
   angle: z.enum(EXTERIOR_ANGLES).optional(),
   light: z.enum(EXTERIOR_LIGHTS).optional(),
+  /** Sides or floors faced differently from the rest (the walls' own finishes); absent when none are. */
+  facings: z
+    .array(z.object({ where: z.enum(HOUSE_SIDES), floor: z.enum(["ground", "upper"]).optional(), part: z.boolean().optional(), finish: z.enum(EXTERIOR_FINISHES), colour: z.enum(WALL_COLOURS).optional() }))
+    .max(8)
+    .optional(),
+  /** The windows' style when it isn't plain casements. */
+  windowStyle: z.enum(WINDOW_STYLES).optional(),
+  shutters: z.boolean().optional(),
+  /** Porches, chimneys and dormers, by the side they're on. */
+  elements: z
+    .array(z.object({ kind: z.enum(ELEMENT_KINDS), where: z.enum(HOUSE_SIDES), roof: z.enum(ELEMENT_ROOFS).optional(), finish: z.enum(EXTERIOR_FINISHES).optional() }))
+    .max(12)
+    .optional(),
 });
 
 export const renderRequestSchema = z.object({
@@ -138,7 +153,21 @@ export function renderViewFor(source: Level | PlanDocument, target: StillTarget,
     const env = analyzeEnvelope(floors[0]);
     // A rectangle with a bay is still a rectangle in a photo.
     const shape = env.ok ? (describeOutline(env.info).shape ?? undefined) : undefined;
-    return { kind: "exterior", exterior: appearance.exterior, frames: appearance.frames, roof: appearance.roof, ...(appearance.roofForm === "hipped" || appearance.roofForm === "gabled" ? { roofForm: appearance.roofForm } : {}), storeys: floors.length, ...(shape ? { shape } : {}), ...(appearance.exteriorStyle ? { style: appearance.exteriorStyle } : {}), ...(appearance.wallColour && takesWallColour(appearance.exterior) ? { wallColour: appearance.wallColour } : {}), ...(appearance.doorColour ? { doorColour: appearance.doorColour } : {}), ...(effectiveRoofPitch(appearance) !== undefined && appearance.roofPitch !== undefined ? { roofPitch: effectiveRoofPitch(appearance) } : {}), ...(target.angle && target.angle !== "front" ? { angle: target.angle } : {}), ...(target.light && target.light !== "day" ? { light: target.light } : {}) };
+    // Walls with finishes of their own: the main facing is whatever covers most of the house, and the rest are named by side.
+    const facts = exteriorFacts({ levels: floors }, appearance);
+    const main = facts?.main;
+    const own = main && (main.finish !== appearance.exterior || (main.colour ?? null) !== (appearance.wallColour && takesWallColour(appearance.exterior) ? appearance.wallColour : null));
+    const detail = facts
+      ? {
+          ...(own ? { exterior: main.finish } : {}),
+          ...(facts.accents.length ? { facings: facts.accents } : {}),
+          ...(facts.windowStyle ? { windowStyle: facts.windowStyle } : {}),
+          ...(facts.shutters ? { shutters: true } : {}),
+          ...(facts.elements.length ? { elements: facts.elements } : {}),
+        }
+      : {};
+    const colour = own ? main.colour : appearance.wallColour && takesWallColour(appearance.exterior) ? appearance.wallColour : undefined;
+    return { kind: "exterior", exterior: appearance.exterior, frames: appearance.frames, roof: appearance.roof, ...(appearance.roofForm === "hipped" || appearance.roofForm === "gabled" ? { roofForm: appearance.roofForm } : {}), storeys: floors.length, ...(shape ? { shape } : {}), ...(appearance.exteriorStyle ? { style: appearance.exteriorStyle } : {}), ...(colour ? { wallColour: colour } : {}), ...(appearance.doorColour ? { doorColour: appearance.doorColour } : {}), ...(effectiveRoofPitch(appearance) !== undefined && appearance.roofPitch !== undefined ? { roofPitch: effectiveRoofPitch(appearance) } : {}), ...(target.angle && target.angle !== "front" ? { angle: target.angle } : {}), ...(target.light && target.light !== "day" ? { light: target.light } : {}), ...detail };
   }
   if (target.kind === "aerial") {
     const rooms = floors.flatMap((level) => Object.values(level.rooms).map((r) => r.type));
@@ -226,6 +255,68 @@ const WALL_COLOUR_WORDS: Record<(typeof WALL_COLOURS)[number], string> = {
 
 const ROOF_WORDS: Record<(typeof ROOF_FINISHES)[number], string> = { membrane: "dark", zinc: "standing-seam zinc", slate: "natural slate", tile: "terracotta clay tile" };
 
+/** A facing as a noun phrase, for one side: "red-brown brick", "painted brick in soft sage green". */
+const FACING_WORDS: Record<(typeof EXTERIOR_FINISHES)[number], string> = {
+  white_render: "smooth white render",
+  brick: "red-brown brick",
+  timber: "vertical timber cladding",
+  dark_render: "charcoal render",
+  painted_brick: "painted brick",
+  stone: "natural coursed stone",
+};
+
+const facingWords = (finish: (typeof EXTERIOR_FINISHES)[number], colour?: (typeof WALL_COLOURS)[number]) =>
+  colour ? `${finish === "white_render" ? "smooth render" : FACING_WORDS[finish]} in ${WALL_COLOUR_WORDS[colour]}` : FACING_WORDS[finish];
+
+const WINDOW_WORDS: Record<(typeof WINDOW_STYLES)[number], string> = {
+  casement: "casement windows",
+  sash: "traditional sliding sash windows",
+  picture: "large single-pane picture windows",
+  grid: "slim steel-framed windows with a grid of small panes",
+};
+
+type ExteriorView = Extract<RenderView, { kind: "exterior" }>;
+
+/** Which sides a camera at this angle sees, and what it calls them: from the back, the house's left is on the right. */
+function sideWords(angle: ExteriorAngle): Partial<Record<HouseSide, string>> {
+  if (angle === "rear") return { rear: "the back", left: "the right-hand side", right: "the left-hand side" };
+  return { front: "the front", left: "the left-hand side", right: "the right-hand side", ...(angle === "aerial" ? { rear: "the back" } : {}) };
+}
+
+const COUNT = ["", "a", "two", "three", "four", "five", "six"];
+
+/** The walls of their own, window styles and elements, in words, only for what this angle can see. Empty for a house with none. */
+function exteriorDetailWords(view: ExteriorView): string[] {
+  const seen = sideWords(view.angle ?? "front");
+  const parts: string[] = [];
+  for (const f of view.facings ?? []) {
+    const side = seen[f.where];
+    if (!side) continue;
+    const floor = f.floor === "ground" ? "the ground floor of " : f.floor === "upper" ? "the upper floor of " : "";
+    parts.push(`${f.part ? "part of " : ""}${floor}${side} faced in ${facingWords(f.finish, f.colour)}`);
+  }
+  if (view.windowStyle) parts.push(WINDOW_WORDS[view.windowStyle]);
+  if (view.shutters) parts.push(view.doorColour ? `${view.doorColour} shutters beside some windows` : "shutters beside some windows");
+  // Like elements on a side are counted together: "two gabled dormers in the roof at the front".
+  const groups = new Map<string, { element: NonNullable<ExteriorView["elements"]>[number]; side: string; count: number }>();
+  for (const e of view.elements ?? []) {
+    const side = seen[e.where];
+    if (!side) continue;
+    const k = JSON.stringify([e.kind, e.where, e.roof ?? null, e.finish ?? null]);
+    const g = groups.get(k);
+    if (g) g.count++;
+    else groups.set(k, { element: e, side, count: 1 });
+  }
+  for (const { element: e, side, count } of groups.values()) {
+    const n = COUNT[count] ?? String(count);
+    const plural = count > 1;
+    if (e.kind === "porch") parts.push(`${n} ${e.roof === "gabled" ? "gabled" : "flat-roofed"} porch${plural ? "es" : ""} with slim posts on ${side}`);
+    else if (e.kind === "chimney") parts.push(`${n} ${FACING_WORDS[e.finish ?? "brick"]} chimney stack${plural ? "s" : ""} with chimney pots on ${side}`);
+    else parts.push(`${n} dormer window${plural ? "s" : ""} with ${e.roof === "gabled" ? "small gabled roofs" : "flat roofs"} in the roof at ${side}`);
+  }
+  return parts;
+}
+
 const pitchWord = (degrees: number | undefined) => (degrees === undefined ? "" : degrees <= 26 ? "shallow " : degrees >= 40 ? "steep " : "");
 
 /** The roof in words: "a hipped natural slate roof", "a dark flat roof". */
@@ -250,7 +341,9 @@ export function renderPrompt(view: RenderView, style: InteriorStyle): string {
     const style = view.style ? ` in ${EXTERIOR_STYLE_WORDS[view.style]}` : "";
     const walls = view.wallColour ? `${EXTERIOR_WORDS[view.exterior]} in ${WALL_COLOUR_WORDS[view.wallColour]}` : EXTERIOR_WORDS[view.exterior];
     const door = view.doorColour ? `, a ${view.doorColour} front door` : "";
-    return `Turn this 3D massing render into a photorealistic architectural photograph of ${shape}${storeysWord(view.storeys)} house${style} ${ANGLE_WORDS[view.angle ?? "front"]}: ${walls}, ${view.frames} window frames${door}, ${roofWords(view)}, a neat lawn, planting and ${LIGHT_WORDS[view.light ?? "day"]}. ${keep}`;
+    const detail = exteriorDetailWords(view);
+    const more = detail.length ? ` It has ${detail.join(", ").replace(/, ([^,]*)$/, " and $1")}; keep each of them exactly where the render shows it.` : "";
+    return `Turn this 3D massing render into a photorealistic architectural photograph of ${shape}${storeysWord(view.storeys)} house${style} ${ANGLE_WORDS[view.angle ?? "front"]}: ${walls}, ${view.frames} window frames${door}, ${roofWords(view)}, a neat lawn, planting and ${LIGHT_WORDS[view.light ?? "day"]}.${more} ${keep}`;
   }
   const items = [...new Set(view.furniture.map((k) => FURNITURE_CATALOG[k].label.toLowerCase()))];
   const room = ROOM_TYPE_LABEL[view.roomType].toLowerCase();
@@ -325,7 +418,20 @@ function floorKey(level: Level, target: StillTarget, appearance: Appearance, sty
     const pitch = appearance.roofPitch !== undefined ? effectiveRoofPitch(appearance) : undefined;
     const chosen = [appearance.wallColour && takesWallColour(appearance.exterior) ? appearance.wallColour : null, appearance.doorColour ?? null, pitch ?? null];
     const extra = chosen.some((c) => c !== null) ? [chosen] : [];
-    return hash(JSON.stringify(["exterior", outline, openings, level.rearWallId, appearance.exterior, appearance.frames, appearance.roof, ...form, ...style, ...extra]));
+    // The exterior model (own facings, window styles, shutters, elements) enters only once used, so older photos stay current.
+    const facings = Object.values(level.walls)
+      .filter((w) => w.role === "external" && w.finish)
+      .map((w) => [w.id, w.finish, w.finishColour ?? null])
+      .sort();
+    const windows = Object.values(level.openings)
+      .filter((o) => o.kind === "window" && level.envelope.wallIds.includes(o.wallId) && ((o.style && o.style !== "casement") || o.shutters))
+      .map((o) => [o.id, o.kind === "window" ? (o.style ?? null) : null, o.kind === "window" ? !!o.shutters : false])
+      .sort();
+    const elements = Object.values(level.elements ?? {})
+      .map((e) => [e.kind, e.wallId, r2(e.offset), r2(e.width), "depth" in e ? r2(e.depth) : null, "roof" in e ? e.roof : null, e.kind === "chimney" ? (e.finish ?? null) : null])
+      .sort();
+    const model = facings.length || windows.length || elements.length ? [[facings, windows, elements]] : [];
+    return hash(JSON.stringify(["exterior", outline, openings, level.rearWallId, appearance.exterior, appearance.frames, appearance.roof, ...form, ...style, ...extra, ...model]));
   }
   const room = level.rooms[target.roomId];
   const region = roomRegion(level, target.roomId);
