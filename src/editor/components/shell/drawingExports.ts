@@ -140,7 +140,7 @@ export async function exportPdf() {
         return scale;
       },
       draw: () => {
-        const s = drawElevations(pen, elevations, DRAWING_AREA);
+        const s = drawElevations(pen, elevations, DRAWING_AREA, appearance.exterior);
         scale = s ? `1:${s}` : "";
       },
     });

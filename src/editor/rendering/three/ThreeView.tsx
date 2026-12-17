@@ -7,6 +7,8 @@ import { DEFAULT_APPEARANCE } from "@/domain/project/schema";
 import { editor, editorStores, useDocumentState, useSessionState } from "../../state/editor";
 import { usePhoneLayout } from "../../components/shell/phone";
 import { committedOrStaged } from "../../state/stores";
+import { checkPart, commitPart, pickElement } from "../../components/workspace/outsideParts";
+import { pickWall } from "../../components/workspace/ExteriorPanel";
 import { registerViewer } from "./registry";
 import { HouseViewer, type ViewerState } from "./viewer";
 
@@ -27,13 +29,16 @@ function viewerState(): ViewerState {
     ground: v.ground,
     sky: v.sky,
     selectedRoomId: s.selection?.kind === "room" ? s.selection.id : null,
+    editParts: s.mode === "exterior" && !s.readOnly,
+    selectedPart: s.selection?.kind === "element" || s.selection?.kind === "wall" ? { kind: s.selection.kind, id: s.selection.id } : null,
   };
 }
 
 /**
  * Hosts the three.js viewer and keeps it in step with the plan, the
  * project's appearance and the 3D view settings. Clicking a floor selects
- * that room everywhere.
+ * that room everywhere; in Exterior, clicks pick outside walls and porches,
+ * chimneys and dormers, which drag along the walls.
  */
 export default function ThreeView({ active }: { active: boolean }) {
   const host = useRef<HTMLDivElement>(null);
@@ -57,11 +62,21 @@ export default function ThreeView({ active }: { active: boolean }) {
     if (!el) return;
     let v: HouseViewer;
     try {
-      v = new HouseViewer(el, (roomId) => {
-        // A room picked in 3D is picked on the plan too, on its own floor.
-        const level = roomId ? levelOf(editor.current(), roomId) : undefined;
-        if (level) editor.setActiveLevel(level.id);
-        editor.select(roomId ? { kind: "room", id: roomId } : null);
+      v = new HouseViewer(el, {
+        select(pick) {
+          const plan = editor.current();
+          if (pick?.kind === "element") return pickElement(plan, pick.id);
+          if (pick?.kind === "wall") return pickWall(plan, pick.id);
+          // A room picked in 3D is picked on the plan too, on its own floor.
+          const level = pick ? levelOf(plan, pick.id) : undefined;
+          if (level) editor.setActiveLevel(level.id);
+          editor.select(pick ? { kind: "room", id: pick.id } : null);
+        },
+        check: checkPart,
+        commit(change) {
+          const why = commitPart(change);
+          if (why) editor.notify("info", why);
+        },
       });
     } catch (error) {
       // No WebGL (old browser, disabled GPU): explain rather than break the editor.

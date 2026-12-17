@@ -32,7 +32,7 @@ export default function LevelView({ level, display, appearance, lighting, camera
     if (!el) return;
     let v: HouseViewer;
     try {
-      v = new HouseViewer(el, () => undefined);
+      v = new HouseViewer(el, { select: () => undefined });
     } catch {
       queueMicrotask(() => setFailed(true));
       return;

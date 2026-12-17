@@ -1,8 +1,8 @@
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
 import type { Ring } from "@/domain/geometry/polygons";
-import type { Level } from "@/domain/plan/types";
+import type { Level, WallFinish } from "@/domain/plan/types";
 import { buildPlanScene } from "../scene/planScene";
-import type { Elevation } from "./elevations";
+import type { Elevation, FaceRect } from "./elevations";
 
 /**
  * Drawing sheets for the PDF, in millimetres on the page, drawn through a
@@ -184,8 +184,19 @@ export function drawPlan(pen: Pen, level: Level, box: Box, lengthText: (m: numbe
   return scale;
 }
 
-/** The four elevations in a two-by-two grid, all at one scale. Returns the scale (1:n). */
-export function drawElevations(pen: Pen, elevations: readonly Elevation[], box: Box): number | null {
+/** Coursing drawn over a facing, as on a builder's elevation: brick and stone in courses, timber boards upright. Metres apart. */
+const HATCH: Partial<Record<WallFinish, { across?: number; up?: number }>> = { brick: { across: 0.3 }, painted_brick: { across: 0.3 }, stone: { across: 0.45 }, timber: { up: 0.2 } };
+
+/** Elements on the side being drawn come in front of everything else of the house. */
+const FRONT = 1e6;
+
+/**
+ * The four elevations in a two-by-two grid, all at one scale, with each
+ * wall's coursing, window bars and shutters, and porches, chimneys and
+ * dormers. `houseFinish` is the facing of walls without their own.
+ * Returns the scale (1:n).
+ */
+export function drawElevations(pen: Pen, elevations: readonly Elevation[], box: Box, houseFinish?: WallFinish): number | null {
   if (!elevations.length) return null;
   const cellW = box.w / 2;
   const cellH = box.h / 2;
@@ -199,16 +210,41 @@ export function drawElevations(pen: Pen, elevations: readonly Elevation[], box: 
     const ground = cy + cellH - 12;
     const ox = cx + (cellW - (e.extent.u1 - e.extent.u0) * k) / 2;
     const at = (u: number, z: number) => ({ x: ox + (u - e.extent.u0) * k, y: ground - z * k });
+    const panel = (r: FaceRect, fill: string, width: number) => {
+      const a = at(r.u0, r.z1);
+      pen.setFillColor(fill);
+      pen.setLineWidth(width);
+      pen.rect(a.x, a.y, (r.u1 - r.u0) * k, (r.z1 - r.z0) * k, "FD");
+    };
+    const outline = (points: Array<{ u: number; z: number }>, fill: string) => {
+      pen.setFillColor(fill);
+      pen.setLineWidth(0.25);
+      for (const how of ["fill", "stroke"] as const) {
+        points.forEach((p, j) => {
+          const q = at(p.u, p.z);
+          if (j === 0) pen.moveTo(q.x, q.y);
+          else pen.lineTo(q.x, q.y);
+        });
+        pen.close();
+        if (how === "fill") pen.fill();
+        else pen.stroke();
+      }
+    };
+    const hatch = (r: FaceRect, finish: WallFinish | undefined) => {
+      const h = finish && HATCH[finish];
+      if (!h) return;
+      pen.setLineWidth(0.08);
+      if (h.across) for (let z = r.z0 + h.across; z < r.z1 - 1e-6; z += h.across) pen.line(at(r.u0, z).x, at(r.u0, z).y, at(r.u1, z).x, at(r.u1, z).y);
+      if (h.up) for (let u = r.u0 + h.up; u < r.u1 - 1e-6; u += h.up) pen.line(at(u, r.z0).x, at(u, r.z0).y, at(u, r.z1).x, at(u, r.z1).y);
+    };
     // Far things first, so nearer walls and roofs cover them.
     type Item = { depth: number; draw: () => void };
     const items: Item[] = [
       ...e.walls.map((w) => ({
         depth: w.depth,
         draw: () => {
-          const a = at(w.u0, w.z1);
-          pen.setFillColor("#ffffff");
-          pen.setLineWidth(0.25);
-          pen.rect(a.x, a.y, (w.u1 - w.u0) * k, (w.z1 - w.z0) * k, "FD");
+          panel(w, "#ffffff", 0.25);
+          hatch(w, w.finish ?? houseFinish);
         },
       })),
       ...e.bands.map((b) => ({
@@ -223,33 +259,20 @@ export function drawElevations(pen: Pen, elevations: readonly Elevation[], box: 
       ...e.openings.map((o) => ({
         depth: o.depth,
         draw: () => {
-          const a = at(o.u0, o.z1);
-          pen.setFillColor(o.kind === "window" ? "#e3e8ec" : "#ffffff");
-          pen.setLineWidth(0.18);
-          pen.rect(a.x, a.y, (o.u1 - o.u0) * k, (o.z1 - o.z0) * k, "FD");
+          for (const s of o.shutters) panel(s, "#ffffff", 0.18);
+          panel(o, o.kind === "window" ? "#e3e8ec" : "#ffffff", 0.18);
+          for (const b of o.bars) panel(b, INK, 0.05);
         },
       })),
-      ...e.roofs.map((r) => ({
-        depth: r.depth,
+      ...e.elements.map((p) => ({
+        depth: p.depth - (p.front ? FRONT : 0),
         draw: () => {
-          pen.setFillColor("#d9d6d0");
-          pen.setLineWidth(0.25);
-          r.points.forEach((p, j) => {
-            const q = at(p.u, p.z);
-            if (j === 0) pen.moveTo(q.x, q.y);
-            else pen.lineTo(q.x, q.y);
-          });
-          pen.close();
-          pen.fill();
-          r.points.forEach((p, j) => {
-            const q = at(p.u, p.z);
-            if (j === 0) pen.moveTo(q.x, q.y);
-            else pen.lineTo(q.x, q.y);
-          });
-          pen.close();
-          pen.stroke();
+          panel(p, p.paint === "glass" ? "#e3e8ec" : p.paint === "roof" ? "#d9d6d0" : p.paint === "frame" ? INK : "#ffffff", p.paint === "glass" || p.paint === "frame" ? 0.1 : 0.25);
+          if (p.paint === "cladding") hatch(p, p.finish ?? houseFinish);
         },
       })),
+      ...e.elementRoofs.map((r) => ({ depth: r.depth - (r.front ? FRONT : 0), draw: () => outline(r.points, "#d9d6d0") })),
+      ...e.roofs.map((r) => ({ depth: r.depth, draw: () => outline(r.points, "#d9d6d0") })),
     ];
     pen.setDrawColor(INK);
     // Openings sit just in front of their wall; roofs over the walls they stand on.

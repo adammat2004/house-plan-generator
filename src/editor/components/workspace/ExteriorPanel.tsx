@@ -8,6 +8,7 @@ import { elementName, outsideOf, outsideWall, type OutsideWall } from "../../sta
 import { activeLevelOf } from "../../state/stores";
 import { elementSpot, WallExterior } from "../inspector/ExteriorSection";
 import { ExteriorLook } from "../present/ExteriorLook";
+import { commitPart, dormerProblem, pickElement } from "./outsideParts";
 
 /** Picks an outside wall: its floor comes on show, and the wall is selected. */
 export function pickWall(plan: PlanDocument, wallId: Id) {
@@ -30,7 +31,9 @@ export function ExteriorPanel() {
   const plan = useDocumentState((s) => s.history.present);
   const selection = useSessionState((s) => s.selection);
   const floors = outsideOf(plan);
-  const pickedWall = selection?.kind === "wall" ? selection.id : null;
+  // A porch, chimney or dormer shows with the wall it's on.
+  const pickedElement = selection?.kind === "element" ? selection.id : null;
+  const pickedWall = selection?.kind === "wall" ? selection.id : pickedElement ? (plan.levels.find((l) => l.elements?.[pickedElement])?.elements?.[pickedElement]?.wallId ?? null) : null;
   const wall = pickedWall ? outsideWall(plan, pickedWall) : null;
   const houseFinish = useProjectState((s) => s.appearance?.exterior);
   const finishOf = (w: OutsideWall) => {
@@ -56,8 +59,8 @@ export function ExteriorPanel() {
                   <li key={w.wallId}>
                     <button
                       type="button"
-                      className={`tree-row${pickedWall === w.wallId ? " is-current" : ""}`}
-                      aria-current={pickedWall === w.wallId || undefined}
+                      className={`tree-row${pickedWall === w.wallId && !pickedElement ? " is-current" : ""}`}
+                      aria-current={(pickedWall === w.wallId && !pickedElement) || undefined}
                       onClick={() => pickWall(plan, w.wallId)}
                       data-testid="outside-wall"
                     >
@@ -68,7 +71,13 @@ export function ExteriorPanel() {
                       <ul>
                         {w.elements.map((e) => (
                           <li key={e.id}>
-                            <button type="button" className="tree-row is-child" onClick={() => pickWall(plan, w.wallId)}>
+                            <button
+                              type="button"
+                              className={`tree-row is-child${pickedElement === e.id ? " is-current" : ""}`}
+                              aria-current={pickedElement === e.id || undefined}
+                              onClick={() => pickElement(plan, e.id)}
+                              data-testid="outside-element"
+                            >
                               <span>{elementName(e)}</span>
                               <span className="tree-meta">{"roof" in e ? (e.roof === "gabled" ? "Gabled" : "Flat") : `${e.width.toFixed(1)} m`}</span>
                             </button>
@@ -83,7 +92,7 @@ export function ExteriorPanel() {
           ))}
         </ul>
       </section>
-      {wall ? <WallSettings wall={wall} plan={plan} /> : <HouseSettings />}
+      {wall ? <WallSettings wall={wall} plan={plan} picked={pickedElement} /> : <HouseSettings />}
     </aside>
   );
 }
@@ -100,7 +109,7 @@ function HouseSettings() {
 
 const FACES: Record<string, string> = { north: "north", south: "south", east: "east", west: "west" };
 
-function WallSettings({ wall, plan }: { wall: OutsideWall & { floorLabel: string | null }; plan: PlanDocument }) {
+function WallSettings({ wall, plan, picked }: { wall: OutsideWall & { floorLabel: string | null }; plan: PlanDocument; picked: Id | null }) {
   const index = plan.levels.findIndex((l) => l.id === wall.levelId);
   const level = plan.levels[index];
   const windows = Object.values(level.openings).filter((o) => o.wallId === wall.wallId && o.kind === "window");
@@ -116,7 +125,7 @@ function WallSettings({ wall, plan }: { wall: OutsideWall & { floorLabel: string
           {wall.floorLabel ?? "Ground floor"} · faces {FACES[wall.side]} · {wall.length.toFixed(1)} m
         </p>
       </div>
-      <WallExterior level={level} wallId={wall.wallId} ground={index === 0} top={index === plan.levels.length - 1} />
+      <WallExterior level={level} wallId={wall.wallId} ground={index === 0} top={index === plan.levels.length - 1} picked={picked} onPick={(id) => pickElement(plan, id)} />
       {windows.length > 0 && (
         <div className="panel-group">
           <h3 className="detail-heading">
@@ -139,11 +148,11 @@ function WallSettings({ wall, plan }: { wall: OutsideWall & { floorLabel: string
 export function addToOutside(kind: ElementKind): string | null {
   const plan = editor.current();
   const s = editorStores.session.getState();
-  const roofForm = editorStores.project.getState().appearance?.roofForm;
-  if (kind === "dormer" && roofForm !== "hipped" && roofForm !== "gabled") return "Dormers need a pitched roof. Pick a hipped or gabled roof under Whole house first.";
+  if (kind === "dormer" && dormerProblem()) return dormerProblem();
   const floors = outsideOf(plan);
   const top = floors.length - 1;
-  const picked = s.selection?.kind === "wall" ? outsideWall(plan, s.selection.id) : null;
+  const pickedId = s.selection?.kind === "wall" ? s.selection.id : s.selection?.kind === "element" ? plan.levels.flatMap((l) => Object.values(l.elements ?? {})).find((e) => e.id === s.selection!.id)?.wallId : undefined;
+  const picked = pickedId ? outsideWall(plan, pickedId) : null;
   const floorIndex = kind === "dormer" ? top : 0;
   const floor = floors[floorIndex];
   if (!floor) return "There's no outside wall to put it on.";
@@ -155,17 +164,8 @@ export function addToOutside(kind: ElementKind): string | null {
   for (const w of candidates) {
     const offset = elementSpot(floor.level, w.wallId, kind, width);
     if (offset === null) continue;
-    const element =
-      kind === "porch"
-        ? { kind, wallId: w.wallId, offset, width, depth: ELEMENT_LIMITS.porch.depth.default, roof: "gabled" as const }
-        : kind === "chimney"
-          ? { kind, wallId: w.wallId, offset, width, depth: ELEMENT_LIMITS.chimney.depth.default }
-          : { kind, wallId: w.wallId, offset, width, roof: "gabled" as const };
-    editor.setActiveLevel(floorIndex === 0 ? null : floor.level.id);
-    const result = editor.dispatch({ type: "addElement", element });
-    if (!result.ok) return result.issues[0]?.message ?? "That doesn't fit there.";
-    editor.select({ kind: "wall", id: w.wallId });
-    return null;
+    // Added and picked, ready to drag where it's wanted.
+    return commitPart({ kind: "add", element: kind, width, spot: { wallId: w.wallId, offset } });
   }
   return `There's no wall with room for a ${kind} on the ${floor.label?.toLowerCase() ?? "house"}.`;
 }

@@ -58,6 +58,8 @@ export type OpeningChanges = Partial<OpeningCommon> &
 
 /** Edits of a porch, chimney or dormer. `finish: null` goes back to brick. */
 export interface ElementChanges {
+  /** Moves it to another outside wall on the same floor; `offset` is then along that wall. */
+  wallId?: Id;
   offset?: number;
   width?: number;
   depth?: number;

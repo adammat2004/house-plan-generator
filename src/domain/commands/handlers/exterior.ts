@@ -93,6 +93,10 @@ export function updateElement(level: Level, elementId: Id, changes: ElementChang
   if (!current) fail("not-found", "That element no longer exists.", [elementId]);
   if (!changes || typeof changes !== "object") fail("invalid-value", "Nothing to change.", [elementId]);
   const merged = { ...current } as Record<string, unknown>;
+  if (changes.wallId !== undefined) {
+    if (typeof changes.wallId !== "string" || !level.walls[changes.wallId]) fail("not-found", "That wall isn't on this floor.", [elementId]);
+    merged.wallId = changes.wallId;
+  }
   for (const key of ["offset", "width", "depth", "roof"] as const) if (changes[key] !== undefined && key in current) merged[key] = changes[key];
   if (current.kind === "chimney" && changes.finish !== undefined) {
     if (changes.finish === null) delete merged.finish;
