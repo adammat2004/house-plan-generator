@@ -3155,6 +3155,15 @@ button.action-row:hover:not(:disabled),
   line-height: 1.45;
 }
 
+.ai-bubble-photo {
+  display: block;
+  width: 100%;
+  max-height: 180px;
+  object-fit: cover;
+  margin-bottom: 8px;
+  border-radius: var(--r-md);
+}
+
 .ai-reply {
   display: flex;
   flex-direction: column;

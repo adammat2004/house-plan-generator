@@ -110,6 +110,11 @@ export function Turn({ turn }: { turn: AssistantTurn }) {
   return (
     <>
       <p className="ai-bubble" data-testid="assistant-user">
+        {turn.photoUrl && (
+          // A data URL from the user's own photo: next/image adds nothing here.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img className="ai-bubble-photo" src={turn.photoUrl} alt="The photo you added" data-testid="assistant-photo" />
+        )}
         {turn.text}
       </p>
       <div className="ai-reply" data-testid="assistant-turn">

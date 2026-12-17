@@ -149,7 +149,7 @@ export function ProjectCardSkeleton() {
 
 /** Starts a project from a template and opens it. */
 /** Home's main button: straight into choosing rooms (reopening an untouched draft rather than making another). */
-export function StartDesigningButton({ className = "btn btn-primary btn-lg" }: { className?: string }) {
+export function StartDesigningButton({ className = "btn btn-primary btn-lg", label = "Start designing" }: { className?: string; label?: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   // The page stays mounted (hidden) after navigating to the editor, so clear busy when hidden.
@@ -171,7 +171,7 @@ export function StartDesigningButton({ className = "btn btn-primary btn-lg" }: {
       }}
       data-testid="start-rooms"
     >
-      Start designing <ArrowRightIcon width={18} height={18} />
+      {label} <ArrowRightIcon width={18} height={18} />
     </button>
   );
 }

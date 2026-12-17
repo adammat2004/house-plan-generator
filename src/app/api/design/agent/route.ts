@@ -16,7 +16,8 @@ import { createDailyCap, createRateLimiter, visitorOf } from "@/server/rateLimit
 /** The loop stops at 50 s (server/agent/loop.ts), inside this. */
 export const maxDuration = 60;
 
-const MAX_BODY_BYTES = 3_000_000;
+// A plan plus, at most, one shrunken photo.
+const MAX_BODY_BYTES = 5_000_000;
 const limiter = createRateLimiter({ windowMs: 10 * 60 * 1000, limit: 20 });
 const daily = createDailyCap(() => Number(process.env.CLAUDE_DAILY_LIMIT ?? 0));
 
