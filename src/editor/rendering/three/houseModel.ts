@@ -63,6 +63,8 @@ export interface Box {
   furnitureId?: Id;
   /** For the pieces of a porch, chimney or dormer: which one. */
   elementId?: Id;
+  /** For a door's or window's glass, frame, leaf and shutters: which one. */
+  openingId?: Id;
   /** For furniture in a room with its own interior style: that style. */
   style?: InteriorStyle;
   /** For outside wall pieces and cladding with a facing of their own: that facing, in place of the house's. */
@@ -364,7 +366,7 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
   const buriedAt = (vertexId: Id) =>
     Object.values(level.walls).some((w) => w.id !== wall.id && (w.startVertexId === vertexId || w.endVertexId === vertexId) && w.thickness >= t - 1e-6 && w.height >= full - 1e-6);
   const ends: [boolean, boolean] = [buriedAt(wall.startVertexId), buriedAt(wall.endVertexId)];
-  const piece = (kind: Box["kind"], s0: number, s1: number, z0: number, z1: number, depth = t, offset = 0) => {
+  const piece = (kind: Box["kind"], s0: number, s1: number, z0: number, z1: number, depth = t, offset = 0, openingId?: Id) => {
     if (s1 - s0 < 1e-4 || z1 - z0 < 1e-4) return;
     const buried: [boolean, boolean] = [ends[0] && s0 <= -t / 2 + 1e-6 && depth === t, ends[1] && s1 >= axis.length + t / 2 - 1e-6 && depth === t];
     const mid = pointAtParam(axis, (s0 + s1) / 2);
@@ -381,6 +383,7 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
       ...(outward && (kind === "wall" || kind === "lintel" || kind === "sill") ? { outward, ...(finish ? { finish } : {}) } : {}),
       ...(paint ? { paint } : {}),
       ...(buried[0] || buried[1] ? { buried } : {}),
+      ...(openingId ? { openingId } : {}),
     });
   };
 
@@ -400,20 +403,20 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
       piece("sill", s0 - LAP, s1 + LAP, 0, Math.min(bottom, height));
       if (bottom < height) {
         const paneTop = Math.min(top, height);
-        piece("glass", s0 + FRAME, s1 - FRAME, bottom + FRAME, paneTop - (paneTop === top ? FRAME : 0), GLASS);
-        piece("frame", s0, s1, bottom, bottom + FRAME, t * 0.6);
-        if (paneTop === top) piece("frame", s0, s1, top - FRAME, top, t * 0.6);
-        piece("frame", s0, s0 + FRAME, bottom, paneTop, t * 0.6);
-        piece("frame", s1 - FRAME, s1, bottom, paneTop, t * 0.6);
+        piece("glass", s0 + FRAME, s1 - FRAME, bottom + FRAME, paneTop - (paneTop === top ? FRAME : 0), GLASS, 0, o.id);
+        piece("frame", s0, s1, bottom, bottom + FRAME, t * 0.6, 0, o.id);
+        if (paneTop === top) piece("frame", s0, s1, top - FRAME, top, t * 0.6, 0, o.id);
+        piece("frame", s0, s0 + FRAME, bottom, paneTop, t * 0.6, 0, o.id);
+        piece("frame", s1 - FRAME, s1, bottom, paneTop, t * 0.6, 0, o.id);
         for (const bar of glazingBars(o.style ?? "casement", s0 + FRAME, s1 - FRAME, bottom + FRAME, top - FRAME)) {
           if (bar.z0 >= paneTop) continue;
-          piece("frame", bar.s0, bar.s1, bar.z0, Math.min(bar.z1, paneTop), bar.depth * t);
+          piece("frame", bar.s0, bar.s1, bar.z0, Math.min(bar.z1, paneTop), bar.depth * t, 0, o.id);
         }
         if (o.shutters && outward && top <= height + 1e-9) {
           const w = Math.min(o.width / 2, 0.8);
           const d = -(t / 2 + 0.03);
-          piece("shutter", s0 - 0.06 - w, s0 - 0.06, bottom, top, 0.04, d);
-          piece("shutter", s1 + 0.06, s1 + 0.06 + w, bottom, top, 0.04, d);
+          piece("shutter", s0 - 0.06 - w, s0 - 0.06, bottom, top, 0.04, d, o.id);
+          piece("shutter", s1 + 0.06, s1 + 0.06 + w, bottom, top, 0.04, d, o.id);
         }
       }
     } else {
@@ -436,6 +439,7 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
         height: Math.min(o.height, height),
         angle: Math.atan2(d.y, d.x),
         wallId: wall.id,
+        openingId: o.id,
       });
     }
     piece("lintel", s0 - LAP, s1 + LAP, top, height);

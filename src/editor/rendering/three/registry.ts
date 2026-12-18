@@ -70,3 +70,13 @@ export function lookFrom3d(eye: { x: number; y: number; z: number }, at: { x: nu
 export function endPartPreview() {
   current?.endPreview();
 }
+
+/** Shows a rectangle marked out on a wall, or hides it with null. */
+export function showMark3d(...args: Parameters<HouseViewer["showMark"]>) {
+  current?.showMark(...args);
+}
+
+/** Where on the page a point on a wall's outside face shows, for tests; null if it isn't in view. */
+export function wallPointOnScreen(...args: Parameters<HouseViewer["wallPointOnScreen"]>): ReturnType<HouseViewer["wallPointOnScreen"]> {
+  return current?.wallPointOnScreen(...args) ?? null;
+}

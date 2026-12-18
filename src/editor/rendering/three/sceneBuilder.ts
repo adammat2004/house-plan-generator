@@ -275,9 +275,10 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
     if (box.furnitureId && modelled.has(box.furnitureId)) continue;
     const own = box.finish ? facing(box.finish.exterior, box.finish.colour) : null;
     const mesh = boxMesh(box, { interior, top, exterior: own ?? house, paint, frame, glass, door, frontDoor, outsideWalls: model.externalWallIds, roof: roofFinish, stair, deck, pot, furniture: furnitureMaterial });
-    // What a click on it picks: a porch, chimney or dormer, or the outside wall it's part of.
+    // What a click on it picks: a porch, chimney or dormer, a door or window, or the outside wall it's part of.
     if (box.elementId) mesh.userData.elementId = box.elementId;
     else if (box.outward && box.wallId) mesh.userData.outsideWallId = box.wallId;
+    if (box.openingId) mesh.userData.openingId = box.openingId;
     group.add(mesh);
   }
   if (model.roofs?.length) group.add(roofMesh(model.roofs, roofFinish, frame, house));

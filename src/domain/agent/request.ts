@@ -16,6 +16,17 @@ export const agentContextSchema = z.object({
     })
     .nullable()
     .optional(),
+  /** A rectangle the user drew on an outside wall, for "here": metres along the wall from its start, and up from its floor. */
+  marked: z
+    .object({
+      wallId: z.string().max(200),
+      label: z.string().max(120),
+      fromM: z.number().min(0).max(200),
+      toM: z.number().min(0).max(200),
+      bottomM: z.number().min(0).max(20),
+      topM: z.number().min(0).max(20),
+    })
+    .optional(),
 });
 
 export type AgentContext = z.infer<typeof agentContextSchema>;

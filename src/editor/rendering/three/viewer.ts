@@ -6,12 +6,14 @@ import { analyzeEnvelope } from "@/domain/geometry/envelope";
 import { groundLevel, levelOf } from "@/domain/plan/levels";
 import type { Id, PlanDocument, RoomType } from "@/domain/plan/types";
 import { ELEMENT_LIMITS } from "@/domain/exterior/catalog";
-import type { ElementKind, Level } from "@/domain/plan/types";
+import type { ElementKind, Level, Opening } from "@/domain/plan/types";
 import { effectiveRoofPitch } from "@/domain/project/exterior";
 import type { Appearance } from "@/domain/project/schema";
 import { PLAN_THEME } from "../konva/theme";
 import { buildBuildingModel } from "./buildingModel";
-import { alongWall, facePoint, nearestWall, offsetFor, outsideAxes, outwardOf, wallAngle, type Spot } from "./elementPlacement";
+import { alongWall, facePoint, isOpeningKind, nearestWall, offsetFor, OPENING_SIZE, outsideAxes, outwardOf, STEP, wallAngle, type OpeningSize, type PartKind, type Spot } from "./elementPlacement";
+export type { OpeningSize };
+import type { WallAxis } from "@/domain/geometry/walls";
 import { ensureFurnitureModels, furnitureModels, furnitureModelsReady, placedItems, placementStyles } from "./furnitureAssets";
 import type { HouseModel, HouseModelOptions } from "./houseModel";
 import { roomCameraPose } from "../scene/roomCamera";
@@ -48,15 +50,36 @@ export interface ViewerState {
   selectedRoomId: Id | null;
   /** In Exterior: porches, chimneys and dormers can be dragged along the walls, and clicks pick them or an outside wall instead of a room. */
   editParts?: boolean;
-  /** The porch, chimney, dormer or outside wall picked, outlined in the view. */
+  /** The porch, chimney, dormer, door, window or outside wall picked, outlined in the view. */
   selectedPart?: ViewerPick | null;
+  /** In Exterior: a drag on a wall marks out a rectangle on it, instead of turning the view. */
+  drawing?: boolean;
 }
 
 /** What a click in the view picks. */
-export type ViewerPick = { kind: "room" | "element" | "wall"; id: Id };
+export type ViewerPick = { kind: "room" | "element" | "wall" | "opening"; id: Id };
 
-/** A porch, chimney or dormer moved to a spot, or a new one added there. */
-export type PartChange = { kind: "move"; elementId: Id; spot: Spot } | { kind: "add"; element: ElementKind; width: number; spot: Spot };
+
+/** A porch, chimney or dormer moved to a spot, or a new one added there; or the same for a door or window. */
+export type PartChange =
+  | { kind: "move"; elementId: Id; spot: Spot }
+  | { kind: "add"; element: ElementKind; width: number; spot: Spot }
+  | { kind: "moveOpening"; openingId: Id; spot: Spot; sill?: number }
+  | { kind: "addOpening"; opening: "window" | "door"; size: OpeningSize; spot: Spot };
+
+/** A rectangle marked out on an outside wall: along it from `from` to `to`, and from `bottom` to `top` above its floor. */
+export interface Sketch {
+  levelId: Id;
+  wallId: Id;
+  from: number;
+  to: number;
+  bottom: number;
+  top: number;
+  /** Where on the page it ended, to show what to put there. */
+  screen: { x: number; y: number };
+}
+
+
 
 export interface ViewerHandlers {
   select(pick: ViewerPick | null): void;
@@ -64,6 +87,31 @@ export interface ViewerHandlers {
   check?(change: PartChange): string | null;
   /** Makes the change (a move once a drag ends). */
   commit?(change: PartChange): void;
+  /** A rectangle was marked out on a wall while drawing. */
+  drawn?(sketch: Sketch): void;
+}
+
+/** A door or window being dragged along the walls of its floor, or up and down. */
+interface OpeningDrag {
+  opening: Opening;
+  level: Level;
+  /** How far the pointer was from its middle along the wall, and above its sill, when it was grabbed. */
+  grab: number | null;
+  lift: number;
+  start: { x: number; y: number; id: number };
+  moved: boolean;
+  spot: Spot | null;
+  sill: number;
+  problem: string | null;
+}
+
+/** A rectangle being marked out on a wall's outside face. */
+interface SketchDrag {
+  level: Level;
+  axis: WallAxis;
+  from: { s: number; z: number };
+  to: { s: number; z: number };
+  start: { id: number };
 }
 
 /** A porch, chimney or dormer being dragged along the walls. */
@@ -113,6 +161,8 @@ export class HouseViewer {
   /** Each porch's, chimney's and dormer's meshes, grouped so a drag moves them as one. */
   private parts = new Map<Id, THREE.Group>();
   private partDrag: PartDrag | null = null;
+  private openingDrag: OpeningDrag | null = null;
+  private sketch: SketchDrag | null = null;
   private readonly outline = new THREE.Box3Helper(new THREE.Box3(), OK_COLOUR);
   private readonly ghost = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: OK_COLOUR, transparent: true, opacity: 0.35, depthWrite: false }));
 
@@ -179,6 +229,8 @@ export class HouseViewer {
     if (rebuilt || prev.selectedRoomId !== state.selectedRoomId) this.highlight();
     if (rebuilt || prev.selectedPart?.id !== state.selectedPart?.id || prev.editParts !== state.editParts) this.showOutline();
     if (!state.editParts && this.partDrag) this.cancelPartDrag();
+    if ((!state.editParts || !state.drawing) && this.sketch) this.endSketch();
+    if (prev?.drawing !== state.drawing) this.renderer.domElement.style.cursor = state.drawing ? "crosshair" : "";
   }
 
   setActive(active: boolean) {
@@ -225,6 +277,7 @@ export class HouseViewer {
     this.floors = buildHouse(this.house, model, { appearance: state.appearance, ground: state.ground, landscape: state.display.landscape, labels: true }, this.textures, furnitureModels);
     this.groupParts();
     this.partDrag = null;
+    this.openingDrag = null;
     // Furniture shows as boxes until its models arrive, then the house is built again with them.
     const items = placedItems(model.furniture);
     const style = placementStyles(model.furniture, state.appearance.interiorStyle);
@@ -285,8 +338,9 @@ export class HouseViewer {
     if (drag) box.setFromObject(this.parts.get(drag.elementId)!);
     else if (pick?.kind === "element" && this.parts.has(pick.id)) box.setFromObject(this.parts.get(pick.id)!);
     else if (pick?.kind === "wall") this.house.traverse((o) => o.userData.outsideWallId === pick.id && box.expandByObject(o));
+    else if (pick?.kind === "opening") this.house.traverse((o) => o.userData.openingId === pick.id && box.expandByObject(o));
     if (!box.isEmpty()) box.expandByScalar(0.04);
-    (this.outline.material as THREE.LineBasicMaterial).color.set(drag?.problem ? BAD_COLOUR : OK_COLOUR);
+    (this.outline.material as THREE.LineBasicMaterial).color.set(drag?.problem || (this.openingDrag?.moved && this.openingDrag.problem) ? BAD_COLOUR : OK_COLOUR);
     this.outline.visible = !box.isEmpty();
   }
 
@@ -350,8 +404,15 @@ export class HouseViewer {
       const rear = this.rearSide();
       const back = { north: [0, 1], south: [0, -1], east: [1, 0], west: [-1, 0] }[rear];
       const dir = mode === "back" ? back : mode === "front" ? [-back[0], -back[1]] : [back[1], -back[0]];
-      // High enough to see over a front hedge, low enough to read as standing in the street.
-      const distance = size * 1.35 + extra;
+      // High enough to see over a front hedge, low enough to read as standing in the street,
+      // and far enough back that the whole face, roof and all, fits the view however narrow it is.
+      const across = dir[0] !== 0 ? o.maxY - o.minY : o.maxX - o.minX;
+      const deep = dir[0] !== 0 ? o.maxX - o.minX : o.maxY - o.minY;
+      const vHalf = THREE.MathUtils.degToRad(45) / 2;
+      const hHalf = Math.atan(Math.tan(vHalf) * (this.camera.aspect || 1.5));
+      const tall = (this.model?.wallHeight ?? 2.4) + 3;
+      const fit = Math.max((across / 2 + 1.5) / Math.tan(hHalf), (tall / 2 + 1) / Math.tan(vHalf)) + deep / 2;
+      const distance = Math.max(size * 1.35 + extra, fit);
       return {
         position: new THREE.Vector3(c.x + dir[0] * distance, size * 0.24 + extra * 0.6, c.z - dir[1] * distance),
         target: new THREE.Vector3(c.x, 1.2 + extra / 2, c.z),
@@ -395,10 +456,25 @@ export class HouseViewer {
   private pointerDown = (e: PointerEvent) => {
     this.down = { x: e.clientX, y: e.clientY, id: e.pointerId };
     if (this.mode === "walk") this.renderer.domElement.setPointerCapture(e.pointerId);
-    else if (this.state?.editParts && e.button === 0 && !this.partDrag) this.grabPart(e);
+    else if (this.state?.editParts && e.button === 0 && !this.partDrag && !this.openingDrag) {
+      if (this.state.drawing) this.startSketch(e);
+      else this.grabPart(e);
+    }
   };
 
   private pointerMove = (e: PointerEvent) => {
+    const sketch = this.sketch;
+    if (sketch && sketch.start.id === e.pointerId) {
+      this.moveSketch(e);
+      return;
+    }
+    const held = this.openingDrag;
+    if (held && held.start.id === e.pointerId) {
+      if (!held.moved && Math.hypot(e.clientX - held.start.x, e.clientY - held.start.y) <= 4) return;
+      held.moved = true;
+      this.dragOpening(e);
+      return;
+    }
     const drag = this.partDrag;
     if (drag && drag.start.id === e.pointerId) {
       if (!drag.moved && Math.hypot(e.clientX - drag.start.x, e.clientY - drag.start.y) <= 4) return;
@@ -406,10 +482,10 @@ export class HouseViewer {
       this.dragPart(e);
       return;
     }
-    if (this.state?.editParts && this.mode !== "walk" && e.buttons === 0) {
-      // Porches, chimneys and dormers can be grabbed.
-      const hit = this.solidHits(this.rayAt(e.clientX, e.clientY))[0];
-      this.renderer.domElement.style.cursor = hit && this.partOf(hit.object) ? "grab" : "";
+    if (this.state?.editParts && !this.state.drawing && this.mode !== "walk" && e.buttons === 0) {
+      // Porches, chimneys, dormers, doors and windows can be grabbed.
+      const hit = this.pickHits(this.rayAt(e.clientX, e.clientY))[0];
+      this.renderer.domElement.style.cursor = hit && (this.partOf(hit.object) || hit.object.userData.openingId) ? "grab" : "";
     }
     if (this.mode !== "walk" || !this.down || this.down.id !== e.pointerId) return;
     this.walk.yaw -= e.movementX * 0.005;
@@ -419,6 +495,16 @@ export class HouseViewer {
   private pointerUp = (e: PointerEvent) => {
     const d = this.down;
     this.down = null;
+    const sketch = this.sketch;
+    if (sketch && sketch.start.id === e.pointerId) {
+      this.finishSketch(sketch, e);
+      return;
+    }
+    const held = this.openingDrag;
+    if (held && held.start.id === e.pointerId) {
+      this.endOpeningDrag(held);
+      return;
+    }
     const drag = this.partDrag;
     if (drag && drag.start.id === e.pointerId) {
       this.endPartDrag(drag);
@@ -427,11 +513,12 @@ export class HouseViewer {
     if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
     const ray = this.rayAt(e.clientX, e.clientY);
     if (this.state?.editParts) {
-      // A click in Exterior picks a porch, chimney or dormer, or an outside wall; anything else picks the whole house.
-      const hit = this.solidHits(ray)[0];
+      // A click in Exterior picks a porch, chimney or dormer, a door or window, or an outside wall; anything else picks the whole house.
+      const hit = this.pickHits(ray)[0];
       const element = hit && this.partOf(hit.object);
+      const opening = hit?.object.userData.openingId as Id | undefined;
       const wall = hit?.object.userData.outsideWallId as Id | undefined;
-      this.handlers.select(element ? { kind: "element", id: element } : wall ? { kind: "wall", id: wall } : null);
+      this.handlers.select(element ? { kind: "element", id: element } : opening ? { kind: "opening", id: opening } : wall ? { kind: "wall", id: wall } : null);
       return;
     }
     // A click, not a drag: pick the room under the pointer.
@@ -443,6 +530,8 @@ export class HouseViewer {
   private pointerCancel = () => {
     this.down = null;
     if (this.partDrag) this.cancelPartDrag();
+    if (this.openingDrag) this.cancelOpeningDrag();
+    if (this.sketch) this.endSketch();
   };
 
   // ── Porches, chimneys and dormers ────────────────────────────────────
@@ -464,6 +553,15 @@ export class HouseViewer {
     });
   }
 
+  /** What a click or grab can land on, nearest first: solid things, and the glass of windows. */
+  private pickHits(ray: THREE.Raycaster) {
+    return ray.intersectObject(this.house, true).filter((h) => {
+      if (!(h.object instanceof THREE.Mesh) || !h.object.visible) return false;
+      const material = Array.isArray(h.object.material) ? h.object.material[0] : h.object.material;
+      return !material?.transparent || !!h.object.userData.openingId;
+    });
+  }
+
   /** The element a mesh belongs to, if any. */
   private partOf(o: THREE.Object3D): Id | null {
     for (let p: THREE.Object3D | null = o; p && p !== this.house; p = p.parent) if (p.userData.elementId) return p.userData.elementId as Id;
@@ -476,7 +574,8 @@ export class HouseViewer {
 
   /** Starts a drag when the pointer goes down on a porch, chimney or dormer. */
   private grabPart(e: PointerEvent) {
-    const hit = this.solidHits(this.rayAt(e.clientX, e.clientY))[0];
+    const hit = this.pickHits(this.rayAt(e.clientX, e.clientY))[0];
+    if (hit?.object.userData.openingId && !this.partOf(hit.object)) return this.grabOpening(e, hit.object.userData.openingId as Id, hit.point);
     const id = hit && this.partOf(hit.object);
     const level = id ? this.levelOfElement(id) : null;
     const element = id && level?.elements?.[id];
@@ -506,7 +605,7 @@ export class HouseViewer {
    * its floor under the pointer, or the one nearest the roof or ground it's
    * over, else along the wall it's on.
    */
-  private spotAt(clientX: number, clientY: number, level: Level, kind: ElementKind, width: number, held?: { from: Spot; grab: number | null; skip: Id }): Spot | null {
+  private spotAt(clientX: number, clientY: number, level: Level, kind: PartKind, width: number, held?: { from: Spot; grab: number | null; skip: Id }): Spot | null {
     const axes = outsideAxes(level);
     const ray = this.rayAt(clientX, clientY);
     let target: { wallId: Id; along: number } | null = null;
@@ -534,7 +633,7 @@ export class HouseViewer {
     const axis = axes.get(target.wallId)!;
     // On its own wall it keeps where it was held; on another, its middle comes under the pointer.
     const centre = held && held.grab !== null && target.wallId === held.from.wallId ? target.along - held.grab : target.along;
-    const offset = offsetFor(level, axis, kind, width, centre);
+    const offset = offsetFor(level, axis, kind, width, centre, this.state?.plan.levels ?? [], held?.skip);
     return offset === null ? null : { wallId: target.wallId, offset };
   }
 
@@ -594,10 +693,11 @@ export class HouseViewer {
    * this point of the page, as a see-through block, green or red; null when
    * it's not over the house.
    */
-  previewPart(kind: ElementKind, clientX: number, clientY: number): { spot: Spot; problem: string | null } | null {
+  previewPart(kind: PartKind, clientX: number, clientY: number, size?: OpeningSize): { spot: Spot; problem: string | null } | null {
     const plan = this.state?.plan;
     const rect = this.renderer.domElement.getBoundingClientRect();
     const inside = clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom;
+    if (isOpeningKind(kind)) return inside && plan ? this.previewOpening(kind, size ?? OPENING_SIZE[kind], clientX, clientY) : (this.endPreview(), null);
     const level = plan ? (kind === "dormer" ? plan.levels[plan.levels.length - 1] : plan.levels[0]) : null;
     const width = ELEMENT_LIMITS[kind].width.default;
     const spot = inside && level ? this.spotAt(clientX, clientY, level, kind, width) : null;
@@ -616,15 +716,225 @@ export class HouseViewer {
         : kind === "chimney"
           ? [0, ELEMENT_LIMITS.chimney.depth.default, z, wallTop + 1.5]
           : [-1.6, -0.3, wallTop - 0.2, wallTop + 1.4];
+    this.showGhost(axis, spot.offset, width, d0, d1, z0, z1, !!problem);
+    return { spot, problem };
+  }
+
+  /** Puts the see-through block on a wall: `d0` to `d1` out from its face, `z0` to `z1` up. */
+  private showGhost(axis: WallAxis, offset: number, width: number, d0: number, d1: number, z0: number, z1: number, bad: boolean) {
     const out = outwardOf(axis);
-    const face = facePoint(axis, spot.offset + width / 2);
+    const face = facePoint(axis, offset + width / 2);
     const mid = (d0 + d1) / 2;
     this.ghost.position.set(face.x + out.x * mid, (z0 + z1) / 2, -(face.y + out.y * mid));
     this.ghost.rotation.set(0, wallAngle(axis), 0);
-    this.ghost.scale.set(width, z1 - z0, d1 - d0);
-    (this.ghost.material as THREE.MeshBasicMaterial).color.set(problem ? BAD_COLOUR : OK_COLOUR);
+    this.ghost.scale.set(Math.max(width, 0.01), Math.max(z1 - z0, 0.01), Math.max(d1 - d0, 0.01));
+    (this.ghost.material as THREE.MeshBasicMaterial).color.set(bad ? BAD_COLOUR : OK_COLOUR);
     this.ghost.visible = true;
+  }
+
+  /** The floor whose walls stand at this height, else the nearest. */
+  private levelAt(height: number): Level | null {
+    const levels = this.state?.plan.levels ?? [];
+    const upTo = this.state?.upTo;
+    const shown = upTo ? levels.slice(0, levels.findIndex((l) => l.id === upTo) + 1 || levels.length) : levels;
+    let best: Level | null = shown[0] ?? null;
+    for (const l of shown) if (height >= l.elevation - 0.05) best = l;
+    return best;
+  }
+
+  /** Where a new door or window would go under the pointer: on the floor at that height, the wall under it. */
+  private previewOpening(kind: "window" | "door", size: OpeningSize, clientX: number, clientY: number): { spot: Spot; problem: string | null } | null {
+    const hit = this.solidHits(this.rayAt(clientX, clientY))[0];
+    const level = hit ? this.levelAt(hit.point.y) : null;
+    const spot = level ? this.spotAt(clientX, clientY, level, kind, size.width) : null;
+    const axis = spot && level ? outsideAxes(level).get(spot.wallId) : undefined;
+    if (!spot || !level || !axis) {
+      this.ghost.visible = false;
+      return null;
+    }
+    const problem = this.handlers.check?.({ kind: "addOpening", opening: kind, size, spot }) ?? null;
+    this.showOpeningGhost(level, axis, spot.offset, size.width, size.sill, size.height, !!problem);
     return { spot, problem };
+  }
+
+  /** The block standing in for a door or window: through the wall and a little proud of both faces. */
+  private showOpeningGhost(level: Level, axis: WallAxis, offset: number, width: number, sill: number, height: number, bad: boolean) {
+    const t = axis.wall.thickness;
+    const z0 = level.elevation + sill;
+    this.showGhost(axis, offset, width, -t - 0.04, 0.04, z0, z0 + height, bad);
+  }
+
+  // ── Doors and windows ────────────────────────────────────────────────
+  /** Starts a drag when the pointer goes down on a door or window. */
+  private grabOpening(e: PointerEvent, id: Id, point: THREE.Vector3) {
+    const level = this.state?.plan.levels.find((l) => l.openings[id]);
+    const opening = level?.openings[id];
+    const axis = level && opening ? outsideAxes(level).get(opening.wallId) : undefined;
+    if (!level || !opening || !axis) return;
+    const sill = opening.kind === "window" ? opening.sillHeight : 0;
+    this.openingDrag = {
+      opening,
+      level,
+      grab: alongWall(axis, { x: point.x, y: -point.z }) - (opening.offset + opening.width / 2),
+      lift: point.y - level.elevation - sill,
+      start: { x: e.clientX, y: e.clientY, id: e.pointerId },
+      moved: false,
+      spot: null,
+      sill,
+      problem: null,
+    };
+    this.controls.enabled = false;
+    this.renderer.domElement.setPointerCapture(e.pointerId);
+    this.renderer.domElement.style.cursor = "grabbing";
+  }
+
+  /** Where the pointer meets a wall's outside face: how far along it, and how high. */
+  private onFace(axis: WallAxis, clientX: number, clientY: number): { s: number; z: number } | null {
+    const out = outwardOf(axis);
+    const a = facePoint(axis, 0);
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(out.x, 0, -out.y), new THREE.Vector3(a.x, 0, -a.y));
+    const at = this.rayAt(clientX, clientY).ray.intersectPlane(plane, new THREE.Vector3());
+    return at ? { s: alongWall(axis, { x: at.x, y: -at.z }), z: at.y } : null;
+  }
+
+  private dragOpening(e: PointerEvent) {
+    const drag = this.openingDrag!;
+    const o = drag.opening;
+    const spot = this.spotAt(e.clientX, e.clientY, drag.level, o.kind, o.width, { from: { wallId: o.wallId, offset: o.offset }, grab: drag.grab, skip: o.id });
+    const axis = spot ? outsideAxes(drag.level).get(spot.wallId) : undefined;
+    if (!spot || !axis) return;
+    drag.spot = spot;
+    if (o.kind === "window") {
+      // Windows go up and down too, in 5 cm steps, kept under the ceiling.
+      const face = this.onFace(axis, e.clientX, e.clientY);
+      if (face) {
+        const raw = face.z - drag.level.elevation - drag.lift;
+        drag.sill = Math.round(Math.min(Math.max(raw, 0), Math.max(axis.wall.height - o.height, 0)) / STEP) * STEP;
+      }
+    }
+    const before = o.kind === "window" ? o.sillHeight : 0;
+    const unchanged = spot.wallId === o.wallId && Math.abs(spot.offset - o.offset) < 1e-6 && Math.abs(drag.sill - before) < 1e-6;
+    drag.problem = unchanged ? null : (this.handlers.check?.(this.openingChange(drag, spot)) ?? null);
+    this.showOpeningGhost(drag.level, axis, spot.offset, o.width, drag.sill, o.height, !!drag.problem);
+    this.showOutline();
+  }
+
+  private openingChange(drag: OpeningDrag, spot: Spot): PartChange {
+    return { kind: "moveOpening", openingId: drag.opening.id, spot, ...(drag.opening.kind === "window" ? { sill: drag.sill } : {}) };
+  }
+
+  private endOpeningDrag(drag: OpeningDrag) {
+    this.openingDrag = null;
+    this.controls.enabled = this.mode !== "walk";
+    this.renderer.domElement.style.cursor = "";
+    if (this.renderer.domElement.hasPointerCapture(drag.start.id)) this.renderer.domElement.releasePointerCapture(drag.start.id);
+    this.ghost.visible = false;
+    this.handlers.select({ kind: "opening", id: drag.opening.id });
+    const o = drag.opening;
+    const spot = drag.spot;
+    const moved = drag.moved && spot && (spot.wallId !== o.wallId || Math.abs(spot.offset - o.offset) > 1e-6 || Math.abs(drag.sill - (o.kind === "window" ? o.sillHeight : 0)) > 1e-6);
+    if (moved && !drag.problem) this.handlers.commit?.(this.openingChange(drag, spot));
+    this.showOutline();
+  }
+
+  private cancelOpeningDrag() {
+    const drag = this.openingDrag;
+    this.openingDrag = null;
+    this.controls.enabled = this.mode !== "walk";
+    this.renderer.domElement.style.cursor = "";
+    this.ghost.visible = false;
+    if (drag) this.showOutline();
+  }
+
+  // ── Drawing on the house ─────────────────────────────────────────────
+  /** Starts marking out a rectangle on the outside wall under the pointer. */
+  private startSketch(e: PointerEvent) {
+    const hit = this.solidHits(this.rayAt(e.clientX, e.clientY))[0];
+    if (!hit) return;
+    const level = this.levelAt(hit.point.y);
+    if (!level) return;
+    const axes = outsideAxes(level);
+    const own = hit.object.userData.outsideWallId as Id | undefined;
+    const near = own && axes.has(own) ? { wallId: own } : nearestWall(axes, { x: hit.point.x, y: -hit.point.z }, 0.6);
+    const axis = near ? axes.get(near.wallId) : undefined;
+    const at = axis ? this.onFace(axis, e.clientX, e.clientY) : null;
+    if (!axis || !at) return;
+    const p = this.clampSketch(level, axis, at);
+    this.sketch = { level, axis, from: p, to: p, start: { id: e.pointerId } };
+    this.controls.enabled = false;
+    this.renderer.domElement.setPointerCapture(e.pointerId);
+    this.showSketch();
+  }
+
+  /** A point on the wall's face, kept on the wall and its floor, in 5 cm steps (height above the floor). */
+  private clampSketch(level: Level, axis: WallAxis, at: { s: number; z: number }) {
+    const step = (v: number) => Math.round(v / STEP) * STEP;
+    return { s: step(Math.min(Math.max(at.s, 0), axis.length)), z: step(Math.min(Math.max(at.z - level.elevation, 0), axis.wall.height)) };
+  }
+
+  private moveSketch(e: PointerEvent) {
+    const sketch = this.sketch!;
+    const at = this.onFace(sketch.axis, e.clientX, e.clientY);
+    if (!at) return;
+    sketch.to = this.clampSketch(sketch.level, sketch.axis, at);
+    this.showSketch();
+  }
+
+  private showSketch() {
+    const k = this.sketch;
+    if (!k) return;
+    const s0 = Math.min(k.from.s, k.to.s);
+    const s1 = Math.max(k.from.s, k.to.s);
+    const z0 = Math.min(k.from.z, k.to.z);
+    const z1 = Math.max(k.from.z, k.to.z);
+    this.showGhost(k.axis, s0, s1 - s0, 0, 0.05, k.level.elevation + z0, k.level.elevation + z1, false);
+  }
+
+  private finishSketch(sketch: SketchDrag, e: PointerEvent) {
+    this.controls.enabled = this.mode !== "walk";
+    if (this.renderer.domElement.hasPointerCapture(sketch.start.id)) this.renderer.domElement.releasePointerCapture(sketch.start.id);
+    const from = Math.min(sketch.from.s, sketch.to.s);
+    const to = Math.max(sketch.from.s, sketch.to.s);
+    const bottom = Math.min(sketch.from.z, sketch.to.z);
+    const top = Math.max(sketch.from.z, sketch.to.z);
+    this.sketch = null;
+    // Too small to mean anything: a slip, not a drawing.
+    if (to - from < 0.2 || top - bottom < 0.2) {
+      this.ghost.visible = false;
+      return;
+    }
+    // The rectangle stays on show until what goes there is chosen.
+    this.handlers.drawn?.({ levelId: sketch.level.id, wallId: sketch.axis.wallId, from, to, bottom, top, screen: { x: e.clientX, y: e.clientY } });
+  }
+
+  private endSketch() {
+    this.sketch = null;
+    this.controls.enabled = this.mode !== "walk";
+    this.ghost.visible = false;
+  }
+
+  /** Shows a marked-out rectangle again (after the page lays out), or hides it with null. */
+  showMark(sketch: Pick<Sketch, "levelId" | "wallId" | "from" | "to" | "bottom" | "top"> | null) {
+    const level = sketch ? this.state?.plan.levels.find((l) => l.id === sketch.levelId) : undefined;
+    const axis = level && sketch ? outsideAxes(level).get(sketch.wallId) : undefined;
+    if (!sketch || !level || !axis) {
+      this.ghost.visible = false;
+      return;
+    }
+    this.showGhost(axis, sketch.from, sketch.to - sketch.from, 0, 0.05, level.elevation + sketch.bottom, level.elevation + sketch.top, false);
+  }
+
+  /** Where on the page a point of a wall's outside face shows, for tests: `s` along it, `z` above its floor. */
+  wallPointOnScreen(wallId: Id, s: number, z: number): { x: number; y: number } | null {
+    const level = this.state?.plan.levels.find((l) => l.walls[wallId]);
+    const axis = level ? outsideAxes(level).get(wallId) : undefined;
+    if (!level || !axis) return null;
+    this.camera.updateMatrixWorld();
+    const f = facePoint(axis, s);
+    const p = new THREE.Vector3(f.x, level.elevation + z, -f.y).project(this.camera);
+    if (Math.abs(p.x) > 1 || Math.abs(p.y) > 1 || p.z > 1) return null;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    return { x: rect.left + ((p.x + 1) / 2) * rect.width, y: rect.top + ((1 - p.y) / 2) * rect.height };
   }
 
   /** A point on the page where a porch, chimney or dormer shows and can be grabbed; null if it can't be seen. For tests. */
@@ -654,7 +964,7 @@ export class HouseViewer {
 
   /** Hides the block `previewPart` shows. */
   endPreview() {
-    this.ghost.visible = false;
+    if (!this.sketch) this.ghost.visible = false;
   }
 
   private keyDown = (e: KeyboardEvent) => {

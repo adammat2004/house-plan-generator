@@ -1,6 +1,6 @@
-import { DEFAULT_HOUSE, LIMITS } from "../../plan/defaults";
+import { DEFAULT_HOUSE, LIMITS, WINDOW_PRESET } from "../../plan/defaults";
 import { levelIndex, storeyName } from "../../plan/levels";
-import type { Id, Level, PlanDocument, Wall } from "../../plan/types";
+import type { ExteriorElement, Id, Level, Opening, PlanDocument, Wall } from "../../plan/types";
 import type { IdSource } from "../ids";
 import { pinnedMessage } from "../locks";
 import { fail, requireLength } from "../ops";
@@ -77,7 +77,69 @@ export function addLevel(doc: PlanDocument, cmd: AddLevel, ids: IdSource): PlanD
     },
     ids,
   );
-  return { ...doc, levels: [...doc.levels, level] };
+  if (!cmd.lineUp) return { ...doc, levels: [...doc.levels, level] };
+  const [below, above] = lineUp(top, level, ids);
+  return { ...doc, levels: [...doc.levels.slice(0, -1), below, above] };
+}
+
+/** The tallest window put over a door, and the most a lined-up window may be. */
+const OVER_DOOR = { width: 1.2, height: WINDOW_PRESET.height };
+
+/**
+ * The outside of a new top floor, from the floor below it: a window over
+ * each window (as it is, kept under the ceiling) and over each door (a
+ * standard window, no wider than the door), and the dormers carried up
+ * into the new roof. Walls match by their place in the outline ring.
+ */
+function lineUp(below: Level, above: Level, ids: IdSource): [Level, Level] {
+  const wallOf = new Map(below.envelope.wallIds.map((id, i) => [id, above.envelope.wallIds[i]]));
+  const openings: Record<Id, Opening> = {};
+  for (const o of Object.values(below.openings)) {
+    const wallId = wallOf.get(o.wallId);
+    if (!wallId) continue;
+    const id = ids.next("window");
+    const room = above.defaultWallHeight;
+    if (o.kind === "window") {
+      const height = Math.min(o.height, room - 0.3);
+      const sillHeight = Math.max(0, Math.min(o.sillHeight, room - height - 0.2));
+      openings[id] = { id, kind: "window", wallId, offset: o.offset, width: o.width, height, sillHeight, ...(o.style ? { style: o.style } : {}), ...(o.shutters ? { shutters: true } : {}) };
+    } else {
+      const width = Math.min(o.width, OVER_DOOR.width);
+      const height = Math.min(OVER_DOOR.height, room - 0.3);
+      openings[id] = { id, kind: "window", wallId, offset: o.offset + (o.width - width) / 2, width, height, sillHeight: Math.max(0, Math.min(WINDOW_PRESET.sillHeight, room - height - 0.2)) };
+    }
+  }
+  const kept: Record<Id, ExteriorElement> = {};
+  const raised: Record<Id, ExteriorElement> = {};
+  for (const e of Object.values(below.elements ?? {})) {
+    const wallId = e.kind === "dormer" ? wallOf.get(e.wallId) : undefined;
+    if (wallId) raised[e.id] = { ...e, wallId };
+    else kept[e.id] = e;
+  }
+  const moved = Object.keys(raised).length > 0;
+  return [
+    moved ? { ...below, elements: kept } : below,
+    { ...above, openings, ...(moved ? { elements: raised } : {}) },
+  ];
+}
+
+/** When the top floor comes off, its dormers go down into the roof over the floor below, wall for wall, where the wall below is as long. */
+function lowerDormers(removed: Level, below: Level): Level {
+  const dormers = Object.values(removed.elements ?? {}).filter((e) => e.kind === "dormer");
+  if (!dormers.length || removed.envelope.wallIds.length !== below.envelope.wallIds.length) return below;
+  const wallOf = new Map(removed.envelope.wallIds.map((id, i) => [id, below.envelope.wallIds[i]]));
+  const elements = { ...(below.elements ?? {}) };
+  for (const d of dormers) {
+    const wallId = wallOf.get(d.wallId);
+    const wall = wallId ? below.walls[wallId] : undefined;
+    const old = removed.walls[d.wallId];
+    // Only onto a wall of the same length, so the dormer still fits where it was.
+    if (!wallId || !wall || !old) continue;
+    const length = (w: Wall, l: Level) => Math.hypot(l.vertices[w.endVertexId].x - l.vertices[w.startVertexId].x, l.vertices[w.endVertexId].y - l.vertices[w.startVertexId].y);
+    if (Math.abs(length(wall, below) - length(old, removed)) > 1e-6) continue;
+    elements[d.id] = { ...d, wallId };
+  }
+  return { ...below, elements };
 }
 
 /** Removes a floor and everything on it, and the storey from stairs that climb to it. The ground floor stays; pinned rooms keep their floor. */
@@ -87,7 +149,8 @@ export function removeLevel(doc: PlanDocument, levelId: Id): PlanDocument {
   if (index === 0) fail("invalid-value", "The ground floor can't be removed.", [levelId]);
   const pinned = Object.values(doc.levels[index].rooms).find((room) => room.locked);
   if (pinned) fail("room-pinned", pinnedMessage(pinned.name), [pinned.id]);
-  const levels = doc.levels.filter((_, i) => i !== index);
+  let levels = doc.levels.filter((_, i) => i !== index);
+  if (index === doc.levels.length - 1) levels = levels.map((l, i) => (i === index - 1 ? lowerDormers(doc.levels[index], l) : l));
   return doc.staircases ? withStairs({ ...doc, levels }, stairsWithout(doc, index)) : { ...doc, levels };
 }
 

@@ -7,7 +7,8 @@ import { DEFAULT_APPEARANCE } from "@/domain/project/schema";
 import { editor, editorStores, useDocumentState, useSessionState } from "../../state/editor";
 import { usePhoneLayout } from "../../components/shell/phone";
 import { committedOrStaged } from "../../state/stores";
-import { checkPart, commitPart, pickElement } from "../../components/workspace/outsideParts";
+import { checkPart, commitPart, pickElement, pickOpening } from "../../components/workspace/outsideParts";
+import { drawStore, setSketch } from "../../components/workspace/drawOnHouse";
 import { pickWall } from "../../components/workspace/ExteriorPanel";
 import { registerViewer } from "./registry";
 import { HouseViewer, type ViewerState } from "./viewer";
@@ -30,7 +31,8 @@ function viewerState(): ViewerState {
     sky: v.sky,
     selectedRoomId: s.selection?.kind === "room" ? s.selection.id : null,
     editParts: s.mode === "exterior" && !s.readOnly,
-    selectedPart: s.selection?.kind === "element" || s.selection?.kind === "wall" ? { kind: s.selection.kind, id: s.selection.id } : null,
+    selectedPart: s.selection?.kind === "element" || s.selection?.kind === "wall" || s.selection?.kind === "opening" ? { kind: s.selection.kind, id: s.selection.id } : null,
+    drawing: s.mode === "exterior" && drawStore.getState().drawing,
   };
 }
 
@@ -67,6 +69,7 @@ export default function ThreeView({ active }: { active: boolean }) {
           const plan = editor.current();
           if (pick?.kind === "element") return pickElement(plan, pick.id);
           if (pick?.kind === "wall") return pickWall(plan, pick.id);
+          if (pick?.kind === "opening") return pickOpening(plan, pick.id);
           // A room picked in 3D is picked on the plan too, on its own floor.
           const level = pick ? levelOf(plan, pick.id) : undefined;
           if (level) editor.setActiveLevel(level.id);
@@ -77,6 +80,7 @@ export default function ThreeView({ active }: { active: boolean }) {
           const why = commitPart(change);
           if (why) editor.notify("info", why);
         },
+        drawn: setSketch,
       });
     } catch (error) {
       // No WebGL (old browser, disabled GPU): explain rather than break the editor.
@@ -89,7 +93,7 @@ export default function ThreeView({ active }: { active: boolean }) {
     const sync = () => {
       if (shown.current) v.update(viewerState());
     };
-    const unsubscribe = [editorStores.documents.subscribe(sync), editorStores.session.subscribe(sync), editorStores.project.subscribe(sync)];
+    const unsubscribe = [editorStores.documents.subscribe(sync), editorStores.session.subscribe(sync), editorStores.project.subscribe(sync), drawStore.subscribe(sync)];
     const observer = new ResizeObserver(() => v.resize());
     observer.observe(el);
     return () => {
