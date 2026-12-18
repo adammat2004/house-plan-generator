@@ -99,6 +99,7 @@ export function ChatColumn() {
 function AssistantChat({ mode, reach }: { mode: Mode; reach: Reach }) {
   const turns = useAssistantState((s) => s.turns);
   const running = useAssistantState((s) => s.running);
+  const pending = useDocumentState(() => assistant.hasPending());
   const progress = turns.at(-1)?.steps.length ?? 0;
   const log = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -116,6 +117,7 @@ function AssistantChat({ mode, reach }: { mode: Mode; reach: Reach }) {
       <Composer
         mode={mode}
         reach={reach}
+        hold={pending ? "Accept or discard the changes first" : undefined}
         busy={running}
         examples={EXAMPLES[mode]}
         label="Ask the assistant"
@@ -214,6 +216,7 @@ function TalkingAbout() {
 function Composer({
   mode,
   reach,
+  hold,
   busy,
   examples,
   label,
@@ -222,6 +225,7 @@ function Composer({
 }: {
   mode: Mode;
   reach: Reach;
+  hold?: string;
   busy: boolean;
   examples: string[];
   label: string;
@@ -229,7 +233,7 @@ function Composer({
   onSend: (text: string) => void;
 }) {
   const [text, setText] = useState("");
-  const disabled = reach === "none";
+  const disabled = reach === "none" || !!hold;
   const send = (value = text) => {
     if (!value.trim() || busy || disabled) return;
     setText("");
@@ -256,7 +260,7 @@ function Composer({
       >
         <textarea
           aria-label={label}
-          placeholder={disabled ? "Generate layouts to make changes" : reach === "opens" ? "Ask for a change to the plan" : PLACEHOLDER[mode]}
+          placeholder={hold ?? (disabled ? "Generate layouts to make changes" : reach === "opens" ? "Ask for a change to the plan" : PLACEHOLDER[mode])}
           rows={2}
           value={text}
           maxLength={1000}
