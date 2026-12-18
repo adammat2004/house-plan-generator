@@ -15,7 +15,7 @@ import { alongWall, facePoint, nearestWall, offsetFor, outsideAxes, outwardOf, w
 import { ensureFurnitureModels, furnitureModels, furnitureModelsReady, placedItems, placementStyles } from "./furnitureAssets";
 import type { HouseModel, HouseModelOptions } from "./houseModel";
 import { roomCameraPose } from "../scene/roomCamera";
-import { applyLighting, buildHouse, clearGroup, disposeEnvironments, TextureCache, type Ground, type Lighting, type Sky } from "./sceneBuilder";
+import { applyLighting, buildHouse, clearGroup, disposeEnvironments, softwareRenderer, TextureCache, type Ground, type Lighting, type Sky } from "./sceneBuilder";
 
 export type { Lighting };
 
@@ -126,6 +126,7 @@ export class HouseViewer {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     // Furniture models are cut by a clipping plane in the cutaway.
     this.renderer.localClippingEnabled = true;
+    this.textures.detail = !softwareRenderer(this.renderer);
     this.renderer.domElement.className = "three-canvas";
     this.renderer.domElement.tabIndex = 0;
     container.appendChild(this.renderer.domElement);

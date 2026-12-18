@@ -11,7 +11,7 @@ import type { StillTarget } from "@/domain/design/renderRequest";
 import { buildBuildingModel, planOf } from "./buildingModel";
 import { ensureFurnitureModels, furnitureModels, furnitureModelsGeneration } from "./furnitureAssets";
 import type { HouseModel } from "./houseModel";
-import { applyLighting, buildHouse, clearGroup, disposeEnvironments, TextureCache, type LightTarget } from "./sceneBuilder";
+import { applyLighting, buildHouse, clearGroup, disposeEnvironments, softwareRenderer, TextureCache, type LightTarget } from "./sceneBuilder";
 
 /**
  * Still images of any plan from 3D, without the interactive viewer on
@@ -61,6 +61,7 @@ function getRenderer(): THREE.WebGLRenderer | null {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.localClippingEnabled = true;
+    textures.detail = !softwareRenderer(renderer);
     canvas.addEventListener("webglcontextlost", () => disposeStills());
     return renderer;
   } catch {

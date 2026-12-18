@@ -78,6 +78,12 @@ interface Finish {
 /** Pattern textures, made once per owner and shared by its materials. */
 export class TextureCache {
   private readonly made = new Map<string, THREE.Texture | null>();
+  /**
+   * Full detail: surface relief (normal maps) and sky reflections. Off where
+   * WebGL runs in software, with no graphics card to help, as those cost a
+   * frame rate the view can't spare there; the textures' colours still show.
+   */
+  detail = true;
 
   get(kind: "fade"): THREE.Texture | null {
     if (!this.made.has(kind)) this.made.set(kind, fadeTexture());
@@ -88,10 +94,10 @@ export class TextureCache {
   surface(id: SurfaceId): Surface | null {
     const key = `surface:${id}`;
     if (!this.made.has(key)) {
-      const made = makeSurface(id);
+      const made = makeSurface(id, this.detail);
       this.made.set(key, made?.map ?? null);
       if (made) {
-        this.made.set(`${key}:normal`, made.normalMap);
+        if (made.normalMap) this.made.set(`${key}:normal`, made.normalMap);
         this.surfaces.set(id, made);
       }
     }
@@ -206,8 +212,7 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
     if (!id || !surface) return null;
     const material = std(TINTED_SURFACE.has(id) ? tint : "#ffffff", {
       map: surface.map,
-      normalMap: surface.normalMap,
-      normalScale: new THREE.Vector2(surface.normalScale, surface.normalScale),
+      ...(surface.normalMap ? { normalMap: surface.normalMap, normalScale: new THREE.Vector2(surface.normalScale, surface.normalScale) } : {}),
       roughness: surface.roughness,
       metalness: surface.metalness ?? 0,
       ...extra,
@@ -229,7 +234,9 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
   const house = facing(appearance.exterior, appearance.wallColour);
   const frame = std(FRAMES[appearance.frames], { roughness: 0.45 });
   // Glass: dark and reflective from outside, as windows look by day; the sky shows in it from the environment.
-  const glass = new THREE.MeshPhysicalMaterial({ color: "#7f97a6", transparent: true, opacity: 0.45, roughness: 0.04, metalness: 0, reflectivity: 0.6, envMapIntensity: 1.6, depthWrite: false });
+  const glass = textures.detail
+    ? new THREE.MeshPhysicalMaterial({ color: "#7f97a6", transparent: true, opacity: 0.45, roughness: 0.04, metalness: 0, reflectivity: 0.6, envMapIntensity: 1.6, depthWrite: false })
+    : new THREE.MeshStandardMaterial({ color: "#8fa9b8", transparent: true, opacity: 0.4, roughness: 0.05, metalness: 0.2, depthWrite: false });
   const door = std("#eee8de", { roughness: 0.8 });
   const frontDoor = std(DOOR_COLOUR[appearance.doorColour ?? "white"], { roughness: 0.55 });
   const roofFinish: Finish = surfaced(ROOF_SURFACE[appearance.roof], ROOF[appearance.roof]) ?? { material: std(ROOF[appearance.roof], { roughness: 0.75, metalness: appearance.roof === "zinc" ? 0.4 : 0 }), size: null };
@@ -617,7 +624,8 @@ function skyEnvironment(renderer: THREE.WebGLRenderer, key: string, sky: string,
     const material = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide });
     scene.add(new THREE.Mesh(dome, material));
     const pmrem = new THREE.PMREMGenerator(renderer);
-    const texture = pmrem.fromScene(scene, 0.02).texture;
+    // A smooth gradient needs little resolution, and a small map is quick to prefilter on software WebGL.
+    const texture = pmrem.fromScene(scene, 0.02, 0.1, 100, { size: 64 }).texture;
     pmrem.dispose();
     dome.dispose();
     material.dispose();
@@ -625,6 +633,18 @@ function skyEnvironment(renderer: THREE.WebGLRenderer, key: string, sky: string,
     return texture;
   } catch {
     return null;
+  }
+}
+
+/** Whether WebGL runs in software (SwiftShader, llvmpipe and the like), with no graphics card behind it. */
+export function softwareRenderer(renderer: THREE.WebGLRenderer): boolean {
+  try {
+    const gl = renderer.getContext();
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    const name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? "");
+    return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(name);
+  } catch {
+    return false;
   }
 }
 
@@ -638,12 +658,12 @@ export function applyLighting(target: LightTarget, model: HouseModel | null, sta
   const preset = LIGHTS[state.lighting];
   const overcast = state.sky === "overcast";
   const horizon = new THREE.Color(overcast ? "#d9dcdf" : preset.background).lerp(new THREE.Color("#ffffff"), state.lighting === "night" ? 0 : 0.3);
-  target.scene.environment = skyEnvironment(target.renderer, `${state.lighting}/${state.sky}`, overcast ? "#c9ced3" : preset.sky, `#${horizon.getHexString()}`, preset.ground);
+  target.scene.environment = !textures.detail ? null : skyEnvironment(target.renderer, `${state.lighting}/${state.sky}`, overcast ? "#c9ced3" : preset.sky, `#${horizon.getHexString()}`, preset.ground);
   target.scene.environmentIntensity = state.lighting === "night" ? 0.25 : overcast ? 0.7 : 0.55;
   target.hemi.color.set(preset.sky);
   target.hemi.groundColor.set(preset.ground);
   // The sky's environment fills in from all round now, so the hemisphere light gives a little less.
-  target.hemi.intensity = preset.hemi * (overcast ? 1.25 : 1) * 0.75;
+  target.hemi.intensity = preset.hemi * (overcast ? 1.25 : 1) * (target.scene.environment ? 0.75 : 1);
   target.sun.color.set(preset.sun);
   target.sun.intensity = preset.sunPower * (overcast ? 0.35 : 1);
   target.sun.castShadow = state.shadows && !overcast;
