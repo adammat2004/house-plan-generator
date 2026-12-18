@@ -56,3 +56,54 @@ test("porches, chimneys and dormers are dragged onto and along the house in Exte
   await page.keyboard.press("Delete");
   await expect.poll(async () => (await parts(page)).map((p) => p.kind)).toEqual(["porch"]);
 });
+
+type OpeningShape = { id: string; kind: string; wallId: string; offset: number; width: number; height: number; sillHeight?: number };
+const openings = async (page: Page, floor = 0) => Object.values((await getDoc(page)).levels[floor].openings as unknown as Record<string, OpeningShape>);
+
+test("storeys, doors and windows go on from outside, and a box drawn on a wall becomes a window", async ({ page }) => {
+  await freshEditor(page);
+  await createHouse(page, { width: "12", depth: "9" });
+  await page.getByTestId("mode-exterior").click();
+  await expect(page.getByTestId("three-view")).toBeVisible();
+
+  // Clicked, a door and a window go on the front wall.
+  await page.getByTestId("add-outside-door").click();
+  await page.getByTestId("add-outside-window").click();
+  await expect.poll(async () => (await openings(page)).map((o) => o.kind).sort()).toEqual(["door", "window"]);
+  await expect(page.getByTestId("opening-settings")).toBeVisible();
+
+  // A window is dragged along its wall and up: one undoable move.
+  const window0 = (await openings(page)).find((o) => o.kind === "window")!;
+  const at = (await page.evaluate(([id, s, z]) => window.__floorPlanEditor!.wallPointOnScreen(id as string, s as number, z as number), [window0.wallId, window0.offset + 0.6, (window0.sillHeight ?? 0) + 0.6]))!;
+  await page.mouse.move(at.x, at.y);
+  await expect.poll(() => page.locator("canvas.three-canvas").evaluate((c: HTMLElement) => c.style.cursor)).toBe("grab");
+  await dragBetween(page, at, { x: at.x + 120, y: at.y - 20 });
+  await expect.poll(async () => (await openings(page)).find((o) => o.id === window0.id)!.offset).toBeGreaterThan(window0.offset + 0.5);
+
+  // A storey goes on top, a window over each window and door below.
+  await expect(page.getByTestId("storey-count")).toHaveText("1");
+  await page.getByTestId("storey-add").click();
+  await expect(page.getByTestId("storey-count")).toHaveText("2");
+  await expect.poll(async () => (await openings(page, 1)).map((o) => o.kind)).toEqual(["window", "window"]);
+
+  // Drawn on the first floor's front wall, a box becomes a window of that size.
+  await page.getByTestId("draw-on-house").click();
+  const upper = (await getDoc(page)).levels[1] as unknown as { openings: Record<string, OpeningShape> };
+  const wallId = Object.values(upper.openings)[0].wallId;
+  const a = (await page.evaluate((id) => window.__floorPlanEditor!.wallPointOnScreen(id, 0.6, 1.9), wallId))!;
+  const b = (await page.evaluate((id) => window.__floorPlanEditor!.wallPointOnScreen(id, 1.6, 0.6), wallId))!;
+  await dragBetween(page, a, b);
+  await expect(page.getByTestId("sketch-menu")).toBeVisible();
+  await page.getByTestId("sketch-window").click();
+  await expect(page.getByTestId("sketch-menu")).toHaveCount(0);
+  await expect.poll(async () => (await openings(page, 1)).length).toBe(3);
+  const drawn = (await openings(page, 1)).find((o) => o.offset < 1)!;
+  expect(drawn.width).toBeCloseTo(1, 1);
+  expect(drawn.sillHeight).toBeCloseTo(0.6, 1);
+  expect(drawn.height).toBeCloseTo(1.3, 1);
+
+  // And the storey comes off again.
+  await page.getByTestId("draw-on-house").click();
+  await page.getByTestId("storey-remove").click();
+  await expect(page.getByTestId("storey-count")).toHaveText("1");
+});

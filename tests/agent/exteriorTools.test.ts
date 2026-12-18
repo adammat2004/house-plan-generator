@@ -33,6 +33,16 @@ function house(): PlanDocument {
 }
 
 describe("exterior tools", () => {
+  it("fills a rectangle drawn on a wall with a window of that size, or a door from the floor", () => {
+    const south = envelope(house()).sides.south;
+    const window = changed(house(), "fill_marked_area", { wallId: south, fromM: 4, toM: 5.5, bottomM: 0.5, topM: 2, what: "window", style: "grid" });
+    expect(Object.values(level(window.document).openings).find((o) => o.offset === 4)).toMatchObject({ kind: "window", width: 1.5, sillHeight: 0.5, height: 1.5, style: "grid" });
+    const door = changed(house(), "fill_marked_area", { wallId: south, fromM: 10, toM: 11, bottomM: 1, topM: 2.2, what: "door" });
+    expect(Object.values(level(door.document).openings).find((o) => o.offset === 10)).toMatchObject({ kind: "door", width: 1, height: 2.2 });
+    // Over the window already there, it's refused.
+    expect(call(house(), "fill_marked_area", { wallId: south, fromM: 2, toM: 3, bottomM: 1, topM: 2, what: "window" }).ok).toBe(false);
+  });
+
   it("faces one side, or one floor, in its own finish", () => {
     let doc = apply(house(), { type: "addLevel" });
     doc = changed(doc, "set_wall_finish", { finish: "brick", floor: 0 }).document;

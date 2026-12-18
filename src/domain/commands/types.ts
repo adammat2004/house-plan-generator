@@ -183,6 +183,12 @@ export type PlanCommand = CommandBase &
         /** Ceiling height; the floor below's by default. */
         wallHeight?: number;
         floorThickness?: number;
+        /**
+         * Builds the outside up too: a window over each window and door of the
+         * floor below (same line, same width, a window's own style), and the
+         * dormers move up into the new roof.
+         */
+        lineUp?: boolean;
       }
     | { type: "removeLevel"; levelId: Id }
     | { type: "addStairs"; staircase: Staircase }

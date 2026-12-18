@@ -12,7 +12,8 @@ import type { AgentTool, ToolOutcome } from "./types";
 /**
  * The assistant's exterior tools: wall finishes, window styles, porches,
  * chimneys and dormers. Like the plan tools they name sides and floors,
- * never coordinates, and run the domain's own commands.
+ * never coordinates (except to fill a rectangle the user drew, whose
+ * measurements come in the summary), and run the domain's own commands.
  */
 
 const SIDES = ["north", "south", "east", "west"] as const;
@@ -185,6 +186,46 @@ export function addDormersOn(document: PlanDocument, idPrefix: string, side: Env
   return { ok: true, kind: "change", document: result.document, summary: `Added ${n} ${m(width)} m dormer${n > 1 ? "s" : ""} on the ${side} side of the roof.`, roomIds: [] };
 }
 
+/**
+ * Fills a rectangle the user drew on an outside wall (workingOn.markedOnWall
+ * in the summary): a window of exactly that size, a door standing on the
+ * floor, or a porch or chimney as wide as it.
+ */
+const fillMarkedArea = tool({
+  name: "fill_marked_area",
+  description:
+    "Put something in the rectangle the user drew on an outside wall (workingOn.markedOnWall in the summary; copy its wallId and measurements). A window takes the rectangle exactly; a door stands on the floor and is as tall as the rectangle's top; a porch or chimney (ground floor only) is as wide as it. Use this when the user says 'here' or 'this area' after marking the wall.",
+  input: z.object({
+    wallId: z.string().min(1),
+    fromM: z.number().min(0),
+    toM: z.number().min(0),
+    bottomM: z.number().min(0),
+    topM: z.number().min(0),
+    what: z.enum(["window", "door", "porch", "chimney"]),
+    style: z.enum(WINDOW_STYLES).optional().describe("For a window: how it's divided."),
+  }),
+  run({ document, idPrefix }, { wallId, fromM, toM, bottomM, topM, what, style }) {
+    const level = document.levels.find((l) => l.walls[wallId]);
+    if (!level || level.walls[wallId].role !== "external") return fail("not-found", `There is no outside wall with id "${wallId}".`);
+    const width = roundToPrecision(toM - fromM);
+    if (width < 0.3 || topM - bottomM < 0.3) return fail("too-small", "The marked area is too small for that.");
+    let command: PlanCommand;
+    if (what === "window") {
+      command = { type: "addOpening", opening: { id: `${idPrefix}mark`, kind: "window", wallId, offset: roundToPrecision(fromM), width, height: roundToPrecision(topM - bottomM), sillHeight: roundToPrecision(bottomM), ...(style && style !== "casement" ? { style } : {}) } };
+    } else if (what === "door") {
+      command = { type: "addOpening", opening: { id: `${idPrefix}mark`, kind: "door", wallId, offset: roundToPrecision(fromM), width, height: roundToPrecision(Math.max(topM, 1.9)), hinge: "start", swingSide: "left" } };
+    } else {
+      const limits = ELEMENT_LIMITS[what].width;
+      const w = Math.min(Math.max(width, limits.min), limits.max);
+      const offset = roundToPrecision(Math.max(0, fromM + (width - w) / 2));
+      command = { type: "addElement", element: what === "porch" ? { kind: "porch", wallId, offset, width: w, depth: ELEMENT_LIMITS.porch.depth.default, roof: "gabled" } : { kind: "chimney", wallId, offset, width: w, depth: ELEMENT_LIMITS.chimney.depth.default } };
+    }
+    const result = runAll(document, [command], idPrefix);
+    if (!result.ok) return result;
+    return { ok: true, kind: "change", document: result.document, summary: `Put a ${m(width)} m ${what} in the marked area.`, roomIds: [] };
+  },
+});
+
 const removeElement = tool({
   name: "remove_exterior_element",
   description: "Remove a porch, chimney or dormer by its id (listed under each floor's exterior in the plan summary).",
@@ -198,7 +239,7 @@ const removeElement = tool({
   },
 });
 
-export const exteriorTools: AgentTool[] = [setWallFinish, setWindowStyle, addPorch, addChimney, addDormers, removeElement];
+export const exteriorTools: AgentTool[] = [setWallFinish, setWindowStyle, addPorch, addChimney, addDormers, fillMarkedArea, removeElement];
 
 /** What the model sees of a floor's outside: finishes that differ from the house's, window styles, and elements with their ids. */
 export function exteriorSummary(level: Level) {

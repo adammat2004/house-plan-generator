@@ -2452,47 +2452,56 @@
   bottom: var(--space-4);
   left: var(--space-4);
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 14px;
-  padding: var(--space-3) 14px;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 10px 12px;
   pointer-events: auto;
 }
 
 .add-outside-text {
-  display: flex;
-  flex: 0 1 190px;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 150px;
+  margin: 0;
+  overflow: hidden;
   font-size: var(--fs-small);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .add-outside-text span {
+  margin-left: 6px;
   color: var(--ink-3);
   font-size: var(--fs-caption);
 }
 
+.add-outside-row {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+
 .add-outside-parts {
   display: flex;
-  flex: 1 1 420px;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+  flex: 1 1 auto;
+  gap: 6px;
+  min-width: 0;
 }
 
 .add-part {
   display: flex;
-  flex: 1 1 150px;
+  flex: 1 1 0;
+  flex-direction: column;
   align-items: center;
-  gap: 10px;
-  padding: var(--space-2) var(--space-3);
+  justify-content: center;
+  gap: 2px;
+  min-width: 64px;
+  padding: 6px var(--space-2);
   border: 1px solid var(--surface-3);
   border-radius: var(--r-md);
   background: var(--surface-2);
   color: var(--ink);
   font: inherit;
-  text-align: left;
-  cursor: pointer;
+  text-align: center;
+  cursor: grab;
+  touch-action: none;
 }
 
 .add-part:hover {
@@ -2510,8 +2519,162 @@
 }
 
 .add-part small {
+  display: none;
+}
+
+.draw-part {
+  flex: 0 0 auto;
+  min-width: 96px;
+  cursor: pointer;
+}
+
+.draw-part small {
+  display: block;
   color: var(--ink-3);
   font-size: var(--fs-caption);
+}
+
+.draw-part.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.storeys {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 4px;
+  border-right: 1px solid var(--surface-3);
+  padding-right: 12px;
+}
+
+.storeys-label {
+  color: var(--ink-3);
+  font-size: var(--fs-caption);
+}
+
+.storeys-stepper {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.storeys-stepper button {
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--surface-3);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-title);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.storeys-stepper button:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--surface);
+}
+
+.storeys-stepper button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.storeys-stepper output {
+  min-width: 20px;
+  font-weight: 600;
+  text-align: center;
+}
+
+/* What goes in a box drawn on a wall. */
+.sketch-menu {
+  position: fixed;
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 280px;
+  padding: 12px;
+  pointer-events: auto;
+}
+
+.sketch-menu header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sketch-menu header span {
+  color: var(--ink-3);
+  font-size: var(--fs-caption);
+}
+
+.sketch-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.sketch-options button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 8px 10px;
+  border: 1px solid var(--surface-3);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sketch-options button:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.sketch-options small {
+  color: var(--ink-3);
+  font-size: var(--fs-caption);
+  font-weight: 400;
+}
+
+.sketch-ask {
+  display: flex;
+  gap: 6px;
+}
+
+.sketch-ask input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--surface-3);
+  border-radius: var(--r-md);
+  font: inherit;
+  font-size: var(--fs-small);
+}
+
+.sketch-cancel {
+  align-self: flex-end;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  font: inherit;
+  font-size: var(--fs-caption);
+  cursor: pointer;
+}
+
+.exterior-opening {
+  padding: var(--space-3);
 }
 
 /* Interior, with nothing picked: the rooms to pick from. */

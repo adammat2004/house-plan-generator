@@ -8,6 +8,7 @@ import { elementName, outsideOf, outsideWall, type OutsideWall } from "../../sta
 import { activeLevelOf } from "../../state/stores";
 import { elementSpot, WallExterior } from "../inspector/ExteriorSection";
 import { ExteriorLook } from "../present/ExteriorLook";
+import { OpeningInspector } from "../inspector/OpeningInspector";
 import { commitPart, dormerProblem, pickElement } from "./outsideParts";
 
 /** Picks an outside wall: its floor comes on show, and the wall is selected. */
@@ -33,7 +34,11 @@ export function ExteriorPanel() {
   const floors = outsideOf(plan);
   // A porch, chimney or dormer shows with the wall it's on.
   const pickedElement = selection?.kind === "element" ? selection.id : null;
-  const pickedWall = selection?.kind === "wall" ? selection.id : pickedElement ? (plan.levels.find((l) => l.elements?.[pickedElement])?.elements?.[pickedElement]?.wallId ?? null) : null;
+  // A door or window shows on its own, with the wall it's in picked in the list.
+  const openingLevel = selection?.kind === "opening" ? plan.levels.find((l) => l.openings[selection.id]) : undefined;
+  const pickedOpening = openingLevel && selection ? openingLevel.openings[selection.id] : undefined;
+  const pickedWall =
+    selection?.kind === "wall" ? selection.id : pickedElement ? (plan.levels.find((l) => l.elements?.[pickedElement])?.elements?.[pickedElement]?.wallId ?? null) : (pickedOpening?.wallId ?? null);
   const wall = pickedWall ? outsideWall(plan, pickedWall) : null;
   const houseFinish = useProjectState((s) => s.appearance?.exterior);
   const finishOf = (w: OutsideWall) => {
@@ -92,7 +97,15 @@ export function ExteriorPanel() {
           ))}
         </ul>
       </section>
-      {wall ? <WallSettings wall={wall} plan={plan} picked={pickedElement} /> : <HouseSettings />}
+      {pickedOpening && openingLevel ? (
+        <div className="exterior-opening" data-testid="opening-settings">
+          <OpeningInspector level={openingLevel} opening={pickedOpening} />
+        </div>
+      ) : wall ? (
+        <WallSettings wall={wall} plan={plan} picked={pickedElement} />
+      ) : (
+        <HouseSettings />
+      )}
     </aside>
   );
 }

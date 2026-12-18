@@ -46,7 +46,7 @@ export function planSummary(document: PlanDocument, brief: HouseBrief, selectedR
     floors,
     selectedRoom: selected ? { id: selected.id, name: selected.name } : null,
     // "This wall", "here": what the user is looking at in the workspace.
-    ...(context ? { workingOn: { tab: context.tab, ...(context.focus ? { picked: context.focus } : {}) } } : {}),
+    ...(context ? { workingOn: { tab: context.tab, ...(context.focus ? { picked: context.focus } : {}), ...(context.marked ? { markedOnWall: context.marked } : {}) } } : {}),
     brief: { bedrooms: brief.bedrooms, bathrooms: brief.bathrooms, storeys: brief.storeys ?? 1 },
   };
 }
