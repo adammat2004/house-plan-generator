@@ -3155,6 +3155,15 @@ button.action-row:hover:not(:disabled),
   line-height: 1.45;
 }
 
+.ai-bubble-photo {
+  display: block;
+  width: 100%;
+  max-height: 180px;
+  object-fit: cover;
+  margin-bottom: 8px;
+  border-radius: var(--r-md);
+}
+
 .ai-reply {
   display: flex;
   flex-direction: column;
@@ -4896,6 +4905,8 @@ button.action-row:hover:not(:disabled),
    the canvas controls along the top, a 3D card on the right, Create at the bottom. */
 .rooms-step.studio {
   display: block;
+  /* Its width, less the chat beside it, decides how much the Create bar shows. */
+  container: studio / inline-size;
 }
 
 .studio .rooms-preview {
@@ -5465,6 +5476,26 @@ button.action-row:hover:not(:disabled),
 
   .studio-fact.is-plain {
     display: none;
+  }
+}
+
+/* With the chat open beside it, the Create bar keeps to the essentials. */
+@container studio (max-width: 1180px) {
+  .studio-fact.is-plain,
+  .studio-fact.is-extra {
+    display: none;
+  }
+}
+
+/* Narrower still, it fills the space beside the rooms panel and wraps onto two rows rather than run off the edge. */
+@container studio (max-width: 1000px) {
+  .studio-create {
+    right: var(--space-4);
+    left: calc(var(--space-4) * 2 + 352px);
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: var(--space-2);
+    transform: none;
   }
 }
 

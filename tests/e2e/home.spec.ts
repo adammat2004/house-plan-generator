@@ -135,6 +135,99 @@ test.describe("Home screen and project library", () => {
     await expect(page.getByTestId("project-card")).toHaveCount(2);
   });
 
+  test("a style card starts a house in that look and opens it on the outside", async ({ page }) => {
+    await page.getByTestId("home-style-traditional_brick").click();
+    await expect(page).toHaveURL(/\/editor\?project=/);
+    await expect(page.getByTestId("chat-column")).toBeVisible();
+    await expect.poll(() => page.evaluate(() => (window.__floorPlanEditor!.getSession() as { show3d: boolean }).show3d)).toBe(true);
+    const project = (await getProject(page)) as unknown as { name: string; appearance: { exterior: string; roofForm: string } };
+    expect(project.name).toBe("Traditional brick house");
+    expect(project.appearance).toMatchObject({ exterior: "brick", roofForm: "hipped" });
+
+    await page.getByTestId("home-link").click();
+    await expect(page.getByTestId("project-card")).toContainText("Traditional brick house");
+  });
+
+  test("Design it sends the description and photo to the chat as its first message", async ({ page }) => {
+    let sent: { text: string; photo?: { mediaType: string; data: string }; context?: { tab: string } } | null = null;
+    await page.route("**/api/design/agent", async (route) => {
+      if (route.request().method() === "GET") return route.fulfill({ json: { available: true, model: "test" } });
+      sent = route.request().postDataJSON();
+      const result = { reply: "I put white render on every wall.", changes: [], failures: [], unsupported: [], document: (sent as unknown as { document: unknown }).document };
+      return route.fulfill({ body: `${JSON.stringify({ type: "result", result })}\n`, headers: { "content-type": "application/x-ndjson" } });
+    });
+    await expect(page.getByTestId("home-design-it")).toBeDisabled();
+    await page.getByTestId("home-brief").fill("White render and slate, with a porch");
+    // A 1×1 PNG stands in for a photo of a house.
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==", "base64");
+    await page.getByTestId("home-photo-input").setInputFiles({ name: "house.png", mimeType: "image/png", buffer: png });
+    await expect(page.getByTestId("home-photo")).toContainText("house.png");
+    await page.getByTestId("home-design-it").click();
+
+    await expect(page).toHaveURL(/\/editor\?project=/);
+    await expect(page.getByTestId("assistant-user")).toContainText("White render and slate, with a porch");
+    await expect(page.getByTestId("assistant-photo")).toBeVisible();
+    await expect(page.getByTestId("assistant-turn")).toContainText("white render on every wall");
+    expect(sent!.text).toBe("White render and slate, with a porch");
+    expect(sent!.photo?.mediaType).toBe("image/jpeg");
+    expect(sent!.context?.tab).toBe("exterior");
+
+    // Sent once: a reload doesn't ask again.
+    await page.reload();
+    await expect(page.getByTestId("chat-column")).toBeVisible();
+    await expect(page.getByTestId("assistant-user")).toHaveCount(0);
+  });
+
+  test("Design it builds the house from a photo it reads first, then sends the words", async ({ page }) => {
+    const reading = {
+      isHouse: true,
+      summary: "A two-storey farmhouse in white weatherboard with a red door.",
+      storeys: 2,
+      shape: "rectangle",
+      style: "farmhouse",
+      roof: { form: "gabled", finish: "zinc", pitch: 45, gables: "front" },
+      walls: { finish: "weatherboard", colour: "white" },
+      upperWalls: null,
+      accents: [],
+      frames: "black",
+      frontDoor: "red",
+      windows: { style: "grid", shutters: false },
+      porch: { size: "wide", roof: "flat" },
+      chimneys: [{ side: "left" }],
+      dormers: null,
+      notMatched: ["a garage door"],
+    };
+    let read = 0;
+    await page.route("**/api/design/house-photo", (route) => {
+      read++;
+      return route.fulfill({ json: { reading, model: "test" } });
+    });
+    let sent: { text: string; photo?: unknown; appearance?: { roofForm?: string } } | null = null;
+    await page.route("**/api/design/agent", async (route) => {
+      if (route.request().method() === "GET") return route.fulfill({ json: { available: true, model: "test" } });
+      sent = route.request().postDataJSON();
+      const result = { reply: "Noted.", changes: [], failures: [], unsupported: [], document: (sent as unknown as { document: unknown }).document };
+      return route.fulfill({ body: `${JSON.stringify({ type: "result", result })}\n`, headers: { "content-type": "application/x-ndjson" } });
+    });
+    await page.getByTestId("home-brief").fill("Like this, with four bedrooms");
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==", "base64");
+    await page.getByTestId("home-photo-input").setInputFiles({ name: "house.png", mimeType: "image/png", buffer: png });
+    await page.getByTestId("home-design-it").click();
+
+    await expect(page).toHaveURL(/\/editor\?project=/);
+    const turns = page.getByTestId("assistant-turn");
+    await expect(turns.first()).toContainText("white weatherboard with a red door");
+    await expect(turns.first()).toContainText("A 45° gabled zinc roof, gable to the street");
+    await expect(turns.first()).toContainText("A garage door");
+    await expect(page.getByTestId("assistant-photo")).toBeVisible();
+    // The words still go to the chat, without the photo: it's already matched.
+    await expect(turns.nth(1)).toContainText("Noted.");
+    expect(read).toBe(1);
+    expect(sent!.text).toBe("Like this, with four bedrooms");
+    expect(sent!.photo).toBeUndefined();
+    expect(sent!.appearance?.roofForm).toBe("gabled");
+  });
+
   test("explains a missing project instead of opening an empty editor", async ({ page }) => {
     await page.goto("/editor?project=does-not-exist");
     await expect(page.getByTestId("project-unavailable")).toContainText("doesn't exist");

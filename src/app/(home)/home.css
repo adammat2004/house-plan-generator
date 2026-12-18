@@ -188,51 +188,6 @@
 /* ── Buttons ───────────────────────────────────────────────────────────── */
 /* ── Hero ──────────────────────────────────────────────────────────────── */
 /* One composition: the promise on the left, the house in its own column on the right. */
-.home-hero {
-  display: grid;
-  grid-template-columns: minmax(380px, 1fr) minmax(0, 1.15fr);
-  align-items: center;
-  gap: var(--space-6);
-  padding: var(--space-7) 0 var(--space-8);
-  border-bottom: 1px solid var(--line);
-}
-
-.home-hero h1 {
-  margin: 0;
-  font-family: var(--font-serif);
-  font-size: var(--fs-display-xl);
-  font-weight: 400;
-  line-height: 1.02;
-  letter-spacing: -0.015em;
-}
-
-.home-hero p {
-  max-width: 460px;
-  margin: 18px 0 28px;
-  color: var(--ink-2);
-  font-size: var(--fs-title);
-  line-height: 1.5;
-}
-
-.hero-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-}
-
-.hero-visual {
-  height: 300px;
-  -webkit-mask-image: linear-gradient(to right, transparent 0%, black 18%);
-  mask-image: linear-gradient(to right, transparent 0%, black 18%);
-}
-
-.hero-art {
-  display: block;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-
 .other-starts {
   display: flex;
   flex-wrap: wrap;
@@ -250,6 +205,310 @@
 .other-starts a:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* ── Start: describe it or add a photo, beside the house ─────────────────── */
+.home-start {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  align-items: center;
+  gap: var(--space-9);
+  padding: var(--space-8) 0 var(--space-7);
+  border-bottom: 0;
+}
+
+.home-start .hero-copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.home-start .hero-eyebrow {
+  margin: 0;
+  color: var(--accent-ink);
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+
+.home-start h1 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: var(--fs-display-xl);
+  font-weight: 400;
+  line-height: 1.02;
+  letter-spacing: -0.015em;
+}
+
+.home-start .hero-lede {
+  max-width: 520px;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-title);
+  line-height: 1.5;
+}
+
+.start-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-xl);
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+}
+
+.start-box:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-ring), var(--shadow-2);
+}
+
+.start-box label {
+  color: var(--ink-3);
+  font-size: var(--fs-caption);
+  font-weight: 500;
+}
+
+.start-box textarea {
+  min-height: 52px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-title);
+  line-height: 1.45;
+  resize: none;
+}
+
+.start-box textarea::placeholder {
+  color: var(--ink-disabled);
+}
+
+.start-photo {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  font-size: var(--fs-small);
+}
+
+.start-photo img {
+  width: 64px;
+  height: 44px;
+  border-radius: var(--r-sm);
+  object-fit: cover;
+}
+
+.start-photo span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.start-photo button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.start-photo button:hover {
+  background: var(--surface-3);
+  color: var(--ink);
+}
+
+.start-error {
+  margin: 0;
+  color: var(--danger-ink);
+  font-size: var(--fs-small);
+}
+
+.start-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.start-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.start-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 36px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+
+.start-chip:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--surface-3);
+}
+
+.start-chip:disabled {
+  color: var(--ink-disabled);
+  cursor: default;
+}
+
+.start-visual {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: var(--r-xl);
+  background: var(--sky);
+  aspect-ratio: 16 / 10;
+}
+
+.start-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.start-caption {
+  position: absolute;
+  bottom: var(--space-5);
+  left: var(--space-5);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--r-lg);
+  background: var(--glass);
+  box-shadow: var(--shadow-2);
+  font-size: var(--fs-small);
+}
+
+.start-caption-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+}
+
+/* Styles: one card per look, each starting a house dressed in it. */
+.style-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--space-4);
+}
+
+.style-card {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.style-card:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow-2);
+}
+
+.style-card:disabled {
+  cursor: default;
+}
+
+.style-card:disabled:not([aria-busy="true"]) {
+  opacity: 0.6;
+}
+
+.style-art {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.style-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+
+.home-shell .style-card .card-title {
+  font-weight: 600;
+}
+
+.other-starts {
+  margin-top: var(--space-7);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--line);
+}
+
+.other-starts .link-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-ink);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.other-starts .link-button svg {
+  display: none;
+}
+
+.other-starts .link-button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 1100px) {
+  .home-start {
+    grid-template-columns: 1fr;
+    gap: var(--space-7);
+  }
+}
+
+@media (max-width: 520px) {
+  .home-start {
+    padding-top: var(--space-5);
+  }
+
+  .home-start h1 {
+    font-size: var(--fs-display-l);
+  }
+
+  .style-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
 }
 
 /* ── Sections ──────────────────────────────────────────────────────────── */
@@ -1405,26 +1664,6 @@
   .home-search {
     flex: 1;
     width: auto;
-  }
-
-  .home-hero {
-    grid-template-columns: 1fr;
-    gap: var(--space-2);
-    padding: var(--space-6) 0 var(--space-6);
-  }
-
-  .home-hero h1 {
-    font-size: var(--fs-display-l);
-  }
-
-  .home-hero p {
-    font-size: var(--fs-title);
-  }
-
-  .hero-visual {
-    height: 190px;
-    -webkit-mask-image: none;
-    mask-image: none;
   }
 
   .template-list,

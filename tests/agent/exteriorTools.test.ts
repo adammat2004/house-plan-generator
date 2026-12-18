@@ -1,3 +1,4 @@
+import { NEW_PROJECT_APPEARANCE } from "@/domain/project/schema";
 import { describe, expect, it } from "vitest";
 import { exteriorSummary, exteriorTools } from "@/domain/agent/exteriorTools";
 import { createToolRegistry } from "@/domain/agent/registry";
@@ -12,7 +13,7 @@ const registry = createToolRegistry([...builtinTools, ...exteriorTools]);
 let n = 0;
 function call(document: PlanDocument, name: string, input: unknown): ToolOutcome {
   const tool = registry.get(name)!;
-  return tool.run({ document, brief: DEFAULT_BRIEF, idPrefix: `t${++n}-` }, tool.input.parse(input));
+  return tool.run({ document, brief: DEFAULT_BRIEF, appearance: NEW_PROJECT_APPEARANCE, idPrefix: `t${++n}-` }, tool.input.parse(input));
 }
 function changed(document: PlanDocument, name: string, input: unknown) {
   const out = call(document, name, input);

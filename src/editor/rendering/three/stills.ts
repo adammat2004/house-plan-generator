@@ -11,7 +11,7 @@ import type { StillTarget } from "@/domain/design/renderRequest";
 import { buildBuildingModel, planOf } from "./buildingModel";
 import { ensureFurnitureModels, furnitureModels, furnitureModelsGeneration } from "./furnitureAssets";
 import type { HouseModel } from "./houseModel";
-import { applyLighting, buildHouse, clearGroup, TextureCache, type LightTarget } from "./sceneBuilder";
+import { applyLighting, buildHouse, clearGroup, disposeEnvironments, softwareRenderer, TextureCache, type LightTarget } from "./sceneBuilder";
 
 /**
  * Still images of any plan from 3D, without the interactive viewer on
@@ -61,6 +61,7 @@ function getRenderer(): THREE.WebGLRenderer | null {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.localClippingEnabled = true;
+    textures.detail = !softwareRenderer(renderer);
     canvas.addEventListener("webglcontextlost", () => disposeStills());
     return renderer;
   } catch {
@@ -91,7 +92,7 @@ function prepare(plan: PlanDocument, appearance: Appearance, mode: StillView["ki
   scene.add(hemi, sun, sun.target, group, nightLights);
   // A roof gives rooms a ceiling; dimensions and cutaways are for the interactive view.
   // From above the roof comes off, to see into the rooms.
-  const model = buildBuildingModel(plan, { cutaway: false, roof: mode !== "aerial", dimensions: false, landscape: true, furniture: true, roofForm: appearance.roofForm, roofPitch: effectiveRoofPitch(appearance) });
+  const model = buildBuildingModel(plan, { cutaway: false, roof: mode !== "aerial", dimensions: false, landscape: true, furniture: true, roofForm: appearance.roofForm, roofPitch: effectiveRoofPitch(appearance), ...(appearance.gableFacing ? { gableFacing: appearance.gableFacing } : {}) });
   buildHouse(group, model, { appearance, ground: "lawn", landscape: true, labels: false }, textures, furnitureModels);
   if (interior) {
     // A plain white ceiling on every floor, as rooms have, and none over the garden.
@@ -206,6 +207,7 @@ export function disposeStills() {
     clearGroup(p.nightLights, textures);
   }
   prepared = [];
+  if (renderer) disposeEnvironments(renderer);
   renderer?.dispose();
   renderer = null;
 }

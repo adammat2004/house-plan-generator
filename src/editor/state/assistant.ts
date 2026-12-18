@@ -1,7 +1,8 @@
 import { createStore } from "zustand/vanilla";
 import type { AgentChange, AgentFailure, AgentStreamEvent, AgentUnsupported } from "@/domain/agent/types";
-import type { AgentContext } from "@/domain/agent/request";
+import type { AgentContext, AgentPhoto } from "@/domain/agent/request";
 import type { Id, PlanDocument } from "@/domain/plan/types";
+import type { Appearance } from "@/domain/project/schema";
 import { levelOf } from "@/domain/plan/levels";
 import type { EditorActions, EditorStores } from "./stores";
 
@@ -31,8 +32,13 @@ export interface AssistantTurn {
   /** The plan the turn started from and the one it made; set when it changed the plan. */
   before?: PlanDocument;
   after?: PlanDocument;
+  /** The house-wide look before and after; set when the turn changed it (the roof, the overall colours). */
+  lookBefore?: Appearance;
+  lookAfter?: Appearance;
   /** The user has accepted it, so the buttons go away. */
   kept: boolean;
+  /** A photo sent with the request, as a data URL to show in the chat. */
+  photoUrl?: string;
   error?: string;
 }
 
@@ -72,6 +78,7 @@ export function createAssistant(
   const patchTurn = (id: number, patch: (turn: AssistantTurn) => Partial<AssistantTurn>) =>
     store.setState((s) => ({ turns: s.turns.map((t) => (t.id === id ? { ...t, ...patch(t) } : t)) }));
   const present = () => stores.documents.getState().history.present;
+  const look = () => stores.project.getState().appearance;
 
   /** Reads the response's lines as they arrive. */
   async function readEvents(response: Response, onEvent: (event: AgentStreamEvent) => void) {
@@ -110,7 +117,8 @@ export function createAssistant(
     },
 
     /** Sends one request to the assistant and applies what it changes as one undo step. */
-    async ask(text: string): Promise<void> {
+    async ask(text: string, options: { photo?: AgentPhoto } = {}): Promise<void> {
+      const { photo } = options;
       const request = text.trim();
       if (!request || store.getState().running) return;
       const id = nextTurn++;
@@ -123,12 +131,13 @@ export function createAssistant(
           { role: "user" as const, text: t.text },
           { role: "assistant" as const, text: t.reply! },
         ]);
-      store.setState((s) => ({ running: true, turns: [...s.turns, { id, text: request, status: "running", steps: [], changes: [], failures: [], unsupported: [], kept: false }] }));
+      store.setState((s) => ({ running: true, turns: [...s.turns, { id, text: request, status: "running", steps: [], changes: [], failures: [], unsupported: [], kept: false, ...(photo ? { photoUrl: `data:${photo.mediaType};base64,${photo.data}` } : {}) }] }));
       try {
         const session = stores.session.getState();
         if (stores.documents.getState().staged) return fail("Leave the option you're previewing first, then ask again.");
         if (session.readOnly) return fail("This plan is read-only.");
         const source = present();
+        const sourceLook = look();
         const selected = session.selection?.kind === "room" ? session.selection.id : null;
         const context = contextOf?.() ?? undefined;
         let response: Response;
@@ -136,7 +145,7 @@ export function createAssistant(
           response = await fetch(endpoint, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text: request, history, document: source, brief: stores.project.getState().brief, selectedRoomId: selected, ...(context ? { context } : {}) }),
+            body: JSON.stringify({ text: request, history, document: source, brief: stores.project.getState().brief, ...(sourceLook ? { appearance: sourceLook } : {}), selectedRoomId: selected, ...(context ? { context } : {}), ...(photo ? { photo } : {}) }),
             signal: AbortSignal.timeout(timeoutMs),
           });
         } catch (error) {
@@ -162,13 +171,23 @@ export function createAssistant(
         const { result } = final;
         const done = { status: "done" as const, reply: result.reply, changes: result.changes, failures: result.failures, unsupported: result.unsupported };
         if (!result.changes.length) return patchTurn(id, () => done);
-        if (present() !== source) {
-          return patchTurn(id, () => ({ ...done, changes: [], error: "The plan changed while I was working, so I left it alone. Ask again." }));
+        if (present() !== source || look() !== sourceLook) {
+          return patchTurn(id, () => ({ ...done, changes: [], error: "The house changed while I was working, so I left it alone. Ask again." }));
         }
-        const applied = editor.dispatch({ type: "replaceDocument", document: result.document });
-        if (!applied.ok) return patchTurn(id, () => ({ ...done, changes: [], error: applied.issues[0]?.message ?? "That change couldn't be applied." }));
+        const planChanged = JSON.stringify(result.document) !== JSON.stringify(source);
+        if (planChanged) {
+          const applied = editor.dispatch({ type: "replaceDocument", document: result.document });
+          if (!applied.ok) return patchTurn(id, () => ({ ...done, changes: [], error: applied.issues[0]?.message ?? "That change couldn't be applied." }));
+        }
+        const lookPatch: Partial<AssistantTurn> = {};
+        if (result.appearance) {
+          const lookBefore = look();
+          editor.replaceLook(result.appearance);
+          const lookAfter = look();
+          if (lookAfter !== lookBefore && lookBefore && lookAfter) Object.assign(lookPatch, { lookBefore, lookAfter });
+        }
         const after = present();
-        patchTurn(id, () => ({ ...done, before: source, after }));
+        patchTurn(id, () => ({ ...done, ...(planChanged ? { before: source, after } : {}), ...lookPatch }));
         const first = result.changes.flatMap((c) => c.roomIds)[0];
         const level = first ? levelOf(after, first) : undefined;
         if (level && first) {
@@ -185,25 +204,36 @@ export function createAssistant(
 
     /** Where a turn's changes stand now, read from the history so the editor's own undo and redo agree. */
     statusOf(turn: AssistantTurn): TurnStatus {
-      if (!turn.after || !turn.before) return "none";
-      const now = present();
-      if (now === turn.after) return "applied";
-      if (now === turn.before) return "reverted";
+      const plan = !turn.after || !turn.before ? "none" : present() === turn.after ? "applied" : present() === turn.before ? "reverted" : "moved-on";
+      const outside = !turn.lookAfter || !turn.lookBefore ? "none" : look() === turn.lookAfter ? "applied" : look() === turn.lookBefore ? "reverted" : "moved-on";
+      if (plan === "none") return outside;
+      if (outside === "none" || outside === plan) return plan;
       return "moved-on";
     },
 
-    /** Takes the turn back with one undo, while it's the latest change. */
+    /** Takes the turn back (the plan with one undo, and the look), while it's the latest change. */
     undo(turnId: number): boolean {
       const turn = store.getState().turns.find((t) => t.id === turnId);
       if (!turn || actions.statusOf(turn) !== "applied") return false;
-      return editor.undo();
+      if (turn.after && !editor.undo()) return false;
+      if (turn.lookBefore) {
+        editor.replaceLook(turn.lookBefore);
+        // The look put back is a new object; it stands for the turn's "before" from now on.
+        patchTurn(turnId, () => ({ lookBefore: look() }));
+      }
+      return true;
     },
 
     /** Puts a taken-back turn back, while nothing has been done since. */
     redo(turnId: number): boolean {
       const turn = store.getState().turns.find((t) => t.id === turnId);
       if (!turn || actions.statusOf(turn) !== "reverted") return false;
-      return editor.redo();
+      if (turn.after && !editor.redo()) return false;
+      if (turn.lookAfter) {
+        editor.replaceLook(turn.lookAfter);
+        patchTurn(turnId, () => ({ lookAfter: look() }));
+      }
+      return true;
     },
 
     /** Accepts a turn: its buttons go, and the plan as it now stands is saved as a version named after the request. */
@@ -212,6 +242,29 @@ export function createAssistant(
       if (!turn || turn.kept) return;
       patchTurn(turnId, () => ({ kept: true }));
       if (actions.statusOf(turn) === "applied") editor.saveVersion(versionLabel(turn.text));
+    },
+
+    /**
+     * Shows work done before the editor opened (Home matching a photo) as a
+     * finished turn: what was asked, the reply, and what was and wasn't
+     * matched. Nothing is applied; the house already has it.
+     */
+    show(text: string, reply: string, options: { photo?: AgentPhoto; changes?: string[]; unsupported?: string[] } = {}) {
+      const id = nextTurn++;
+      const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+      const turn: AssistantTurn = {
+        id,
+        text,
+        status: "done",
+        steps: [],
+        reply,
+        changes: (options.changes ?? []).map((summary) => ({ tool: "match_photo", summary: sentence(summary), roomIds: [] })),
+        failures: [],
+        unsupported: (options.unsupported ?? []).map((request) => ({ request: sentence(request), reason: "" })),
+        kept: true,
+        ...(options.photo ? { photoUrl: `data:${options.photo.mediaType};base64,${options.photo.data}` } : {}),
+      };
+      store.setState((s) => ({ turns: [...s.turns, turn] }));
     },
 
     clear() {

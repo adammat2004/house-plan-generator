@@ -9,7 +9,7 @@ import { ELEMENT_LIMITS, ELEMENT_ROOFS, EXTERIOR_FINISHES, WALL_COLOURS, WINDOW_
  * geometric validity is checked by the command layer.
  */
 
-export const CURRENT_SCHEMA_VERSION = 7 as const;
+export const CURRENT_SCHEMA_VERSION = 8 as const;
 
 const idSchema = z.string().min(1).max(200);
 const lengthSchema = z.number().positive();

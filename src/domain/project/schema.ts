@@ -2,7 +2,7 @@ import { z } from "zod";
 import { DEFAULT_BRIEF, houseBriefSchema, normaliseBrief, type HouseBrief } from "../brief/schema";
 import type { PlanIssue } from "../commands/types";
 import { loadPlanDocument } from "../commands/serialization";
-import { EXTERIOR_FINISHES, WALL_COLOURS } from "../exterior/catalog";
+import { EXTERIOR_FINISHES, GABLE_FACINGS, WALL_COLOURS } from "../exterior/catalog";
 import { INTERIOR_STYLES } from "../plan/schema";
 import type { Id, PlanDocument } from "../plan/types";
 import { siteSchema, type Site } from "./site";
@@ -64,13 +64,13 @@ export const PROJECT_LOCATION_LABEL: Record<ProjectLocation, string> = { ireland
 export const PROJECT_TYPE_LABEL: Record<ProjectType, string> = { house: "House", extension: "Extension", other: "Other" };
 
 /** How the house looks outside, for the 3D view. Recorded per project. */
-export { EXTERIOR_FINISHES, WALL_COLOURS };
+export { EXTERIOR_FINISHES, GABLE_FACINGS, WALL_COLOURS };
 export const FRAME_FINISHES = ["black", "white", "oak", "grey", "bronze"] as const;
 export const DOOR_COLOURS = ["white", "black", "navy", "green", "red", "yellow", "oak"] as const;
-export const ROOF_FINISHES = ["membrane", "zinc", "slate", "tile"] as const;
+export const ROOF_FINISHES = ["membrane", "zinc", "slate", "tile", "shingle"] as const;
 export const ROOF_FORMS = ["hipped", "gabled", "flat"] as const;
 /** The finishes each roof shape can take: a membrane only lies flat, slate and tile only on a slope. */
-export const ROOF_FINISHES_FOR: Record<(typeof ROOF_FORMS)[number], readonly (typeof ROOF_FINISHES)[number][]> = { flat: ["membrane", "zinc"], hipped: ["slate", "tile", "zinc"], gabled: ["slate", "tile", "zinc"] };
+export const ROOF_FINISHES_FOR: Record<(typeof ROOF_FORMS)[number], readonly (typeof ROOF_FINISHES)[number][]> = { flat: ["membrane", "zinc"], hipped: ["slate", "tile", "shingle", "zinc"], gabled: ["slate", "tile", "shingle", "zinc"] };
 
 /** How rooms are furnished and finished in photo renders. */
 export { INTERIOR_STYLES };
@@ -109,13 +109,21 @@ export const appearanceSchema = z.object({
   interiorStyle: z.enum(INTERIOR_STYLES).optional(),
   /** Optional: absent means no particular style, as before styles existed. */
   exteriorStyle: z.enum(EXTERIOR_STYLES).optional(),
-  /** Optional: absent means the finish's own colour. Only render and painted brick take one. */
+  /** Optional: absent means the finish's own colour. Only render, painted brick and weatherboard take one. */
   wallColour: z.enum(WALL_COLOURS).optional(),
   /** Optional: absent means the default off-white door. */
   doorColour: z.enum(DOOR_COLOURS).optional(),
   /** Optional, degrees: absent means the default pitch. Ignored on a flat roof. */
   roofPitch: z.number().min(15).max(55).optional(),
+  /** Optional: which way a gabled roof's ends face. Absent means the longer way, as before. Ignored on other roofs. */
+  gableFacing: z.enum(GABLE_FACINGS).optional(),
 });
+
+/** Whether two looks are the same, setting by setting. An absent setting only matches an absent one. */
+export function sameAppearance(a: Appearance, b: Appearance): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof Appearance>;
+  return [...keys].every((k) => a[k] === b[k]);
+}
 
 /**
  * Where generated layouts get their house size: the user's own house
@@ -159,7 +167,17 @@ const rawProjectSchema = z.object({
     .max(MAX_PLANS),
   /** Optional: saved versions of plans, oldest first. Projects saved before versions have none. */
   versions: z
-    .array(z.object({ id: idSchema, planId: idSchema, label: z.string().trim().min(1).max(80), createdAt: z.string().max(40), document: z.unknown() }))
+    .array(
+      z.object({
+        id: idSchema,
+        planId: idSchema,
+        label: z.string().trim().min(1).max(80),
+        createdAt: z.string().max(40),
+        document: z.unknown(),
+        /** Optional: versions saved before the look was kept have only the plan. */
+        appearance: appearanceSchema.optional(),
+      }),
+    )
     .max(MAX_VERSIONS)
     .optional(),
 });
@@ -187,6 +205,8 @@ export interface PlanVersion {
   label: string;
   createdAt: string;
   document: PlanDocument;
+  /** The house's look (roof, frames, door, walls) when it was saved. Absent on versions saved before the look was kept. */
+  appearance?: Appearance;
 }
 export interface PlanVariant extends PlanVariantMeta {
   document: PlanDocument;

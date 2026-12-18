@@ -106,7 +106,7 @@ export function normaliseExterior(appearance: Appearance): Appearance {
 }
 
 /** A user-facing edit of the exterior; `undefined` leaves a field as it is. */
-export type ExteriorChange = Partial<Pick<Appearance, "exterior" | "frames" | "roof" | "roofForm" | "roofPitch" | "exteriorStyle" | "wallColour" | "doorColour">>;
+export type ExteriorChange = Partial<Pick<Appearance, "exterior" | "frames" | "roof" | "roofForm" | "roofPitch" | "exteriorStyle" | "wallColour" | "doorColour" | "gableFacing">>;
 
 /**
  * The appearance after one edit, kept consistent: changing the roof shape
@@ -116,6 +116,8 @@ export type ExteriorChange = Partial<Pick<Appearance, "exterior" | "frames" | "r
 export function setExteriorAppearance(appearance: Appearance | undefined, change: ExteriorChange): Appearance {
   const merged: Appearance = { ...DEFAULT_APPEARANCE, ...appearance };
   for (const [key, value] of Object.entries(change)) if (value !== undefined) (merged as Record<string, unknown>)[key] = value;
+  // The gables can be put back to facing the longer way, which is no setting at all.
+  if ("gableFacing" in change && change.gableFacing === undefined) delete merged.gableFacing;
   // Switching to a finish with its own colour starts from that finish's natural colour.
   if (change.exterior && change.wallColour === undefined && !takesWallColour(change.exterior)) delete merged.wallColour;
   return normaliseExterior(merged);
@@ -126,6 +128,7 @@ export function applyExteriorPreset(appearance: Appearance | undefined, id: Exte
   const { look, style } = EXTERIOR_PRESETS[id];
   const base: Appearance = { ...DEFAULT_APPEARANCE, ...appearance };
   delete base.wallColour;
+  delete base.gableFacing;
   return normaliseExterior({ ...base, ...look, exteriorStyle: style });
 }
 
