@@ -32,6 +32,13 @@ export interface FacingAccent extends Facing {
   part?: boolean;
 }
 
+/** A bay window or a garage door, by the side it's on. */
+export interface FeatureFact {
+  kind: "bay" | "garage";
+  where: HouseSide;
+  floor: "ground" | "upper";
+}
+
 export interface ElementFact {
   kind: (typeof ELEMENT_KINDS)[number];
   where: HouseSide;
@@ -54,6 +61,8 @@ export interface ExteriorFacts {
   accents: FacingAccent[];
   /** The most common window style when it isn't the default casement. */
   windowStyle?: (typeof WINDOW_STYLES)[number];
+  /** Bay windows and garage doors, one for each. */
+  features: FeatureFact[];
   /** Some windows have shutters. */
   shutters: boolean;
   elements: ElementFact[];
@@ -88,6 +97,7 @@ export function exteriorFacts(plan: Pick<PlanDocument, "levels">, appearance: Ap
   const groups = new Map<string, Map<string, number>>();
   const windowStyles = new Map<string, number>();
   let shutters = false;
+  const features: FeatureFact[] = [];
   const elements: ElementFact[] = [];
   const pitched = appearance.roofForm === "hipped" || appearance.roofForm === "gabled";
   const sections: SectionFact[] = [];
@@ -108,6 +118,9 @@ export function exteriorFacts(plan: Pick<PlanDocument, "levels">, appearance: Ap
       groups.set(g, group);
     }
     for (const o of Object.values(level.openings)) {
+      const on = env.info.sideOfWall[o.wallId];
+      if (on && o.kind === "window" && o.bay) features.push({ kind: "bay", where: named[on], floor });
+      if (on && o.kind === "door" && o.garage) features.push({ kind: "garage", where: named[on], floor });
       if (o.kind !== "window" || !(o.wallId in env.info.sideOfWall)) continue;
       const style = o.style ?? "casement";
       windowStyles.set(style, (windowStyles.get(style) ?? 0) + 1);
@@ -159,6 +172,7 @@ export function exteriorFacts(plan: Pick<PlanDocument, "levels">, appearance: Ap
     main,
     accents: accents.slice(0, 8),
     ...(topStyle && topStyle[0] !== "casement" ? { windowStyle: topStyle[0] as (typeof WINDOW_STYLES)[number] } : {}),
+    features: features.slice(0, 8),
     shutters,
     elements: elements.slice(0, 12),
     sections: sections.slice(0, 8),

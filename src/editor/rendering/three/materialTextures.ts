@@ -318,11 +318,11 @@ function clayTiles(): Tile {
   const course = 0.25;
   const tile = new Tile(Math.round(width * 5 * DENSITY * 0.6), Math.round(course * 4 * DENSITY * 0.6));
   const s = tile.w / (width * 5);
-  tile.fill(hex("#6d3426"), 0);
+  tile.fill(hex("#4a2c24"), 0);
   const rnd = random(71);
   for (let r = 0; r < 4; r++) {
     for (let c = 0; c < 5; c++) {
-      const base = shade(hex("#a45a42"), 0.82 + rnd() * 0.28);
+      const base = shade(hex("#74493d"), 0.8 + rnd() * 0.28);
       tile.rect(c * width * s, r * course * s, width * s, course * s, (i, u, v) => {
         const roll = Math.sin(u * Math.PI);
         tile.set(i, shade(base, 0.7 + roll * 0.35 + v * 0.08), roll * (0.5 + v * 0.5));

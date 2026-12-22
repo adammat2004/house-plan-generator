@@ -51,6 +51,9 @@ function FinishPatterns({ prefix }: { prefix: string }) {
   );
 }
 
+/** A garage door, and the lines between its sections. */
+const GARAGE = "#efede7";
+const GARAGE_SEAM = "#b9b6ae";
 const PATTERNED: Partial<Record<Finish, "brick" | "timber" | "stone" | "boards">> = { brick: "brick", painted_brick: "brick", timber: "timber", stone: "stone", weatherboard: "boards" };
 
 function ElevationDrawing({ elevation, palette }: { elevation: Elevation; palette: Palette }) {
@@ -64,13 +67,13 @@ function ElevationDrawing({ elevation, palette }: { elevation: Elevation; palett
   const far = (a: { depth: number }, b: { depth: number }) => b.depth - a.depth;
   const texture = (finish: Finish) => PATTERNED[finish];
   const piece = (p: ElementPiece) => {
-    const facing = p.finish ?? (p.element === "dormer" && lightFacing(palette.houseFinish) !== palette.houseFinish ? lightFacing(palette.houseFinish) : undefined);
+    const facing = p.finish ?? ((p.element === "dormer" || p.element === "bay") && lightFacing(palette.houseFinish) !== palette.houseFinish ? lightFacing(palette.houseFinish) : undefined);
     const fill =
       p.paint === "cladding" ? palette.facing(facing) : p.paint === "deck" ? DECK : p.paint === "pot" ? POT : p.paint === "glass" ? GLASS : p.paint === "roof" ? palette.roof : palette.frame;
     const finish = p.paint === "cladding" ? (facing ?? palette.houseFinish) : null;
     const pattern = finish && texture(finish);
     return (
-      <g key={`p${p.element}${p.u0},${p.z0},${p.depth}`} className={`elevation-element elevation-${p.element}`} data-element={p.element}>
+      <g key={`p${p.element}${p.paint}${p.u0},${p.u1},${p.z0},${p.z1},${p.depth}`} className={`elevation-element elevation-${p.element}`} data-element={p.element}>
         <rect {...rect(p)} fill={fill} className={`elevation-piece elevation-piece-${p.paint}`} />
         {pattern && <rect {...rect(p)} fill={`url(#${prefix}-${pattern})`} />}
       </g>
@@ -109,9 +112,9 @@ function ElevationDrawing({ elevation, palette }: { elevation: Elevation; palett
             {o.shutters.map((s, j) => (
               <rect key={j} {...rect(s)} fill={palette.door} className="elevation-shutter" />
             ))}
-            <rect {...rect(o)} fill={o.kind === "door" ? palette.door : GLASS} stroke={palette.frame} strokeWidth={0.06} className={`elevation-${o.kind}`} data-style={o.style} />
+            <rect {...rect(o)} fill={o.garage ? GARAGE : o.kind === "door" ? palette.door : GLASS} stroke={palette.frame} strokeWidth={0.06} className={`elevation-${o.kind}`} data-style={o.style} />
             {o.bars.map((b, j) => (
-              <rect key={`bar${j}`} {...rect(b)} fill={palette.frame} className="elevation-bar" />
+              <rect key={`bar${j}`} {...rect(b)} fill={o.garage ? GARAGE_SEAM : palette.frame} className="elevation-bar" />
             ))}
           </g>
         ))}

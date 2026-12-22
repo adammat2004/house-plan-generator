@@ -5,7 +5,7 @@ import { deriveLevelGeometry, openingHostInterval } from "@/domain/geometry/deri
 import { roundToPrecision } from "@/domain/geometry/numeric";
 import { OPENING_PRESETS } from "@/domain/plan/defaults";
 import type { Door, Level, Opening, Window } from "@/domain/plan/types";
-import { Button, MenuItem, NumberField, ReadoutRow } from "@/components/ui/controls";
+import { Button, MenuItem, NumberField, ReadoutRow, Toggle } from "@/components/ui/controls";
 import { ChevronDownIcon, FlipHingeIcon, FlipSwingIcon, TrashIcon } from "@/components/ui/icons";
 import { editor } from "../../state/editor";
 import { InspectorFrame, lowerFirst, MoreSettings, mm, run, Section } from "./frame";
@@ -43,7 +43,12 @@ export function OpeningInspector({ level, opening }: { level: Level; opening: Op
           <PresetPicker opening={opening} onPick={update} />
         </div>
       </div>
-      {opening.kind === "door" && (
+      {opening.kind === "door" && level.walls[opening.wallId]?.role === "external" && (
+        <Section title="Style">
+          <Toggle label="Garage door" checked={!!opening.garage} testId="door-garage" onChange={() => update({ garage: !opening.garage })} />
+        </Section>
+      )}
+      {opening.kind === "door" && !opening.garage && (
         <Section title="Which way it opens">
           <div className="button-row">
             <Button onClick={() => update({ hinge: opening.hinge === "start" ? "end" : "start" })} data-testid="flip-hinge">

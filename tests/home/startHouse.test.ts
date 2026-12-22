@@ -44,6 +44,8 @@ describe("houses started on Home", () => {
     frontDoor: "red",
     windows: { style: "grid", shutters: false },
     frontWindows: { ground: 2, upper: 3 },
+    bays: [],
+    garage: { cars: 0, side: "left" },
     porch: { size: "wide", roof: "flat" },
     chimneys: [],
     dormers: null,

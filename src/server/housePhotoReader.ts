@@ -33,11 +33,13 @@ How to read it:
 - frames: the window frame colour (black, white, oak, grey, bronze for dark brown or bronze). frontDoor: white, black, navy, green, red, yellow, oak (any natural wood). Null where you can't see it.
 - windows: their usual division: casement (side-hung, one or two panes), sash (vertically sliding, often with bars in the upper and lower halves), picture (large single panes), grid (slim steel-look grids of small panes). shutters: true if the windows have shutters.
 - frontWindows: how many separate windows the front (the side with the front door, or the side facing the camera) has on the ground floor, and on the floor above. Count a bay or a group sharing one frame as one, and don't count dormers or door glazing. Count the ones hidden behind a tree or car when the pattern makes them plain. Use 0 for a floor the house doesn't have, or when you can't tell.
+- bays: one entry for each bay window on the front (a window standing out from the wall, with angled or square sides): where along the front it is, and floors "both" when it runs up through two floors, else "ground". Count its window in frontWindows too. Leave empty when there are none; flat groups of windows are not bays.
+- garage: cars: how many cars the garage attached to the house takes (1 for a single door, 2 for a double door or two doors), and the side of the house it is on, as the viewer sees it. 0 when no garage shows, or when it stands apart; side is then left. Don't count its door as the front door, or its windows in frontWindows.
 - porch: "door" for a canopy or small porch at the front door, "wide" for a porch or veranda running along much of the front; its roof flat or gabled. Null when there's none.
 - chimneys: one entry per chimney stack, with the side it stands on (a chimney on a gable end is on that end's side; one rising through the middle of the roof is "back").
 - dormers: windows standing out of the roof slope (not a vent, cupola or roof window): the side, how many (1 to 4), and their own roof (gabled or flat). Null when there are none.
 - style: the nearest of contemporary, farmhouse, cottage, craftsman, scandinavian, mediterranean, traditional, coastal.
-- notMatched: things that define the look but that these fields can't hold (a bay window, a garage door, a balcony, a turret, a wraparound veranda, roof windows, a two-tone roof), as short plain phrases; at most five.
+- notMatched: things that define the look but that these fields can't hold (a balcony, a turret, a stone portico, a wraparound veranda, roof windows, a two-tone roof), as short plain phrases; at most five.
 - summary: one or two short, friendly sentences describing the house's outside as you see it. No lists, no markdown.
 
 Pick the nearest option for every field rather than leaving it out; use null only where the photo truly doesn't show it.`;

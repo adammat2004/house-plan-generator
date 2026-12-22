@@ -54,6 +54,9 @@ Nine photos of real houses, from a ranch house to a brick colonial, and one inte
 - **Outline.** When the rooms don't fit the photo's outline, the house is made in another shape and the chat says so, instead of failing to start.
 - **Floors.** A photo of three floors makes three. The top one has no rooms yet.
 - **Dormers** are one window wide, and faced in light boards on a brick or stone house, as the gable of a porch is. They get narrower, then fewer, to fit a short roof. **Gables** that can't turn are reported, not claimed.
+- **Bay windows.** A window can be a bay (`Window.bay`): it stands 0.6 m out from the wall with angled sides, under a small roof, and one over another joins up as a two-storey bay (`rendering/three/bayWindow.ts`). It stays an ordinary window otherwise, so it moves and resizes like one. The reading says where each is, and `domain/agent/bays.ts` widens the window nearest to it.
+- **Garages.** A door can be a garage door (`Door.garage`): it lifts, and is never the front door. `domain/agent/garage.ts` builds a garage as an extension on the side the photo has it, as near the street as it can without covering a daylit room's only window, and the garden gets a drive. The assistant can add both (`add_bay_window`, `add_garage`), and the inspector has a switch for each.
+- **Clay tiles** came out bright orange; the texture is darker and browner now.
 - The API takes at most 16 nullable fields in a schema and the reading has 16, so a new one has to replace one or not be nullable. A test holds the count.
 - An accent faces a whole side, so the reading names one only when it covers most of it.
 
@@ -61,6 +64,6 @@ Nine photos of real houses, from a ranch house to a brick colonial, and one inte
 
 - The house's size and plan still come from the rooms. Only floors, outline, how wide the front is and where its door is come from the photo.
 - Readings vary a little from run to run, mostly in the count of windows.
-- A bay window, garage door, balcony, wraparound veranda and roof windows can't be made yet. The reading names them so the person knows.
+- A balcony, stone portico, arched doorway, wraparound veranda and roof windows can't be made yet. The reading names them so the person knows.
 - Trim and fascia colours, and shutters in their own colour, aren't modelled. Shutters take the front door's colour.
-- There's no red wall colour: a red-painted timber house comes out terracotta.
+- Bays are always angled, and only the ones on the front are read. A garage standing apart from the house isn't made.

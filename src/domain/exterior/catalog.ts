@@ -57,6 +57,12 @@ export const ELEMENT_LIMITS = {
   dormer: { width: { min: 0.9, max: 4, default: 1.6 } },
 } as const;
 
+/** A bay window: how far it stands out, and how much its angled sides take off each end of its front, m; `width` is what a bay is usually made. */
+export const BAY = { depth: 0.6, angled: 0.45, width: { min: 1.2, max: 2.4 }, sill: 0.5 } as const;
+
+/** A garage door for one car, and for two, m. */
+export const GARAGE_DOOR = { single: 2.4, double: 4.8, height: 2.1 } as const;
+
 /** The finishes whose colour can be chosen. */
 export const takesWallColour = (finish: (typeof EXTERIOR_FINISHES)[number]) => finish === "white_render" || finish === "dark_render" || finish === "painted_brick" || finish === "weatherboard";
 

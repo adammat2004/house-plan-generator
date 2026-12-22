@@ -240,6 +240,8 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
     ? new THREE.MeshPhysicalMaterial({ color: "#7f97a6", transparent: true, opacity: 0.45, roughness: 0.04, metalness: 0, reflectivity: 0.6, envMapIntensity: 1.6, depthWrite: false })
     : new THREE.MeshStandardMaterial({ color: "#8fa9b8", transparent: true, opacity: 0.4, roughness: 0.05, metalness: 0.2, depthWrite: false });
   const door = std("#eee8de", { roughness: 0.8 });
+  const garage = std("#efede7", { roughness: 0.7 });
+  const seam = std("#77736b", { roughness: 0.9 });
   const frontDoor = std(DOOR_COLOUR[appearance.doorColour ?? "white"], { roughness: 0.55 });
   const coverings = new Map<Appearance["roof"], Finish>();
   const covering = (finish: Appearance["roof"]): Finish => {
@@ -283,13 +285,13 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
   }
   for (const box of model.boxes) {
     if (box.furnitureId && modelled.has(box.furnitureId)) continue;
-    // Of the cladding, only a dormer's has no finish of its own.
+    // Of the cladding, only a dormer's and a bay's may have no finish of its own.
     const own = box.finish ? facing(box.finish.exterior, box.finish.colour) : box.kind === "cladding" ? light : null;
-    const mesh = boxMesh(box, { interior, top, exterior: own ?? house, paint, frame, glass, door, frontDoor, outsideWalls: model.externalWallIds, roof: coveringOf(box), stair, deck, pot, furniture: furnitureMaterial });
+    const mesh = boxMesh(box, { interior, top, exterior: own ?? house, paint, frame, glass, door, garage, seam, frontDoor, outsideWalls: model.externalWallIds, roof: coveringOf(box), stair, deck, pot, furniture: furnitureMaterial });
     // What a click on it picks: a porch, chimney or dormer, a door or window, or the outside wall it's part of.
     if (box.elementId) mesh.userData.elementId = box.elementId;
     else if (box.outward && box.wallId) mesh.userData.outsideWallId = box.wallId;
-    if (box.kind === "roof" || box.kind === "parapet") mesh.userData.roof = true;
+    if ((box.kind === "roof" && !box.openingId) || box.kind === "parapet") mesh.userData.roof = true;
     if (box.section) mesh.userData.section = box.section;
     if (box.openingId) mesh.userData.openingId = box.openingId;
     group.add(mesh);
@@ -430,6 +432,8 @@ function boxMesh(
     door: THREE.Material;
     /** Doors in an outside wall. */
     frontDoor: THREE.Material;
+    garage: THREE.Material;
+    seam: THREE.Material;
     outsideWalls?: ReadonlySet<string>;
     roof: Finish;
     stair: THREE.Material;
@@ -439,6 +443,11 @@ function boxMesh(
   },
 ): THREE.Mesh {
   const geometry = new THREE.BoxGeometry(box.length, box.height, box.depth);
+  if (box.taper) {
+    const at = geometry.attributes.position;
+    for (let i = 0; i < at.count; i++) if (at.getZ(i) > 0) at.setX(i, at.getX(i) - Math.sign(at.getX(i)) * box.taper);
+    geometry.computeVertexNormals();
+  }
   const exterior = m.exterior.material;
   /** The finish whose texture this box shows, so its UVs are laid for it. */
   let textured: Finish | null = null;
@@ -469,6 +478,8 @@ function boxMesh(
     material = exterior;
     textured = m.exterior;
   } else if (box.kind === "trim") material = m.frame;
+  else if (box.kind === "garage") material = m.garage;
+  else if (box.kind === "seam") material = m.seam;
   else if (box.kind === "shutter") material = m.frontDoor;
   else if (box.kind === "deck") material = m.deck;
   else if (box.kind === "pot") material = m.pot;

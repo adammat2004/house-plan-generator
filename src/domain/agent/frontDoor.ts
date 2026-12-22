@@ -27,7 +27,7 @@ const MIN_WINDOW = 0.9;
 /** Whether the street side has a door. */
 export function hasFrontDoor(level: Level): boolean {
   const walls = wallsFacing(level, compassSide("front", rearSideOf(level)));
-  return Object.values(level.openings).some((o) => o.kind === "door" && walls.includes(o.wallId));
+  return Object.values(level.openings).some((o) => o.kind === "door" && !o.garage && walls.includes(o.wallId));
 }
 
 /** The commands that add the door: none when the front has one already or no room can take it. */

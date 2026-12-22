@@ -89,6 +89,8 @@ const exteriorViewSchema = z.object({
   /** The windows' style when it isn't plain casements. */
   windowStyle: z.enum(WINDOW_STYLES).optional(),
   shutters: z.boolean().optional(),
+  /** Bay windows and garage doors, by the side they're on. */
+  features: z.array(z.object({ kind: z.enum(["bay", "garage"]), where: z.enum(HOUSE_SIDES), floor: z.enum(["ground", "upper"]) })).max(8).optional(),
   /** Porches, chimneys and dormers, by the side they're on. */
   elements: z
     .array(z.object({ kind: z.enum(ELEMENT_KINDS), where: z.enum(HOUSE_SIDES), roof: z.enum(ELEMENT_ROOFS).optional(), finish: z.enum(EXTERIOR_FINISHES).optional() }))
@@ -173,6 +175,7 @@ export function renderViewFor(source: Level | PlanDocument, target: StillTarget,
           ...(facts.accents.length ? { facings: facts.accents } : {}),
           ...(facts.windowStyle ? { windowStyle: facts.windowStyle } : {}),
           ...(facts.shutters ? { shutters: true } : {}),
+          ...(facts.features.length ? { features: facts.features } : {}),
           ...(facts.elements.length ? { elements: facts.elements } : {}),
           ...(facts.sections.length ? { sections: facts.sections } : {}),
         }
@@ -314,6 +317,15 @@ function exteriorDetailWords(view: ExteriorView): string[] {
   }
   if (view.windowStyle) parts.push(WINDOW_WORDS[view.windowStyle]);
   if (view.shutters) parts.push(view.doorColour ? `${view.doorColour} shutters beside some windows` : "shutters beside some windows");
+  for (const where of HOUSE_SIDES) {
+    const side = seen[where];
+    const of = (kind: "bay" | "garage", floor: "ground" | "upper") => (view.features ?? []).filter((f) => f.where === where && f.kind === kind && f.floor === floor).length;
+    if (!side) continue;
+    const [low, high, garages] = [of("bay", "ground"), of("bay", "upper"), of("garage", "ground")];
+    const count = Math.max(low, high);
+    if (count) parts.push(`${COUNT[count] ?? count} ${low && high ? "two-storey " : high ? "upper-floor " : ""}bay window${count > 1 ? "s" : ""} with angled sides standing out from ${side}`);
+    if (garages) parts.push(`${COUNT[garages] ?? garages} panelled garage door${garages > 1 ? "s" : ""} on ${side}`);
+  }
   // Like elements on a side are counted together: "two gabled dormers in the roof at the front".
   const groups = new Map<string, { element: NonNullable<ExteriorView["elements"]>[number]; side: string; count: number }>();
   for (const e of view.elements ?? []) {
@@ -458,8 +470,13 @@ function floorKey(level: Level, target: StillTarget, appearance: Appearance, sty
       ...Object.entries(level.wingRoofs ?? {}).map(([id, r]) => [id, r.form, r.pitch ?? null, r.finish ?? null]),
     ];
     const roofs = sections.length ? [{ sections }] : [];
+    const features = Object.values(level.openings)
+      .filter((o) => level.envelope.wallIds.includes(o.wallId) && (o.kind === "window" ? o.bay : o.garage))
+      .map((o) => o.id)
+      .sort();
+    const standing = features.length ? [{ features }] : [];
     const model = facings.length || windows.length || elements.length ? [[facings, windows, elements]] : [];
-    return hash(JSON.stringify(["exterior", outline, openings, level.rearWallId, appearance.exterior, appearance.frames, appearance.roof, ...form, ...style, ...extra, ...gables, ...model, ...roofs]));
+    return hash(JSON.stringify(["exterior", outline, openings, level.rearWallId, appearance.exterior, appearance.frames, appearance.roof, ...form, ...style, ...extra, ...gables, ...model, ...roofs, ...standing]));
   }
   const room = level.rooms[target.roomId];
   const region = roomRegion(level, target.roomId);

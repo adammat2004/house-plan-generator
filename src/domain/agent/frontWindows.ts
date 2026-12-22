@@ -1,12 +1,11 @@
 import type { PlanCommand } from "../commands";
 import type { EnvelopeSide } from "../geometry/envelope";
 import { extensionWallIds } from "../exterior/extensions";
-import { deriveLevelGeometry, openingHostIntervals, roomFaceIndices } from "../geometry/derive";
-import { findFaceIndexContaining } from "../geometry/faces";
+import { deriveLevelGeometry, openingHostIntervals } from "../geometry/derive";
 import { roundToPrecision } from "../geometry/numeric";
-import { pointAtParam } from "../geometry/walls";
 import type { Id, Level } from "../plan/types";
 import { wallsFacing } from "./exteriorTools";
+import { windowRooms } from "./windowRooms";
 
 /**
  * Lays a floor's front windows out the way a photo shows them: so many,
@@ -46,22 +45,11 @@ function fit(section: Section, centre: number, width: number, placed: Placed[], 
 }
 
 /** The windows on `walls` whose room has no other window, on another side of the house. */
-function onlyLight(level: Level, geometry: ReturnType<typeof deriveLevelGeometry>, walls: readonly Id[]): Set<Id> {
-  const roomFaces = new Set(roomFaceIndices(level).values());
+function onlyLight(level: Level, walls: readonly Id[]): Set<Id> {
+  const rooms = windowRooms(level);
   const windows = Object.values(level.openings).filter((o) => o.kind === "window");
-  const faceOf = new Map<Id, number>();
-  for (const w of windows) {
-    const axis = geometry.axes.get(w.wallId);
-    if (!axis) continue;
-    const p = pointAtParam(axis, w.offset + w.width / 2);
-    for (const side of [1, -1]) {
-      const reach = side * (axis.wall.thickness / 2 + 0.3);
-      const face = findFaceIndexContaining(geometry.faces, { x: p.x + axis.normal.x * reach, y: p.y + axis.normal.y * reach });
-      if (face !== null && face !== undefined && roomFaces.has(face)) faceOf.set(w.id, face);
-    }
-  }
-  const litElsewhere = new Set(windows.filter((w) => !walls.includes(w.wallId)).map((w) => faceOf.get(w.id)));
-  return new Set(windows.filter((w) => walls.includes(w.wallId) && !(faceOf.has(w.id) && litElsewhere.has(faceOf.get(w.id)))).map((w) => w.id));
+  const litElsewhere = new Set(windows.filter((w) => !walls.includes(w.wallId)).map((w) => rooms.get(w.id)));
+  return new Set(windows.filter((w) => walls.includes(w.wallId) && !(rooms.has(w.id) && litElsewhere.has(rooms.get(w.id)))).map((w) => w.id));
 }
 
 /** `besideDoor` is the wall kept clear either side of a door, for a porch to stand in. */
@@ -76,7 +64,7 @@ export function frontWindowCommands(level: Level, front: EnvelopeSide, count: nu
   const total = walls.reduce((sum, id) => sum + (geometry.axes.get(id)?.length ?? 0), 0);
   if (wanted < 1 || total <= 0) return { commands: [], made: windows.length };
 
-  const needed = onlyLight(level, geometry, walls);
+  const needed = onlyLight(level, walls);
   const sections: Section[] = [];
   const slots: Array<{ wallId: Id; centre: number }> = [];
   const doors = openings.filter((o) => o.kind === "door" && walls.includes(o.wallId));

@@ -54,6 +54,10 @@ export type OpeningChanges = Partial<OpeningCommon> &
     style?: WindowStyle | null;
     /** Windows: shutters either side; `null` or `false` takes them off. */
     shutters?: boolean | null;
+    /** Windows: whether it stands out as a bay; `null` or `false` puts it back in the wall. */
+    bay?: boolean | null;
+    /** Doors: whether it's a garage door. */
+    garage?: boolean | null;
   };
 
 /** Edits of a porch, chimney or dormer. `finish: null` goes back to brick. */

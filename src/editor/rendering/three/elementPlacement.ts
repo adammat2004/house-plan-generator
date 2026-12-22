@@ -91,7 +91,7 @@ export function nearestWall(axes: ReadonlyMap<Id, WallAxis>, p: Point2, reach = 
  */
 export function snapCentres(level: Level, axis: WallAxis, kind: PartKind, others: readonly Level[] = [], skip?: Id): number[] {
   const centres = [axis.length / 2];
-  if (kind === "porch") for (const o of Object.values(level.openings)) if (o.wallId === axis.wallId && o.kind === "door") centres.push(o.offset + o.width / 2);
+  if (kind === "porch") for (const o of Object.values(level.openings)) if (o.wallId === axis.wallId && o.kind === "door" && !o.garage) centres.push(o.offset + o.width / 2);
   if (isOpeningKind(kind)) {
     for (const other of others) {
       if (other.id === level.id) continue;

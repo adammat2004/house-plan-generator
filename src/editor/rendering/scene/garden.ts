@@ -111,6 +111,7 @@ interface Door {
   lo: number;
   hi: number;
   centre: number;
+  garage: boolean;
 }
 
 /** The doors in the outside walls, each on the face it opens through. */
@@ -123,7 +124,7 @@ function outsideDoors(level: Level, edges: EnvelopeEdge[]): Door[] {
     const at = edge && openingPlacement(geometry, opening);
     if (!edge || !at) continue;
     const [a, b] = [along(edge.facing, at.start), along(edge.facing, at.end)];
-    doors.push({ edge, lo: Math.min(a, b), hi: Math.max(a, b), centre: along(edge.facing, at.centre) });
+    doors.push({ edge, lo: Math.min(a, b), hi: Math.max(a, b), centre: along(edge.facing, at.centre), garage: !!opening.garage });
   }
   return doors;
 }
@@ -156,7 +157,9 @@ function makeGarden(level: Level, site: Site | undefined): Garden | null {
     ? { minX: Math.min(given.minX, house.minX - least), minY: Math.min(given.minY, house.minY - least), maxX: Math.max(given.maxX, house.maxX + least), maxY: Math.max(given.maxY, house.maxY + least) }
     : gardenPlot(house, rear);
   const housePoly: PolygonWithHoles = { outer: outsideRing, holes: [] };
-  const doors = outsideDoors(level, edges);
+  const everyDoor = outsideDoors(level, edges);
+  const doors = everyDoor.filter((d) => !d.garage);
+  const garageDoors = everyDoor.filter((d) => d.garage);
 
   // Gravel along every face, its ends reaching round the corners.
   const skirt = edges.map((e) => {
@@ -208,9 +211,18 @@ function makeGarden(level: Level, site: Site | undefined): Garden | null {
     }
   }
 
-  // Hedges round the plot, with a gap where the path goes through.
+  // A drive from each garage door on the street side, as wide as the door.
+  const gates = gate ? [gate] : [];
+  for (const d of garageDoors.filter((g) => g.edge.facing === front)) {
+    const f = faceOf(d.edge);
+    const drive = strip(f.face, front, d.lo - 0.2, d.hi + 0.2, 0, Math.abs(street - f.face));
+    path = union([...path, ...difference(drive, [housePoly])]);
+    gates.push(strip(street, front, d.lo - 0.4, d.hi + 0.4, -(HEDGE + 0.1), 0.1));
+  }
+
+  // Hedges round the plot, with a gap where the path and any drive go through.
   const inner: Rect = { minX: plot.minX + HEDGE, minY: plot.minY + HEDGE, maxX: plot.maxX - HEDGE, maxY: plot.maxY - HEDGE };
-  const hedges = difference(rectToPolygon(plot), [rectToPolygon(inner), ...(gate ? [gate] : [])]);
+  const hedges = difference(rectToPolygon(plot), [rectToPolygon(inner), ...gates]);
   const lawn = difference(rectToPolygon(inner), [housePoly, ...apron, ...terrace, ...path]);
 
   const lawnToEdge = given ? lawn : difference(rectToPolygon(plot), [housePoly, ...apron, ...terrace, ...path]);
