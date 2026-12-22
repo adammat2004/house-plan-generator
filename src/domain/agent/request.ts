@@ -7,7 +7,7 @@ export const agentContextSchema = z.object({
   tab: z.enum(["plan", "exterior", "interior"]),
   focus: z
     .object({
-      kind: z.enum(["room", "wall", "element", "opening", "house"]),
+      kind: z.enum(["room", "wall", "element", "opening", "extension", "wing", "house"]),
       id: z.string().max(200),
       /** What the user sees it called, e.g. "Front wall, ground floor". */
       label: z.string().max(120),

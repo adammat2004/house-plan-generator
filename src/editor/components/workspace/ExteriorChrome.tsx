@@ -12,10 +12,12 @@ import { aim, set3d } from "../present/actions";
 import { setPresentTab, usePresentTab, type PresentTab } from "../present/presentTabs";
 import type { CameraMode } from "../../state/stores";
 import { addToOutside } from "./ExteriorPanel";
-import { addOpeningOutside, addStorey, commitPart, removeStorey } from "./outsideParts";
+import { addExtensionOutside, addOpeningOutside, addStorey, commitPart, removeStorey } from "./outsideParts";
 import { setDrawing, setSketch, useDrawing, useSketch } from "./drawOnHouse";
 
-type Carry = { kind: PartKind; x: number; y: number; moving: boolean; over: ReturnType<typeof previewPart> };
+/** What the bar can put on the house: a door, window or feature, or a whole extension. */
+type BarKind = PartKind | "extension";
+type Carry = { kind: BarKind; x: number; y: number; moving: boolean; over: ReturnType<typeof previewPart> };
 
 const VIEWS: ReadonlyArray<{ id: CameraMode; label: string }> = [
   { id: "front", label: "Front" },
@@ -72,9 +74,10 @@ export function ExteriorBar() {
   );
 }
 
-type Part = { kind: PartKind; label: string; where: string; icon: string };
+type Part = { kind: BarKind; label: string; where: string; icon: string };
 
 const PARTS: ReadonlyArray<Part> = [
+  { kind: "extension", label: "Extension", where: "A room out from any wall", icon: "M3 22V9l8-5 8 5v13zM19 13h12v9H19" },
   { kind: "window", label: "Window", where: "Any wall, any floor", icon: "M8 4h18v18H8zM17 4v18M8 13h18" },
   { kind: "door", label: "Door", where: "Any wall", icon: "M10 24V3h14v21M21 14h.5M5 24h24" },
   { kind: "porch", label: ELEMENT_LABEL.porch, where: "Over a door, ground floor", icon: "M6 13 17 4l11 9M9 13v11M25 13v11" },
@@ -82,9 +85,9 @@ const PARTS: ReadonlyArray<Part> = [
   { kind: "dormer", label: ELEMENT_LABEL.dormer, where: "In a pitched roof", icon: "M2 24 17 6l15 18M11 20v-6l6-5 6 5v6z" },
 ];
 
-/** Adds one by click: a door or window on the picked wall, a porch, chimney or dormer where it fits best. */
-function addByClick(kind: PartKind): string | null {
-  if (!isOpeningKind(kind)) return addToOutside(kind);
+/** Adds one by click: an extension, door or window on the picked wall, a porch, chimney or dormer where it fits best. */
+function addByClick(kind: BarKind): string | null {
+  if (kind !== "extension" && !isOpeningKind(kind)) return addToOutside(kind);
   const plan = editor.current();
   const s = editorStores.session.getState().selection;
   const wallId =
@@ -95,11 +98,12 @@ function addByClick(kind: PartKind): string | null {
         : s?.kind === "opening"
           ? (plan.levels.flatMap((l) => Object.values(l.openings)).find((o) => o.id === s.id)?.wallId ?? null)
           : null;
+  if (kind === "extension") return addExtensionOutside(wallId);
   return addOpeningOutside(kind, wallId && plan.levels.some((l) => l.walls[wallId]?.role === "external") ? wallId : null);
 }
 
 /**
- * Along the bottom of Exterior: how many storeys, then doors, windows,
+ * Along the bottom of Exterior: how many storeys, then extensions, doors, windows,
  * porches, chimneys and dormers to drag onto the house (a see-through
  * block shows where each will go, red where it won't fit) or click to add,
  * and a pen to draw where something should go.
@@ -110,7 +114,7 @@ export function AddToOutside() {
   const storeys = useDocumentState((s) => s.history.present.levels.length);
   const drawing = useDrawing();
   const [problem, setProblem] = useState<string | null>(null);
-  const [carrying, setCarrying] = useState<PartKind | null>(null);
+  const [carrying, setCarrying] = useState<BarKind | null>(null);
   const carry = useRef<Carry | null>(null);
   /** Set when a drag ends, so the click that follows doesn't add a second one. */
   const dropped = useRef(false);
@@ -130,6 +134,7 @@ export function AddToOutside() {
     if (!drop) return;
     if (!c.over) return setProblem(null);
     if (c.over.problem) return say(c.over.problem);
+    if (c.kind === "extension") return say(commitPart({ kind: "addExtension", width: c.over.width!, spot: c.over.spot }));
     say(isOpeningKind(c.kind) ? commitPart({ kind: "addOpening", opening: c.kind, size: OPENING_SIZE[c.kind], spot: c.over.spot }) : commitPart({ kind: "add", element: c.kind, width: ELEMENT_LIMITS[c.kind].width.default, spot: c.over.spot }));
   };
   const hint = drawing

@@ -1,8 +1,10 @@
+import { extensionParts } from "@/domain/exterior/extensions";
 import { analyzeEnvelope, type EnvelopeSide } from "@/domain/geometry/envelope";
 import type { ElementKind as ElementKindName, Id, Level, PlanDocument, Point2, WallColour, WallFinish as ExteriorFinish, WindowStyle } from "@/domain/plan/types";
 import { buildBuildingModel } from "../three/buildingModel";
 import { elementGeometry } from "../three/exteriorElements";
-import { glazingBars, ROOF_SLAB, type Box } from "../three/houseModel";
+import { glazingBars, type Box } from "../three/houseModel";
+import { PARAPET, ROOF_SLAB } from "../three/roofSections";
 import type { RoofForm, RoofPiece } from "../three/roofModel";
 
 /**
@@ -183,9 +185,9 @@ interface MadeElement {
  * Every porch, chimney and dormer built as it is in 3D, against the same
  * roof, one at a time so each piece knows which element and wall it's from.
  */
-function buildElements(plan: PlanDocument, model: ReturnType<typeof buildBuildingModel>): MadeElement[] {
+function buildElements(plan: PlanDocument, model: ReturnType<typeof buildBuildingModel>, flat: boolean): MadeElement[] {
   const roofs = model.roofs ?? [];
-  const flatTop = roofs.length ? null : model.wallHeight + ROOF_SLAB + 0.3;
+  const flatTop = flat ? model.wallHeight + ROOF_SLAB + PARAPET : null;
   const out: MadeElement[] = [];
   for (const level of plan.levels) {
     const elements = Object.values(level.elements ?? {});
@@ -208,7 +210,7 @@ export function buildElevations(plan: PlanDocument, roofForm: RoofForm | undefin
   const rear = (plan.levels[0].rearWallId && ground.info.sideOfWall[plan.levels[0].rearWallId]) || "north";
   const titles = sideTitles(OPPOSITE[rear]);
   const model = buildBuildingModel(plan, { cutaway: false, roof: true, dimensions: false, landscape: false, furniture: false, roofForm, roofPitch, ...(gableFacing ? { gableFacing } : {}) });
-  const madeElements = buildElements(plan, model);
+  const madeElements = buildElements(plan, model, roofForm !== "hipped" && roofForm !== "gabled");
   const order: EnvelopeSide[] = [OPPOSITE[rear], rear, ...(["west", "east", "north", "south"] as const).filter((s) => s !== rear && s !== OPPOSITE[rear])];
   return order.map((side) => {
     const view = VIEW[side];
@@ -257,6 +259,14 @@ export function buildElevations(plan: PlanDocument, roofForm: RoofForm | undefin
           openings.push({ kind: "window", style, ...rect, depth: depth - 0.01, bars, shutters });
         }
       }
+    }
+    // Above an extension lower than the house, the house's own wall shows behind it.
+    for (const x of extensionParts(plan.levels[0])) {
+      const host = plan.levels[0].walls[x.hostWallId];
+      if (x.facing !== side || host.height <= x.height + 1e-6) continue;
+      const [p, q] = [view.u({ x: x.rect.minX, y: x.rect.minY }), view.u({ x: x.rect.maxX, y: x.rect.maxY })];
+      const depth = view.d(side === "north" || side === "east" ? { x: x.rect.minX, y: x.rect.minY } : { x: x.rect.maxX, y: x.rect.maxY });
+      walls.push({ wallId: host.id, u0: Math.min(p, q), u1: Math.max(p, q), z0: x.height, z1: host.height, depth, ...(host.finish ? { finish: host.finish, ...(host.finishColour ? { colour: host.finishColour } : {}) } : {}) });
     }
     // A wall carries on up past the floor slab to the wall standing on it, so there's no gap between storeys.
     for (const w of walls) {

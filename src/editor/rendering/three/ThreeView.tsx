@@ -7,19 +7,25 @@ import { DEFAULT_APPEARANCE } from "@/domain/project/schema";
 import { editor, editorStores, useDocumentState, useSessionState } from "../../state/editor";
 import { usePhoneLayout } from "../../components/shell/phone";
 import { committedOrStaged } from "../../state/stores";
-import { checkPart, commitPart, pickElement, pickOpening } from "../../components/workspace/outsideParts";
+import { checkPart, commitPart, copyExtension, pickElement, pickExtension, pickOpening, pickWing } from "../../components/workspace/outsideParts";
 import { drawStore, setSketch } from "../../components/workspace/drawOnHouse";
 import { pickWall } from "../../components/workspace/ExteriorPanel";
 import { registerViewer } from "./registry";
 import { HouseViewer, type ViewerState } from "./viewer";
 
+const PARTS = ["element", "wall", "opening", "extension", "wing"] as const;
+const isPart = (kind: string): kind is (typeof PARTS)[number] => (PARTS as readonly string[]).includes(kind);
+
 /** Current store state, as the viewer needs it. */
 function viewerState(): ViewerState {
   const s = editorStores.session.getState();
   const v = s.view3d;
+  const d = editorStores.documents.getState();
   return {
-    // An option on show is shown in 3D too; drags aren't (3D catches up when they're committed).
-    plan: committedOrStaged(editorStores.documents.getState()),
+    // An option on show is shown in 3D too. Drags on the plan aren't (3D catches up when they're committed);
+    // in Exterior an extension being pulled or sized is, as it goes.
+    plan: (s.mode === "exterior" ? d.preview?.document : null) ?? committedOrStaged(d),
+    problem: s.mode === "exterior" ? (d.preview?.issue?.message ?? null) : null,
     upTo: v.upTo,
     display: { roof: v.display.roof, cutaway: v.display.cutaway, dimensions: v.display.dimensions, landscape: v.display.landscape, furniture: v.display.furniture, site: editorStores.project.getState().site },
     appearance: editorStores.project.getState().appearance ?? DEFAULT_APPEARANCE,
@@ -31,7 +37,7 @@ function viewerState(): ViewerState {
     sky: v.sky,
     selectedRoomId: s.selection?.kind === "room" ? s.selection.id : null,
     editParts: s.mode === "exterior" && !s.readOnly,
-    selectedPart: s.selection?.kind === "element" || s.selection?.kind === "wall" || s.selection?.kind === "opening" ? { kind: s.selection.kind, id: s.selection.id } : null,
+    selectedPart: s.selection && isPart(s.selection.kind) ? { kind: s.selection.kind, id: s.selection.id } : null,
     drawing: s.mode === "exterior" && drawStore.getState().drawing,
   };
 }
@@ -70,6 +76,8 @@ export default function ThreeView({ active }: { active: boolean }) {
           if (pick?.kind === "element") return pickElement(plan, pick.id);
           if (pick?.kind === "wall") return pickWall(plan, pick.id);
           if (pick?.kind === "opening") return pickOpening(plan, pick.id);
+          if (pick?.kind === "extension") return pickExtension(pick.id);
+          if (pick?.kind === "wing") return pickWing(plan, pick.id);
           // A room picked in 3D is picked on the plan too, on its own floor.
           const level = pick ? levelOf(plan, pick.id) : undefined;
           if (level) editor.setActiveLevel(level.id);
@@ -80,6 +88,13 @@ export default function ThreeView({ active }: { active: boolean }) {
           const why = commitPart(change);
           if (why) editor.notify("info", why);
         },
+        tryExtension: (id, changes) => void editor.preview({ type: "updateExtension", extensionId: id, changes }),
+        settleExtension: (keep) => void (keep ? editor.commitPreview() : editor.cancelPreview()),
+        copyExtension(id) {
+          const why = copyExtension(id);
+          if (why) editor.notify("info", why);
+        },
+        removeExtension: (id) => void editor.dispatch({ type: "deleteExtension", extensionId: id }),
         drawn: setSketch,
       });
     } catch (error) {
@@ -90,13 +105,36 @@ export default function ThreeView({ active }: { active: boolean }) {
     viewer.current = v;
     v.update(viewerState());
     registerViewer(v);
+    // The house is built again at each step of a pull, so steps are drawn at most once a frame, and
+    // on a slow machine with as long between them as one takes, to keep the pointer moving freely.
+    let pending = 0;
+    let took = 0;
+    let done = 0;
+    const draw = () => {
+      pending = 0;
+      const start = performance.now();
+      v.update(viewerState());
+      done = performance.now();
+      took = done - start;
+    };
+    const step = () => {
+      if (performance.now() - done >= Math.min(took, 250)) draw();
+      else pending = requestAnimationFrame(step);
+    };
     const sync = () => {
-      if (shown.current) v.update(viewerState());
+      if (!shown.current) return;
+      if (editorStores.documents.getState().preview) pending ||= requestAnimationFrame(step);
+      else {
+        cancelAnimationFrame(pending);
+        pending = 0;
+        v.update(viewerState());
+      }
     };
     const unsubscribe = [editorStores.documents.subscribe(sync), editorStores.session.subscribe(sync), editorStores.project.subscribe(sync), drawStore.subscribe(sync)];
     const observer = new ResizeObserver(() => v.resize());
     observer.observe(el);
     return () => {
+      cancelAnimationFrame(pending);
       unsubscribe.forEach((u) => u());
       observer.disconnect();
       registerViewer(null);

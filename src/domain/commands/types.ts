@@ -1,4 +1,4 @@
-import type { Circulation, Door, NewElement, WallColour, WallFinish, WindowStyle, ExternalWallPreference, FloorMaterial, Furniture, Id, Opening, PlanDocument, Point2, RoomInteriorStyle, RoomType, Staircase, RoomPaint, Window } from "../plan/types";
+import type { Circulation, Door, NewElement, WallColour, WallFinish, WindowStyle, ExternalWallPreference, FloorMaterial, Furniture, Id, Opening, PlanDocument, Point2, RoomInteriorStyle, SectionRoof, RoomType, Staircase, RoomPaint, Window } from "../plan/types";
 
 export type IssueCode =
   | "not-found"
@@ -66,6 +66,26 @@ export interface ElementChanges {
   roof?: "flat" | "gabled";
   finish?: WallFinish | null;
 }
+
+/** An extension as given to `addExtension`: sizes default to a usual garden room, on the outside faces. */
+export interface NewExtension {
+  id?: Id;
+  /** The outside wall of the house, on the ground floor, it stands against. */
+  wallId: Id;
+  /** From that wall's start (as if no extension split it) to the extension's near outside face. */
+  offset: number;
+  width?: number;
+  depth?: number;
+  /** To the top of its walls; the floor's ceiling height by default. */
+  height?: number;
+  roof?: SectionRoof;
+  finish?: WallFinish;
+  finishColour?: WallColour;
+  /** Copies another extension's size, roof, facings, doors and windows. */
+  copyOf?: Id;
+}
+
+export type ExtensionChanges = Partial<Pick<NewExtension, "wallId" | "offset" | "width" | "depth" | "height" | "roof">>;
 
 /** Room metadata edits. `null` clears an optional program field. */
 export interface RoomChanges {
@@ -176,6 +196,20 @@ export type PlanCommand = CommandBase &
       }
     | { type: "updateElement"; elementId: Id; changes: ElementChanges }
     | { type: "deleteElement"; elementId: Id }
+    | { type: "addExtension"; extension: NewExtension }
+    | {
+        /** Moves, resizes or re-roofs an extension; everything on it goes along. */
+        type: "updateExtension";
+        extensionId: Id;
+        changes: ExtensionChanges;
+      }
+    | { type: "deleteExtension"; extensionId: Id }
+    | {
+        /** Gives the wing ending in this wall a roof of its own; null puts it back under the house's. */
+        type: "setWingRoof";
+        wallId: Id;
+        roof: SectionRoof | null;
+      }
     | {
         /** A new top floor whose outline copies the floor below's, with nothing inside yet. */
         type: "addLevel";

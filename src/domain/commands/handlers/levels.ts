@@ -116,10 +116,12 @@ function lineUp(below: Level, above: Level, ids: IdSource): [Level, Level] {
     if (wallId) raised[e.id] = { ...e, wallId };
     else kept[e.id] = e;
   }
+  // Wings with their own roofs keep them, a floor higher.
+  const wings = Object.entries(below.wingRoofs ?? {}).flatMap(([id, roof]) => (wallOf.has(id) ? [[wallOf.get(id)!, roof] as const] : []));
   const moved = Object.keys(raised).length > 0;
   return [
     moved ? { ...below, elements: kept } : below,
-    { ...above, openings, ...(moved ? { elements: raised } : {}) },
+    { ...above, openings, ...(wings.length ? { wingRoofs: Object.fromEntries(wings) } : {}), ...(moved ? { elements: raised } : {}) },
   ];
 }
 

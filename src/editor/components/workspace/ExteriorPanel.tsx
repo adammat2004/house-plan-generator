@@ -1,15 +1,17 @@
 "use client";
 
-import { ELEMENT_LIMITS, EXTERIOR_FINISH_LABEL, WINDOW_STYLE_LABEL, WINDOW_STYLES } from "@/domain/exterior/catalog";
+import { extensionParts, extensionWallIds, openWingsOf } from "@/domain/exterior/extensions";
+import { ELEMENT_LIMITS, EXTERIOR_FINISH_LABEL, SECTION_ROOF_LABEL, WINDOW_STYLE_LABEL, WINDOW_STYLES } from "@/domain/exterior/catalog";
 import type { ElementKind, Id, PlanDocument } from "@/domain/plan/types";
 import { Segmented, Toggle } from "@/components/ui/controls";
 import { editor, editorStores, useDocumentState, useProjectState, useSessionState } from "../../state/editor";
-import { elementName, outsideOf, outsideWall, type OutsideWall } from "../../state/outside";
-import { activeLevelOf } from "../../state/stores";
+import { elementName, extensionName, wingName, outsideOf, outsideWall, type OutsideWall } from "../../state/outside";
+import { activeLevelOf, workingDocument } from "../../state/stores";
 import { elementSpot, WallExterior } from "../inspector/ExteriorSection";
 import { ExteriorLook } from "../present/ExteriorLook";
 import { OpeningInspector } from "../inspector/OpeningInspector";
-import { commitPart, dormerProblem, pickElement } from "./outsideParts";
+import { commitPart, dormerProblem, pickElement, pickExtension, pickWing } from "./outsideParts";
+import { ExtensionSettings, WingSettings } from "./SectionSettings";
 
 /** Picks an outside wall: its floor comes on show, and the wall is selected. */
 export function pickWall(plan: PlanDocument, wallId: Id) {
@@ -24,12 +26,13 @@ const pickHouse = () => editor.select(null);
 /**
  * Exterior's panel, beside the house: the outside of the house as a list
  * (the whole house, then each outside wall, floor by floor, with what's on
- * it), and the settings of what's picked. The whole house holds the roof,
+ * it, its wings and its extensions), and the settings of what's picked. The whole house holds the roof,
  * frames, door and the house-wide facing; a wall holds its own facing, its
  * windows and its porch, chimney or dormers.
  */
 export function ExteriorPanel() {
-  const plan = useDocumentState((s) => s.history.present);
+  // The plan as it is, following an extension as it's pulled or sized.
+  const plan = useDocumentState(workingDocument);
   const selection = useSessionState((s) => s.selection);
   const floors = outsideOf(plan);
   // A porch, chimney or dormer shows with the wall it's on.
@@ -40,6 +43,13 @@ export function ExteriorPanel() {
   const pickedWall =
     selection?.kind === "wall" ? selection.id : pickedElement ? (plan.levels.find((l) => l.elements?.[pickedElement])?.elements?.[pickedElement]?.wallId ?? null) : (pickedOpening?.wallId ?? null);
   const wall = pickedWall ? outsideWall(plan, pickedWall) : null;
+  const ground = plan.levels[0];
+  const extensions = extensionParts(ground);
+  const extension = selection?.kind === "extension" ? extensions.find((x) => x.extension.id === selection.id) : undefined;
+  const wings = openWingsOf(plan.levels);
+  const wing = selection?.kind === "wing" ? wings.find((w) => w.wing.wallId === selection.id) : undefined;
+  const ofExtension = extensionWallIds(ground);
+  const house = !wall && !extension && !wing;
   const houseFinish = useProjectState((s) => s.appearance?.exterior);
   const finishOf = (w: OutsideWall) => {
     const f = activeLevelOf(plan, w.levelId).walls[w.wallId]?.finish;
@@ -51,7 +61,7 @@ export function ExteriorPanel() {
         <h2 className="panel-label">Outside of your house</h2>
         <ul>
           <li>
-            <button type="button" className={`tree-row${wall ? "" : " is-current"}`} aria-current={!wall || undefined} onClick={pickHouse} data-testid="outside-house">
+            <button type="button" className={`tree-row${house ? " is-current" : ""}`} aria-current={house || undefined} onClick={pickHouse} data-testid="outside-house">
               <span>Whole house</span>
               <span className="tree-meta">Roof, frames, door</span>
             </button>
@@ -60,7 +70,7 @@ export function ExteriorPanel() {
             <li key={floor.level.id}>
               {floor.label && <h3 className="tree-floor">{floor.label}</h3>}
               <ul>
-                {floor.walls.map((w) => (
+                {floor.walls.filter((w) => !ofExtension.has(w.wallId)).map((w) => (
                   <li key={w.wallId}>
                     <button
                       type="button"
@@ -92,6 +102,37 @@ export function ExteriorPanel() {
                     )}
                   </li>
                 ))}
+                {wings
+                  .filter((w) => w.level.id === floor.level.id)
+                  .map(({ wing: w }) => {
+                    const own = floor.level.wingRoofs?.[w.wallId];
+                    return (
+                      <li key={`wing-${w.wallId}`}>
+                        <button type="button" className={`tree-row${wing?.wing.wallId === w.wallId ? " is-current" : ""}`} aria-current={wing?.wing.wallId === w.wallId || undefined} onClick={() => pickWing(plan, w.wallId)} data-testid="outside-wing">
+                          <span>{wingName(plan, w.wallId)}</span>
+                          <span className="tree-meta">{own ? `${SECTION_ROOF_LABEL[own.form]} roof` : "Main roof"}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                {floor.level.id === ground.id &&
+                  extensions.map((x) => (
+                    <li key={x.extension.id}>
+                      <button type="button" className={`tree-row${extension === x ? " is-current" : ""}`} aria-current={extension === x || undefined} onClick={() => pickExtension(x.extension.id)} data-testid="outside-extension">
+                        <span>{extensionName(ground, x.extension.id)}</span>
+                        <span className="tree-meta">{SECTION_ROOF_LABEL[x.extension.roof.form]} roof</span>
+                      </button>
+                      <ul>
+                        {[x.frontWallId, x.sideAId, x.sideBId].map((id, i) => (
+                          <li key={id}>
+                            <button type="button" className={`tree-row is-child${pickedWall === id ? " is-current" : ""}`} aria-current={pickedWall === id || undefined} onClick={() => pickWall(plan, id)} data-testid="outside-extension-wall">
+                              <span>{["Front wall", "Left wall", "Right wall"][i]}</span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </li>
+                  ))}
               </ul>
             </li>
           ))}
@@ -101,6 +142,10 @@ export function ExteriorPanel() {
         <div className="exterior-opening" data-testid="opening-settings">
           <OpeningInspector level={openingLevel} opening={pickedOpening} />
         </div>
+      ) : extension ? (
+        <ExtensionSettings key={extension.extension.id} level={ground} x={extension} />
+      ) : wing ? (
+        <WingSettings key={wing.wing.wallId} plan={plan} level={wing.level} wing={wing.wing} />
       ) : wall ? (
         <WallSettings wall={wall} plan={plan} picked={pickedElement} />
       ) : (

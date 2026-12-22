@@ -37,7 +37,7 @@ describe("native JSON files", () => {
 
   it("rejects malformed JSON, unsupported versions and geometrically invalid plans", () => {
     expect(parsePlanDocumentJson("{ not json").ok).toBe(false);
-    const future = parsePlanDocumentJson(JSON.stringify({ ...newHouse(), schemaVersion: 9 }));
+    const future = parsePlanDocumentJson(JSON.stringify({ ...newHouse(), schemaVersion: 10 }));
     expect(future.ok).toBe(false);
     if (!future.ok) expect(future.issues[0].code).toBe("unsupported-version");
     const missing = parsePlanDocumentJson(JSON.stringify({ hello: "world" }));
