@@ -51,6 +51,8 @@ export function collectIds(level: Level): string[] {
     ...Object.keys(level.rooms),
     ...Object.keys(level.furniture ?? {}),
     ...Object.keys(level.elements ?? {}),
+    // What an extension covers comes back with the same ids, so they stay taken.
+    ...Object.values(level.extensions ?? {}).flatMap((x) => [x.id, ...(x.covered?.openings ?? []).map((o) => o.id), ...(x.covered?.elements ?? []).map((e) => e.id)]),
   ];
 }
 

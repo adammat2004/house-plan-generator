@@ -2673,6 +2673,158 @@
   cursor: pointer;
 }
 
+/* The extension picked in 3D: handles to pull, its measurements, and a bar to move, copy or remove it. */
+.extension-handle {
+  width: 16px;
+  height: 16px;
+  border: 3px solid var(--handle);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+/* A finger's worth of room to catch it. */
+.extension-handle::after {
+  position: absolute;
+  inset: -10px;
+  border-radius: 50%;
+  content: "";
+}
+
+.extension-handle.is-small {
+  width: 12px;
+  height: 12px;
+  border-width: 2px;
+}
+
+.extension-handle.is-left,
+.extension-handle.is-right {
+  cursor: ew-resize;
+}
+
+.extension-handle.is-top {
+  cursor: ns-resize;
+}
+
+.extension-handle.is-held {
+  background: var(--handle);
+}
+
+.extension-size {
+  padding: 3px 9px;
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  color: var(--ink);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.extension-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.extension-bar-row {
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-3);
+  pointer-events: auto;
+}
+
+.extension-bar.is-busy .extension-bar-row {
+  opacity: 0.45;
+}
+
+.extension-bar-row button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.extension-bar-row button:hover {
+  background: var(--surface-2);
+}
+
+.extension-bar-row .is-move {
+  cursor: move;
+  touch-action: none;
+}
+
+.extension-why {
+  order: -1;
+  max-width: 260px;
+  margin: 0;
+  padding: 5px 10px;
+  border-radius: var(--r-md);
+  background: var(--danger);
+  color: var(--on-brand);
+  font-size: var(--fs-caption);
+  text-align: center;
+}
+
+/* A length by slider or typed. */
+.size-control {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px;
+  align-items: end;
+  gap: var(--space-3);
+}
+
+.size-control input[type="range"] {
+  min-width: 0;
+  margin: 0 0 9px;
+  accent-color: var(--ink);
+}
+
+.roof-cards {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.roof-cards button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-caption);
+  cursor: pointer;
+}
+
+.roof-cards button.is-active {
+  border-color: var(--brand);
+  background: var(--accent-soft);
+}
+
+.roof-cards svg {
+  width: 40px;
+  height: 27px;
+}
+
 .exterior-opening {
   padding: var(--space-3);
 }

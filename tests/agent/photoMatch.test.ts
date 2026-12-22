@@ -5,6 +5,7 @@ import { planSummary } from "@/domain/agent/summary";
 import type { ToolOutcome } from "@/domain/agent/types";
 import { DEFAULT_BRIEF } from "@/domain/brief/schema";
 import { validateDocument } from "@/domain/commands";
+import { extensionWallIds } from "@/domain/exterior/extensions";
 import { compassSide, ridgeAxis } from "@/domain/exterior/facing";
 import type { PlanDocument } from "@/domain/plan/types";
 import { NEW_PROJECT_APPEARANCE, type Appearance } from "@/domain/project/schema";
@@ -124,6 +125,17 @@ describe("matching a photo", () => {
     expect(front(twice.document, 0).map((o) => o.offset)).toEqual(front(once.document, 0).map((o) => o.offset));
     // A count the photo doesn't show leaves the windows alone.
     expect(front(matchPhoto(house(), NEW_PROJECT_APPEARANCE, reading(), "y-").document, 0)).toHaveLength(2);
+  });
+
+  it("leaves an extension on the front with its own glazing", () => {
+    const south = envelope(house()).sides.south;
+    const built = apply(house(), { type: "addExtension", extension: { id: "x", wallId: south, width: 3, offset: 8.5, roof: { form: "flat" } } });
+    const own = extensionWallIds(built.levels[0]);
+    const glazing = (doc: PlanDocument) => Object.values(doc.levels[0].openings).filter((o) => own.has(o.wallId)).map((o) => [o.id, o.offset, o.width]);
+    const out = matchPhoto(built, NEW_PROJECT_APPEARANCE, reading({ frontWindows: { ground: 3, upper: 4 }, porch: null, chimneys: [] }), "e-");
+    expect(validateDocument(out.document)).toEqual([]);
+    expect(glazing(built).length).toBeGreaterThan(0);
+    expect(glazing(out.document)).toEqual(glazing(built));
   });
 
   it("makes dormers narrower, then fewer, to fit a short roof", () => {

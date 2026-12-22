@@ -1,15 +1,17 @@
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
 import { slabPartition } from "@/domain/geometry/outline";
-import { difference, pointInRing, rectToPolygon, type Ring } from "@/domain/geometry/polygons";
+import { difference, rectToPolygon, type Ring } from "@/domain/geometry/polygons";
 import { levelStairs, type StairPlan } from "@/domain/geometry/stairs";
 import type { Rect } from "@/domain/geometry/vector";
+import { extensionParts, houseOutline } from "@/domain/exterior/extensions";
 import { floorThicknessOf, floorToFloor, levelIndex } from "@/domain/plan/levels";
 import { CURRENT_SCHEMA_VERSION } from "@/domain/plan/schema";
 import type { Id, Level, PlanDocument } from "@/domain/plan/types";
 import { elementGeometry } from "./exteriorElements";
-import { buildHouseModel, CUTAWAY_HEIGHT, elementsTop, parapets, ROOF_SLAB, type Box, type DimensionLabel, type FloorPiece, type FurniturePlacement, type HouseModel, type HouseModelOptions } from "./houseModel";
+import { buildHouseModel, CUTAWAY_HEIGHT, elementsTop, type Box, type DimensionLabel, type FloorPiece, type FurniturePlacement, type HouseModel, type HouseModelOptions } from "./houseModel";
 import { ridgeAxis, rearSideOf } from "@/domain/exterior/facing";
-import { leanToRoof, pitchedRoof, pitchRadians, roofTop, type RoofPiece } from "./roofModel";
+import { pitchRadians, roofTop, type RoofPiece } from "./roofModel";
+import { floorRoof, PARAPET, ROOF_SLAB, subtractRects } from "./roofSections";
 import { lengthText } from "@/components/units";
 
 /**
@@ -56,25 +58,6 @@ export function buildBuildingModel(doc: PlanDocument, options: BuildingModelOpti
   return model;
 }
 
-/** The rectangles left of `rects` once every hole is cut out. */
-export function subtractRects(rects: readonly Rect[], holes: readonly Rect[]): Rect[] {
-  let out = [...rects];
-  for (const h of holes) {
-    out = out.flatMap((r) => {
-      if (h.minX >= r.maxX - TINY || h.maxX <= r.minX + TINY || h.minY >= r.maxY - TINY || h.maxY <= r.minY + TINY) return [r];
-      const pieces: Rect[] = [];
-      const y0 = Math.max(r.minY, h.minY);
-      const y1 = Math.min(r.maxY, h.maxY);
-      if (h.minY > r.minY + TINY) pieces.push({ ...r, maxY: h.minY });
-      if (h.maxY < r.maxY - TINY) pieces.push({ ...r, minY: h.maxY });
-      if (h.minX > r.minX + TINY) pieces.push({ minX: r.minX, maxX: h.minX, minY: y0, maxY: y1 });
-      if (h.maxX < r.maxX - TINY) pieces.push({ minX: h.maxX, maxX: r.maxX, minY: y0, maxY: y1 });
-      return pieces;
-    });
-  }
-  return out.filter((r) => r.maxX - r.minX > TINY && r.maxY - r.minY > TINY);
-}
-
 const rectBox = (kind: Box["kind"], r: Rect, z0: number, height: number): Box => ({
   kind,
   center: { x: (r.minX + r.maxX) / 2, y: (r.minY + r.maxY) / 2 },
@@ -84,26 +67,6 @@ const rectBox = (kind: Box["kind"], r: Rect, z0: number, height: number): Box =>
   height,
   angle: 0,
 });
-
-/** The parts of a parapet no floor above stands on. */
-function exposedParapets(outline: Ring, z0: number, above: Ring | null): Box[] {
-  const all = parapets(outline, z0);
-  if (!above) return all;
-  const out: Box[] = [];
-  for (const p of all) {
-    const horizontal = Math.abs(p.angle) < 1e-9;
-    const c = horizontal ? p.center.x : p.center.y;
-    const cuts = [c - p.length / 2, ...above.map((q) => (horizontal ? q.x : q.y)).filter((v) => v > c - p.length / 2 && v < c + p.length / 2), c + p.length / 2].sort((a, b) => a - b);
-    for (let k = 0; k + 1 < cuts.length; k++) {
-      const [a, b] = [cuts[k], cuts[k + 1]];
-      if (b - a < TINY) continue;
-      const mid = (a + b) / 2;
-      if (pointInRing(above, horizontal ? { x: mid, y: p.center.y } : { x: p.center.x, y: mid })) continue;
-      out.push({ ...p, length: b - a, center: horizontal ? { x: mid, y: p.center.y } : { x: p.center.x, y: mid } });
-    }
-  }
-  return out;
-}
 
 /** A rail round a stairwell, open where you step off (and, where the stairs go on up, where you step on). */
 function rails(plan: StairPlan, through: boolean, z0: number): Box[] {
@@ -134,10 +97,8 @@ function rails(plan: StairPlan, through: boolean, z0: number): Box[] {
 
 function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseModel {
   const n = doc.levels.length;
-  const outlines: Ring[] = doc.levels.map((l) => {
-    const env = analyzeEnvelope(l);
-    return env.ok ? env.info.outsideRing : [];
-  });
+  // Extensions stand beside the floors above, so what's over them is worked out apart from the house.
+  const outlines: Ring[] = doc.levels.map((l) => houseOutline(l)?.ring ?? []);
   /** Where stairs come up through a floor. */
   const openings = (i: number) => levelStairs(doc, doc.levels[i].id).filter((s) => s.role !== "start").flatMap((s) => s.plan.footprint);
   const boxes: Box[] = [];
@@ -182,6 +143,7 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
     // The ceiling, open where the stairs go on up.
     const above = i + 1 < n ? openings(i + 1) : [];
     for (const r of subtractRects(slabPartition(outlines[i]), above)) ceilings.push({ rect: r, z: z + level.defaultWallHeight });
+    for (const x of extensionParts(level)) ceilings.push({ rect: x.rect, z: z + x.height });
 
     // The stairs climbing from this floor: solid steps, each as high as its tread.
     const cap = cut ? CUTAWAY_HEIGHT : Infinity;
@@ -201,20 +163,13 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
   const roofs: RoofPiece[] = [];
   const pitched = base.roofForm === "hipped" || base.roofForm === "gabled" ? base.roofForm : null;
   const ridge = base.gableFacing ? ridgeAxis(base.gableFacing, rearSideOf(doc.levels[0])) : undefined;
-  if (base.roof && !base.cutaway && pitched) {
+  if (base.roof && !base.cutaway) {
     for (let i = 0; i <= top; i++) {
       if (i === top && top < n - 1) continue;
-      if (!outlines[i].length) continue;
-      if (i === top) roofs.push(...pitchedRoof(pitched, outlines[i], wallTops[i], base.roofPitch === undefined ? undefined : pitchRadians(base.roofPitch), ridge));
-      else roofs.push(...leanToRoof(outlines[i], outlines[i + 1], wallTops[i], doc.levels[i + 1].elevation));
-    }
-  } else if (base.roof && !base.cutaway) {
-    for (let i = 0; i <= top; i++) {
-      if (i === top && top < n - 1) continue;
-      const above = i < top ? outlines[i + 1] : null;
-      const rects = above ? subtractRects(slabPartition(outlines[i]), slabPartition(above)) : slabPartition(outlines[i]);
-      for (const r of rects) boxes.push(rectBox("roof", r, wallTops[i], ROOF_SLAB));
-      if (rects.length) boxes.push(...exposedParapets(outlines[i], wallTops[i] + ROOF_SLAB, above));
+      const above = i < top ? { outline: outlines[i + 1], floor: doc.levels[i + 1].elevation } : null;
+      const made = floorRoof(doc.levels[i], { pitched, pitch: base.roofPitch === undefined ? undefined : pitchRadians(base.roofPitch), ridge, wallTop: wallTops[i], above });
+      roofs.push(...made.pieces);
+      boxes.push(...made.boxes);
     }
   }
 
@@ -222,7 +177,7 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
   const elementRoofs: RoofPiece[] = [];
   let elementTop = 0;
   if (!base.cutaway) {
-    const flatTop = base.roof && !roofs.length ? height + ROOF_SLAB + 0.3 : null;
+    const flatTop = base.roof && !(pitched && roofs.length) ? height + ROOF_SLAB + PARAPET : null;
     for (let i = 0; i <= top; i++) {
       const extra = elementGeometry(doc.levels[i], { z: doc.levels[i].elevation, roofs: base.roof ? roofs : [], flatTop, wallsTop: height });
       boxes.push(...extra.boxes);
@@ -243,6 +198,6 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
       );
     }
   }
-  const flatTop = base.roof && !base.cutaway && top === n - 1 ? ROOF_SLAB + 0.3 : 0;
-  return { boxes, floors, outside: g.outside, outline: g.outline, slabs: [], wallHeight: height, labels, externalWallIds, site: g.site, ceilings, furniture, ...(roofs.length ? { roofs } : {}), ...(elementRoofs.length ? { elementRoofs } : {}), top: Math.max(elementTop, roofs.length ? Math.max(height, roofTop(roofs)) : height + flatTop) };
+  const flatTop = base.roof && !base.cutaway && !pitched && top === n - 1 ? ROOF_SLAB + PARAPET : 0;
+  return { boxes, floors, outside: g.outside, outline: g.outline, slabs: [], wallHeight: height, labels, externalWallIds, site: g.site, ceilings, furniture, ...(roofs.length ? { roofs } : {}), ...(elementRoofs.length ? { elementRoofs } : {}), top: Math.max(elementTop, height + flatTop, roofTop(roofs), ...extensionParts(doc.levels[0]).map((x) => x.height)) };
 }

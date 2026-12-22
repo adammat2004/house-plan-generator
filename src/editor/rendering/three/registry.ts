@@ -80,3 +80,8 @@ export function showMark3d(...args: Parameters<HouseViewer["showMark"]>) {
 export function wallPointOnScreen(...args: Parameters<HouseViewer["wallPointOnScreen"]>): ReturnType<HouseViewer["wallPointOnScreen"]> {
   return current?.wallPointOnScreen(...args) ?? null;
 }
+
+/** Where on the page a handle of the picked extension is, for tests; null when none is picked. */
+export function handleOnScreen(...args: Parameters<HouseViewer["handleOnScreen"]>): ReturnType<HouseViewer["handleOnScreen"]> {
+  return current?.handleOnScreen(...args) ?? null;
+}

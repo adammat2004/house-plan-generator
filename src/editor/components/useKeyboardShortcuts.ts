@@ -38,6 +38,7 @@ export function deleteSelection() {
     } else editor.dispatch({ type: "deleteWall", wallId: selection.id });
   } else if (selection.kind === "furniture") editor.dispatch({ type: "deleteFurniture", furnitureId: selection.id });
   else if (selection.kind === "element") editor.dispatch({ type: "deleteElement", elementId: selection.id });
+  else if (selection.kind === "extension") editor.dispatch({ type: "deleteExtension", extensionId: selection.id });
   else if (selection.kind === "stairs") editor.dispatch({ type: "deleteStairs", staircaseId: selection.id });
   else if (selection.kind === "room") editor.notify("info", "Rooms come from their walls. Delete a wall to merge rooms.");
 }

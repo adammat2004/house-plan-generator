@@ -1,5 +1,6 @@
 import type { PlanCommand } from "../commands";
 import type { EnvelopeSide } from "../geometry/envelope";
+import { extensionWallIds } from "../exterior/extensions";
 import { deriveLevelGeometry, openingHostIntervals } from "../geometry/derive";
 import { roundToPrecision } from "../geometry/numeric";
 import type { Id, Level } from "../plan/types";
@@ -45,7 +46,9 @@ function fit(section: Section, centre: number, width: number, placed: Placed[], 
 export function frontWindowCommands(level: Level, front: EnvelopeSide, count: number, shutters: boolean, idPrefix: string): { commands: PlanCommand[]; made: number } {
   const wanted = Math.min(MAX_FRONT_WINDOWS, Math.round(count));
   const geometry = deriveLevelGeometry(level);
-  const walls = wallsFacing(level, front);
+  // An extension keeps its own glazing.
+  const added = extensionWallIds(level);
+  const walls = wallsFacing(level, front).filter((id) => !added.has(id));
   const openings = Object.values(level.openings);
   const windows = openings.filter((o) => o.kind === "window" && walls.includes(o.wallId));
   const total = walls.reduce((sum, id) => sum + (geometry.axes.get(id)?.length ?? 0), 0);

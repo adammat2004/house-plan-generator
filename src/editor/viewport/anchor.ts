@@ -46,6 +46,9 @@ export function selectionBounds(level: Level, plan: PlanDocument, selection: Sel
       const h = axis.wall.thickness / 2;
       return { minX: Math.min(a.x, b.x) - h, minY: Math.min(a.y, b.y) - h, maxX: Math.max(a.x, b.x) + h, maxY: Math.max(a.y, b.y) + h };
     }
+    // Sections of the house are picked only in Exterior, which has no plan to float a toolbar over.
+    case "extension":
+    case "wing":
     case "house":
       return null;
   }

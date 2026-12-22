@@ -61,3 +61,35 @@ export const takesWallColour = (finish: (typeof EXTERIOR_FINISHES)[number]) => f
 
 /** Which way a gabled roof's ends face: the street ("front", the ridge running front to back) or the sides (the ridge along the street). Absent: the longer way, as before. */
 export const GABLE_FACINGS = ["front", "sides"] as const;
+
+/** What a roof is covered in. */
+export const ROOF_FINISHES = ["membrane", "zinc", "slate", "tile", "shingle"] as const;
+
+/** The roof one section of the house can have: flat, a single slope down from the house, a gable, or a hip. */
+export const SECTION_ROOF_FORMS = ["flat", "lean_to", "gabled", "hipped"] as const;
+export const SECTION_ROOF_LABEL: Record<(typeof SECTION_ROOF_FORMS)[number], string> = { flat: "Flat", lean_to: "Lean-to", gabled: "Gabled", hipped: "Hipped" };
+/** The coverings each section roof can take: a membrane only lies flat, slates and tiles only on a slope. */
+export const SECTION_ROOF_FINISHES: Record<(typeof SECTION_ROOF_FORMS)[number], readonly (typeof ROOF_FINISHES)[number][]> = {
+  flat: ["membrane", "zinc"],
+  lean_to: ["slate", "tile", "shingle", "zinc"],
+  gabled: ["slate", "tile", "shingle", "zinc"],
+  hipped: ["slate", "tile", "shingle", "zinc"],
+};
+/** What covers a section's roof: its own choice, else the house's where that suits the form, else what usually does. */
+export function sectionRoofFinish(form: (typeof SECTION_ROOF_FORMS)[number], own: (typeof ROOF_FINISHES)[number] | undefined, house: (typeof ROOF_FINISHES)[number]): (typeof ROOF_FINISHES)[number] {
+  const suits = SECTION_ROOF_FINISHES[form];
+  return own ?? (suits.includes(house) ? house : suits[0]);
+}
+/** Pitch of a section's roof, degrees. */
+export const SECTION_PITCH = {
+  lean_to: { min: 5, max: 35, default: 15 },
+  gabled: { min: 15, max: 50, default: 35 },
+  hipped: { min: 15, max: 45, default: 30 },
+} as const;
+
+/** An extension's size limits, m, measured on its outside faces: along the house, out from it, and up to the top of its walls. */
+export const EXTENSION_LIMITS = {
+  width: { min: 1.8, max: 14, default: 4.8 },
+  depth: { min: 1.2, max: 12, default: 3.6 },
+  height: { min: 2.3, max: 6 },
+} as const;

@@ -1,5 +1,6 @@
 import type { AgentContext } from "@/domain/agent/request";
 import { ELEMENT_LABEL } from "@/domain/exterior/catalog";
+import { extensionById, extensionParts, wingsOf } from "@/domain/exterior/extensions";
 import { analyzeEnvelope, type EnvelopeSide } from "@/domain/geometry/envelope";
 import { floorLabel, levelOf } from "@/domain/plan/levels";
 import type { ExteriorElement, Id, Level, PlanDocument } from "@/domain/plan/types";
@@ -63,16 +64,26 @@ export function outsideOf(plan: PlanDocument): OutsideFloor[] {
     const env = analyzeEnvelope(level);
     const walls: OutsideWall[] = [];
     if (env.ok) {
+      // An extension's walls go by its name, apart from the house's own.
+      const own = new Map<Id, string>();
+      const extensions = extensionParts(level);
+      for (const x of extensions) {
+        const name = extensionName(level, x.extension.id);
+        own.set(x.frontWallId, `${name} front wall`);
+        own.set(x.sideAId, `${name} left wall`);
+        own.set(x.sideBId, `${name} right wall`);
+      }
       for (const facing of FACING_ORDER) {
         const side = (Object.keys(env.info.wallsFacing) as EnvelopeSide[]).find((s) => facingOf(s, rear) === facing)!;
         const ids = env.info.wallsFacing[side].filter((id) => level.walls[id]);
-        ids.forEach((wallId, i) => {
+        const house = ids.filter((id) => !own.has(id));
+        ids.forEach((wallId) => {
           walls.push({
             wallId,
             levelId: level.id,
             side,
             facing,
-            name: `${FACING_LABEL[facing]} wall${ids.length > 1 ? ` ${i + 1}` : ""}`,
+            name: own.get(wallId) ?? `${FACING_LABEL[facing]} wall${house.length > 1 ? ` ${house.indexOf(wallId) + 1}` : ""}`,
             length: wallLength(level, wallId),
             elements: Object.values(level.elements ?? {}).filter((e) => e.wallId === wallId),
           });
@@ -81,6 +92,22 @@ export function outsideOf(plan: PlanDocument): OutsideFloor[] {
     }
     return { level, label: plan.levels.length > 1 ? floorLabel(plan, index) : null, walls };
   });
+}
+
+/** What an extension is called: its room's name. */
+export const extensionName = (level: Level, id: Id): string => level.rooms[level.extensions?.[id]?.roomId ?? ""]?.name ?? "Extension";
+
+/** What a wing is called, by the way it reaches: "Back wing". */
+export function wingName(plan: PlanDocument, wallId: Id): string {
+  const rear = rearSide(plan);
+  const level = plan.levels.find((l) => l.walls[wallId]);
+  if (!level) return "Wing";
+  const wings = wingsOf(level);
+  const wing = wings.find((w) => w.wallId === wallId);
+  if (!wing) return "Wing";
+  const same = wings.filter((w) => w.facing === wing.facing);
+  const label = { front: "Front", back: "Back", left: "Left", right: "Right" }[facingOf(wing.facing, rear)];
+  return `${label} wing${same.length > 1 ? ` ${same.indexOf(wing) + 1}` : ""}`;
 }
 
 /** An outside wall by id, with its floor. */
@@ -114,6 +141,11 @@ export function focusOf(plan: PlanDocument, selection: Selection): NonNullable<A
     }
     return null;
   }
+  if (selection.kind === "extension") {
+    const x = extensionById(plan.levels[0], selection.id);
+    return x ? { kind: "extension", id: selection.id, label: extensionName(plan.levels[0], selection.id), side: x.facing } : null;
+  }
+  if (selection.kind === "wing") return { kind: "wing", id: selection.id, label: wingName(plan, selection.id) };
   if (selection.kind === "room") {
     const room = levelOf(plan, selection.id)?.rooms[selection.id];
     return room ? { kind: "room", id: room.id, label: room.name } : null;
