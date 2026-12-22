@@ -53,7 +53,7 @@ import { ReadOnlyNote } from "./shell/ReadOnlyNote";
 import { generateFromRooms, modeAvailable, openMode, selectTool } from "./shell/tools";
 import { PlanBar, TopBar } from "./shell/TopBar";
 import { useKeyboardShortcuts } from "./useKeyboardShortcuts";
-import { furnitureStats3d, lookFrom3d, partOnScreen, wallPointOnScreen, whenFurnitureReady } from "../rendering/three/registry";
+import { furnitureStats3d, handleOnScreen, lookFrom3d, partOnScreen, wallPointOnScreen, whenFurnitureReady } from "../rendering/three/registry";
 import { planSpriteCount } from "../rendering/konva/stageRegistry";
 
 const PlanCanvas = dynamic(() => import("./PlanCanvas"), {
@@ -81,6 +81,8 @@ declare global {
       /** A point on the page where a porch, chimney or dormer shows in the 3D view; null if it isn't in view. */
       partOnScreen: (elementId: string) => { x: number; y: number } | null;
       wallPointOnScreen: (wallId: string, along: number, height: number) => { x: number; y: number } | null;
+      /** Where a handle of the extension picked in the 3D view is on the page; null when none is. */
+      handleOnScreen: (grip: Parameters<typeof handleOnScreen>[0]) => { x: number; y: number } | null;
       /** Aims the 3D camera from `eye` at `at` (plan metres, z up); false with no 3D view. */
       lookFrom3d: (eye: { x: number; y: number; z: number }, at: { x: number; y: number; z: number }) => boolean;
     };
@@ -236,6 +238,7 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
       planSprites: planSpriteCount,
       partOnScreen,
       wallPointOnScreen,
+      handleOnScreen,
       lookFrom3d,
       roomCentre: (roomId) => {
         const b = roomBounds(editor.activeLevel(), roomId);

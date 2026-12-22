@@ -3,7 +3,8 @@ import { analyzeEnvelope } from "@/domain/geometry/envelope";
 import { polygonArea } from "@/domain/geometry/polygons";
 import { staircasePlan } from "@/domain/geometry/stairs";
 import type { PlanDocument } from "@/domain/plan/types";
-import { buildBuildingModel, planOf, subtractRects } from "@/editor/rendering/three/buildingModel";
+import { buildBuildingModel, planOf } from "@/editor/rendering/three/buildingModel";
+import { subtractRects } from "@/editor/rendering/three/roofSections";
 import { buildHouseModel, CUTAWAY_HEIGHT, type Box, type HouseModelOptions } from "@/editor/rendering/three/houseModel";
 import { apply, level, newHouse } from "../helpers";
 

@@ -1,8 +1,9 @@
-import { ELEMENT_KINDS, ELEMENT_ROOFS, EXTERIOR_FINISHES, takesWallColour, WALL_COLOURS, WINDOW_STYLES } from "../exterior/catalog";
+import { ELEMENT_KINDS, ELEMENT_ROOFS, EXTERIOR_FINISHES, ROOF_FINISHES, SECTION_ROOF_FORMS, sectionRoofFinish, takesWallColour, WALL_COLOURS, WINDOW_STYLES } from "../exterior/catalog";
+import { extensionParts, houseOutline, openWingsOf } from "../exterior/extensions";
 import { ridgeAlongX, ridgeAxis } from "../exterior/facing";
 import { analyzeEnvelope, type EnvelopeSide } from "../geometry/envelope";
 import { OPPOSITE_SIDE } from "../geometry/outline";
-import type { PlanDocument } from "../plan/types";
+import type { PlanDocument, SectionRoof } from "../plan/types";
 import type { Appearance } from "../project/schema";
 
 /**
@@ -39,6 +40,13 @@ export interface ElementFact {
   finish?: Finish;
 }
 
+export interface SectionFact {
+  kind: "extension" | "wing";
+  where: HouseSide;
+  roof: (typeof SECTION_ROOF_FORMS)[number];
+  covering: (typeof ROOF_FINISHES)[number];
+}
+
 export interface ExteriorFacts {
   /** The facing over most of the outside wall, by length: the house's look unless walls of their own outweigh it. */
   main: Facing;
@@ -49,6 +57,8 @@ export interface ExteriorFacts {
   /** Some windows have shutters. */
   shutters: boolean;
   elements: ElementFact[];
+  /** Extensions, and wings with a roof of their own. */
+  sections: SectionFact[];
 }
 
 const LEFT_OF: Record<EnvelopeSide, EnvelopeSide> = { south: "west", north: "east", east: "south", west: "north" };
@@ -80,6 +90,7 @@ export function exteriorFacts(plan: Pick<PlanDocument, "levels">, appearance: Ap
   let shutters = false;
   const elements: ElementFact[] = [];
   const pitched = appearance.roofForm === "hipped" || appearance.roofForm === "gabled";
+  const sections: SectionFact[] = [];
   const topIndex = plan.levels.length - 1;
   plan.levels.forEach((level, i) => {
     const env = analyzeEnvelope(level);
@@ -108,12 +119,18 @@ export function exteriorFacts(plan: Pick<PlanDocument, "levels">, appearance: Ap
       if (e.kind === "dormer") {
         // As in 3D: only in a pitched roof over the top floor, and not on a gable end (a gabled roof's ridge runs the way its gables are asked to face, else along the longer side).
         if (!pitched || i !== topIndex) continue;
-        const alongX = ridgeAlongX(env.info.width, env.info.depth, appearance.gableFacing ? ridgeAxis(appearance.gableFacing, rear) : undefined);
+        const house = houseOutline(level)?.ring ?? env.info.outsideRing;
+        const across = (k: "x" | "y") => Math.max(...house.map((p) => p[k])) - Math.min(...house.map((p) => p[k]));
+        const alongX = ridgeAlongX(across("x"), across("y"), appearance.gableFacing ? ridgeAxis(appearance.gableFacing, rear) : undefined);
         if (appearance.roofForm === "gabled" && (side === "east" || side === "west") === alongX) continue;
       }
       elements.push({ kind: e.kind, where: named[side], ...(e.kind !== "chimney" ? { roof: e.roof } : e.finish ? { finish: e.finish } : {}) });
     }
   });
+
+  const section = (kind: SectionFact["kind"], facing: EnvelopeSide, roof: SectionRoof) => sections.push({ kind, where: named[facing], roof: roof.form, covering: sectionRoofFinish(roof.form, roof.finish, appearance.roof) });
+  for (const x of extensionParts(plan.levels[0])) section("extension", x.facing, x.extension.roof);
+  for (const { level, wing } of openWingsOf(plan.levels)) if (level.wingRoofs?.[wing.wallId]) section("wing", wing.facing, level.wingRoofs[wing.wallId]);
 
   const main = parse([...total].sort((a, b) => b[1] - a[1] || (a[0] === key(facingOf(undefined, undefined, appearance)) ? -1 : 1))[0]?.[0] ?? key(facingOf(undefined, undefined, appearance)));
   const mainKey = key(main);
@@ -144,5 +161,6 @@ export function exteriorFacts(plan: Pick<PlanDocument, "levels">, appearance: Ap
     ...(topStyle && topStyle[0] !== "casement" ? { windowStyle: topStyle[0] as (typeof WINDOW_STYLES)[number] } : {}),
     shutters,
     elements: elements.slice(0, 12),
+    sections: sections.slice(0, 8),
   };
 }

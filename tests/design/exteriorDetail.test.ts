@@ -162,3 +162,17 @@ describe("gables facing a chosen way", () => {
     expect(exteriorFacts(doc, { ...gabled, gableFacing: "front" })!.elements).toEqual([{ kind: "dormer", where: "right", roof: "gabled" }]);
   });
 });
+
+describe("extensions in photos", () => {
+  it("are told apart from the house, with their own roof, and change what a photo is current for", () => {
+    const plain = newHouse(12, 9);
+    const doc = apply(plain, { type: "addExtension", extension: { id: "x", wallId: sides(plain).north, offset: 3, width: 5, depth: 3, roof: { form: "flat" } } });
+    const target = { kind: "exterior", angle: "rear" } as const;
+    const view = renderViewFor(doc, target, LOOK)!;
+    expect(view).toMatchObject({ sections: [{ kind: "extension", where: "rear", roof: "flat", covering: "membrane" }] });
+    expect(view).not.toHaveProperty("shape");
+    expect(renderPrompt(view, "modern")).toContain("a single-storey extension on the back with its own flat dark roof");
+    const gabled = apply(doc, { type: "updateExtension", extensionId: "x", changes: { roof: { form: "gabled" } } });
+    expect(renderKey(gabled, target, LOOK, "modern")).not.toBe(renderKey(doc, target, LOOK, "modern"));
+  });
+});

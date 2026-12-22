@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ELEMENT_LIMITS, ELEMENT_ROOFS, EXTERIOR_FINISHES, WALL_COLOURS, WINDOW_STYLES } from "../exterior/catalog";
+import { ELEMENT_LIMITS, ELEMENT_ROOFS, EXTERIOR_FINISHES, ROOF_FINISHES, SECTION_ROOF_FORMS, WALL_COLOURS, WINDOW_STYLES } from "../exterior/catalog";
 
 /**
  * Runtime schema for the native PlanDocument format.
@@ -9,7 +9,7 @@ import { ELEMENT_LIMITS, ELEMENT_ROOFS, EXTERIOR_FINISHES, WALL_COLOURS, WINDOW_
  * geometric validity is checked by the command layer.
  */
 
-export const CURRENT_SCHEMA_VERSION = 8 as const;
+export const CURRENT_SCHEMA_VERSION = 9 as const;
 
 const idSchema = z.string().min(1).max(200);
 const lengthSchema = z.number().positive();
@@ -221,6 +221,34 @@ export const dormerSchema = z.object({
  */
 export const elementSchema = z.discriminatedUnion("kind", [porchSchema, chimneySchema, dormerSchema]);
 
+/** The roof over one section of the house: an extension, or a wing given a roof apart from the rest. */
+export const sectionRoofSchema = z.object({
+  form: z.enum(SECTION_ROOF_FORMS),
+  /** Degrees; absent means the form's usual pitch. A flat roof has none. */
+  pitch: z.number().min(5).max(50).optional(),
+  /** Absent means the house's covering where it suits this form. */
+  finish: z.enum(ROOF_FINISHES).optional(),
+});
+
+/**
+ * An extension: a rectangular room built out from an outside wall of the
+ * ground floor, with a height and a roof of its own. Its three outside walls
+ * are ordinary outline walls and its room an ordinary room, so doors,
+ * windows, facings and drawings need nothing special; its place and size are
+ * read off those walls (exterior/extensions.ts), never stored twice.
+ */
+export const extensionSchema = z.object({
+  id: idSchema,
+  /** The wall farthest from the house. The walls either side of it in the outline are its sides. */
+  frontWallId: idSchema,
+  /** The house wall it covers: an internal wall while the extension stands. */
+  innerWallId: idSchema,
+  roomId: idSchema,
+  roof: sectionRoofSchema,
+  /** What it covers on the house wall, put back when it moves or goes. Offsets run along the whole wall from its start. */
+  covered: z.object({ openings: z.array(openingSchema), elements: z.array(elementSchema) }).optional(),
+});
+
 /**
  * One floor of the house. Floors are listed from the ground up; each stands
  * on the one below, and its outline stays inside that floor's outline.
@@ -246,6 +274,10 @@ export const levelSchema = z.object({
   furniture: z.record(idSchema, furnitureSchema),
   /** Porches, chimneys and dormers on this floor's outside walls; absent when there are none. */
   elements: z.record(idSchema, elementSchema).optional(),
+  /** Extensions, ground floor only; absent when there are none. */
+  extensions: z.record(idSchema, extensionSchema).optional(),
+  /** Wings with a roof apart from the rest of the house, by the id of the wall at the wing's end. */
+  wingRoofs: z.record(idSchema, sectionRoofSchema).optional(),
   /**
    * The house outline: external walls in counterclockwise order, each
    * horizontal or vertical. Whether it is a rectangle, an L or anything else

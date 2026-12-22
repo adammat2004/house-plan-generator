@@ -4,6 +4,7 @@ import { COLOR } from "@/design/tokens";
 import type { MultiPolygon } from "@/domain/geometry/polygons";
 import { PAINT_SWATCH } from "@/domain/interior/paint";
 import type { RoomPaint } from "@/domain/plan/types";
+import { sectionRoofFinish } from "@/domain/exterior/catalog";
 import { takesWallColour } from "@/domain/project/exterior";
 import { DOOR_COLOUR, EXTERIOR, FRAMES, ROOF, WALL_COLOUR } from "./exteriorPalette";
 import type { Appearance, InteriorStyle } from "@/domain/project/schema";
@@ -239,7 +240,15 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
     : new THREE.MeshStandardMaterial({ color: "#8fa9b8", transparent: true, opacity: 0.4, roughness: 0.05, metalness: 0.2, depthWrite: false });
   const door = std("#eee8de", { roughness: 0.8 });
   const frontDoor = std(DOOR_COLOUR[appearance.doorColour ?? "white"], { roughness: 0.55 });
-  const roofFinish: Finish = surfaced(ROOF_SURFACE[appearance.roof], ROOF[appearance.roof]) ?? { material: std(ROOF[appearance.roof], { roughness: 0.75, metalness: appearance.roof === "zinc" ? 0.4 : 0 }), size: null };
+  const coverings = new Map<Appearance["roof"], Finish>();
+  const covering = (finish: Appearance["roof"]): Finish => {
+    let made = coverings.get(finish);
+    if (!made) coverings.set(finish, (made = surfaced(ROOF_SURFACE[finish], ROOF[finish]) ?? { material: std(ROOF[finish], { roughness: 0.75, metalness: finish === "zinc" ? 0.4 : 0 }), size: null }));
+    return made;
+  };
+  const roofFinish = covering(appearance.roof);
+  /** What covers a piece of roof: a wing's or extension's own, where it has one. */
+  const coveringOf = (r: Pick<RoofPiece, "form" | "roofFinish">) => (r.form ? covering(sectionRoofFinish(r.form, r.roofFinish, appearance.roof)) : roofFinish);
   const stair = std("#c9ab84", { roughness: 0.8 });
   const deck = std(SITE_THEME.paving, { roughness: 0.9 });
   const pot = std("#a45f45", { roughness: 0.8 });
@@ -274,14 +283,27 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
   for (const box of model.boxes) {
     if (box.furnitureId && modelled.has(box.furnitureId)) continue;
     const own = box.finish ? facing(box.finish.exterior, box.finish.colour) : null;
-    const mesh = boxMesh(box, { interior, top, exterior: own ?? house, paint, frame, glass, door, frontDoor, outsideWalls: model.externalWallIds, roof: roofFinish, stair, deck, pot, furniture: furnitureMaterial });
+    const mesh = boxMesh(box, { interior, top, exterior: own ?? house, paint, frame, glass, door, frontDoor, outsideWalls: model.externalWallIds, roof: coveringOf(box), stair, deck, pot, furniture: furnitureMaterial });
     // What a click on it picks: a porch, chimney or dormer, a door or window, or the outside wall it's part of.
     if (box.elementId) mesh.userData.elementId = box.elementId;
     else if (box.outward && box.wallId) mesh.userData.outsideWallId = box.wallId;
+    if (box.kind === "roof" || box.kind === "parapet") mesh.userData.roof = true;
+    if (box.section) mesh.userData.section = box.section;
     if (box.openingId) mesh.userData.openingId = box.openingId;
     group.add(mesh);
   }
-  if (model.roofs?.length) group.add(roofMesh(model.roofs, roofFinish, frame, house));
+  // The house's roof as one, then each wing's and extension's own in its covering.
+  const sections = new Map<string, RoofPiece[]>();
+  for (const piece of model.roofs ?? []) {
+    const key = piece.section?.id ?? "";
+    sections.set(key, [...(sections.get(key) ?? []), piece]);
+  }
+  for (const pieces of sections.values()) {
+    const { section, finish } = pieces[0];
+    const mesh = roofMesh(pieces, coveringOf(pieces[0]), frame, finish ? facing(finish.exterior, finish.colour) : house);
+    mesh.traverse((o) => Object.assign(o.userData, { roof: true, ...(section ? { section } : {}) }));
+    group.add(mesh);
+  }
   // Each porch's and dormer's roof on its own, so it can be picked and moved with the rest of it.
   const elementRoofs = new Map<string, RoofPiece[]>();
   for (const piece of model.elementRoofs ?? []) {
@@ -373,6 +395,7 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
         tree.add(lobe);
       }
       tree.position.set(t.x, 0, -t.y);
+      tree.userData.tree = true;
       group.add(tree);
     });
   }

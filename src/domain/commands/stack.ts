@@ -1,3 +1,4 @@
+import { extensionWallIds } from "../exterior/extensions";
 import { deriveLevelGeometry } from "../geometry/derive";
 import { analyzeEnvelope } from "../geometry/envelope";
 import { EPS, roundToPrecision } from "../geometry/numeric";
@@ -70,6 +71,9 @@ export function validateStack(doc: PlanDocument): PlanIssue[] {
   }
 
   const issues: PlanIssue[] = [];
+  doc.levels.forEach((level, i) => {
+    if (i > 0 && level.extensions) issues.push({ code: "invalid-structure", message: "Extensions stand on the ground floor.", entityIds: Object.keys(level.extensions) });
+  });
   const elevations = stackedElevations(doc);
   doc.levels.forEach((level, i) => {
     if (i > 0 && Math.abs(level.elevation - elevations[i]) > STACK_TOLERANCE) {
@@ -83,7 +87,9 @@ export function validateStack(doc: PlanDocument): PlanIssue[] {
 
   for (let i = 0; i + 1 < doc.levels.length; i++) {
     const level = doc.levels[i];
-    const tall = Object.values(level.walls).find((w) => w.height > level.defaultWallHeight + EPS);
+    // An extension stands beside the floor above, not under it, so it may be taller.
+    const beside = extensionWallIds(level);
+    const tall = Object.values(level.walls).find((w) => !beside.has(w.id) && w.height > level.defaultWallHeight + EPS);
     if (tall) {
       issues.push({
         code: "level-stack",

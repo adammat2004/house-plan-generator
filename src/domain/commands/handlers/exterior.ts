@@ -1,4 +1,5 @@
 import { ELEMENT_KINDS, ELEMENT_LABEL, ELEMENT_LIMITS, ELEMENT_ROOFS, EXTERIOR_FINISHES, takesWallColour, WALL_COLOURS } from "../../exterior/catalog";
+import { extensionOfWall } from "../../exterior/extensions";
 import { deriveLevelGeometry, type LevelGeometry } from "../../geometry/derive";
 import { EPS, roundToPrecision } from "../../geometry/numeric";
 import { dot, sub } from "../../geometry/vector";
@@ -187,6 +188,9 @@ export function validateExterior(level: Level, geometry: LevelGeometry, label: (
     if (element.offset < -EPS || element.offset + element.width > axis.length + EPS) {
       issues.push({ code: "opening-out-of-bounds", message: `${name} runs past the end of ${label(axis.wallId)}.`, entityIds: [element.id, axis.wallId] });
       continue;
+    }
+    if (element.kind === "dormer" && extensionOfWall(level, element.wallId)) {
+      issues.push({ code: "invalid-value", message: "Dormers go in the roof of the house, not an extension's.", entityIds: [element.id] });
     }
     if (element.kind === "chimney") {
       for (const o of Object.values(level.openings)) {

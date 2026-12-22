@@ -5,6 +5,8 @@ import type {
   porchSchema,
   chimneySchema,
   dormerSchema,
+  extensionSchema,
+  sectionRoofSchema,
   furnitureSchema,
   levelSchema,
   openingSchema,
@@ -52,6 +54,9 @@ export type ElementKind = ExteriorElement["kind"];
 export type Porch = z.infer<typeof porchSchema>;
 export type Chimney = z.infer<typeof chimneySchema>;
 export type Dormer = z.infer<typeof dormerSchema>;
+export type Extension = z.infer<typeof extensionSchema>;
+export type SectionRoof = z.infer<typeof sectionRoofSchema>;
+export type SectionRoofForm = SectionRoof["form"];
 export type WallFinish = NonNullable<Wall["finish"]>;
 export type WindowStyle = NonNullable<Window["style"]>;
 export type WallColour = NonNullable<Wall["finishColour"]>;

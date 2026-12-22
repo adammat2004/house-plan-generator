@@ -33,6 +33,7 @@ Group labels are sentence case. The only tracked capitals are plan annotations (
 | `--ink-disabled` | `#a8a39a` | Disabled text only |
 | `--brand` / `--brand-hover` / `--brand-soft` | `#1c1a17` / `#3a3733` / `#efece6` | Primary buttons and the current step: the ink itself, so the product's one strong colour is the plan's walls |
 | `--on-brand` | `#fff` | Text on brand |
+| `--handle` | `#2b7bf3` | Handles, edges and measurements on an extension in 3D, where green would be lost against the garden |
 | `--accent` / `--accent-ink` / `--accent-soft` / `--accent-line` | `#2f6f5e` / `#245848` / `#e5efeb` / `#c5dcd4` | Links, focus, selection, success, Recommended |
 | `--danger` / `--danger-ink` / `--danger-soft` / `--danger-line` | `#b8432f` / `#86301f` / `#f6e3df` / `#e9c4bb` | Destructive actions and errors |
 | `--warning` / `--warning-ink` / `--warning-soft` / `--warning-line` | `#9a5a10` / `#6b4a12` / `#fbf5ea` / `#eedcbc` | Things to check, notes that need attention |

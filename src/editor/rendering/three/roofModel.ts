@@ -1,7 +1,12 @@
 import { ridgeAlongX } from "@/domain/exterior/facing";
+import { maximalRects } from "@/domain/geometry/maximalRects";
 import { offsetRing } from "@/domain/geometry/outline";
 import { pointInRing, rectToPolygon, union, type MultiPolygon, type Ring } from "@/domain/geometry/polygons";
 import type { Rect } from "@/domain/geometry/vector";
+import type { SectionRoofForm } from "@/domain/plan/types";
+import type { RoofFinish } from "@/domain/project/schema";
+import type { Box } from "./houseModel";
+import type { RoofSection } from "./roofSections";
 
 /**
  * Pitched roofs as plain data. A right-angle outline is covered by its
@@ -19,7 +24,7 @@ export const ROOF_OVERHANG = 0.4;
 /** The fascia: the band of roof edge above the wall top before the slope starts. */
 export const ROOF_FASCIA = 0.2;
 /** A lean-to against an upper floor stays this far under that floor's window sills. */
-const SILL_CLEARANCE = 0.75;
+export const SILL_CLEARANCE = 0.75;
 const LEAN_TO_PITCH = (20 * Math.PI) / 180;
 const TINY = 1e-6;
 
@@ -37,6 +42,11 @@ export interface RoofPiece {
   gable?: boolean;
   /** For a porch's or dormer's own roof: which element it tops. */
   elementId?: string;
+  /** For the roof of a wing or extension with its own: which one, its form, and its covering and facing where they aren't the house's. */
+  section?: RoofSection;
+  form?: SectionRoofForm;
+  roofFinish?: RoofFinish;
+  finish?: Box["finish"];
 }
 
 /** Distance in from one side of the rectangle. */
@@ -56,34 +66,7 @@ function deepest(r: Rect, eaves: Record<RectSide, boolean>): number {
   return Number.isFinite(d) ? d : 0;
 }
 
-/**
- * Every largest rectangle on the grid of the given lines whose cells are all
- * inside: none can grow by a row or column and stay inside.
- */
-export function maximalRects(xs: readonly number[], ys: readonly number[], inside: (x: number, y: number) => boolean): Rect[] {
-  const nx = xs.length - 1;
-  const ny = ys.length - 1;
-  const cell: boolean[][] = [];
-  for (let i = 0; i < nx; i++) {
-    cell.push([]);
-    for (let j = 0; j < ny; j++) cell[i].push(inside((xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2));
-  }
-  // Prefix sums, so "every cell in this block is inside" is constant time.
-  const sum: number[][] = Array.from({ length: nx + 1 }, () => new Array<number>(ny + 1).fill(0));
-  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) sum[i + 1][j + 1] = sum[i][j + 1] + sum[i + 1][j] - sum[i][j] + (cell[i][j] ? 1 : 0);
-  const full = (i0: number, i1: number, j0: number, j1: number) =>
-    i0 >= 0 && j0 >= 0 && i1 <= nx && j1 <= ny && sum[i1][j1] - sum[i0][j1] - sum[i1][j0] + sum[i0][j0] === (i1 - i0) * (j1 - j0);
-  const out: Rect[] = [];
-  for (let i0 = 0; i0 < nx; i0++)
-    for (let i1 = i0 + 1; i1 <= nx; i1++)
-      for (let j0 = 0; j0 < ny; j0++)
-        for (let j1 = j0 + 1; j1 <= ny; j1++) {
-          if (!full(i0, i1, j0, j1)) break;
-          if (full(i0 - 1, i1, j0, j1) || full(i0, i1 + 1, j0, j1) || full(i0, i1, j0 - 1, j1) || full(i0, i1, j0, j1 + 1)) continue;
-          out.push({ minX: xs[i0], maxX: xs[i1], minY: ys[j0], maxY: ys[j1] });
-        }
-  return out;
-}
+export { maximalRects };
 
 const lines = (rings: readonly Ring[], key: "x" | "y") => [...new Set(rings.flatMap((r) => r.map((p) => p[key])))].sort((a, b) => a - b);
 
