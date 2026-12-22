@@ -2,7 +2,10 @@
 
 import type { AgentPhoto } from "@/domain/agent/request";
 import { matchPhoto, photoReadingSchema, type PhotoReading } from "@/domain/agent/photoMatch";
+import { runAll } from "@/domain/agent/exteriorTools";
 import { houseBriefSchema, type HouseBrief } from "@/domain/brief/schema";
+import { LIMITS } from "@/domain/plan/defaults";
+import type { PlanDocument } from "@/domain/plan/types";
 import { projectFromRooms } from "@/domain/project/fromRooms";
 import { applyExteriorPreset, EXTERIOR_PRESETS, type ExteriorPresetId } from "@/domain/project/exterior";
 import { NEW_PROJECT_APPEARANCE, type ProjectDocument } from "@/domain/project/schema";
@@ -66,12 +69,23 @@ export interface PhotoStart {
   skipped: string[];
 }
 
+/** A layout raised to a photo's floors: rooms are planned on two at most, and each floor above repeats the outside of the one below, with no rooms yet. */
+function raiseTo(document: PlanDocument, floors: number, idPrefix: string): PlanDocument {
+  // A one-floor document here is the project's empty shell, which stays as it is.
+  const missing = document.levels.length < 2 ? 0 : floors - document.levels.length;
+  if (missing <= 0) return document;
+  const raised = runAll(document, Array.from({ length: missing }, () => ({ type: "addLevel" as const, lineUp: true })), idPrefix);
+  return raised.ok ? raised.document : document;
+}
+
+const FLOOR_WORDS = ["", "one floor", "two floors", "three floors"];
+
 /** The project for a Home start, before it's saved: pure apart from ids and time, so it can be tested. */
 export function homeProject(start: Pick<HomeStart, "preset">, brief: HouseBrief, ids: { id: string; idPrefix: string; now: string }, reading?: PhotoReading | null): { project: ProjectDocument; photo?: PhotoStart } {
   // The photo's floors win over the rooms' guess: it shows the house's form.
   const sized = {
     ...brief,
-    ...(reading?.storeys === 1 || reading?.storeys === 2 ? { storeys: reading.storeys as 1 | 2 } : {}),
+    ...(reading?.storeys && reading.storeys >= 1 ? { storeys: (reading.storeys === 1 ? 1 : 2) as 1 | 2 } : {}),
     ...(reading?.shape ? { houseShape: reading.shape } : {}),
   };
   const name = start.preset ? `${EXTERIOR_PRESETS[start.preset].label} house` : DRAFT_NAME;
@@ -79,16 +93,19 @@ export function homeProject(start: Pick<HomeStart, "preset">, brief: HouseBrief,
   if (!made.ok) throw new Error(made.message);
   const appearance = start.preset ? applyExteriorPreset(NEW_PROJECT_APPEARANCE, start.preset) : NEW_PROJECT_APPEARANCE;
   if (!reading) return { project: { ...made.project, appearance } };
+  const floors = Math.min(reading.storeys ?? 0, LIMITS.maxLevels);
   // Every layout wears the photo's outside, so picking another keeps the look.
-  const matches = made.project.plans.map((plan, i) => matchPhoto(plan.document, appearance, reading, `${ids.idPrefix}photo${i}-`));
+  const matches = made.project.plans.map((plan, i) => matchPhoto(raiseTo(plan.document, floors, `${ids.idPrefix}floor${i}-`), appearance, reading, `${ids.idPrefix}photo${i}-`));
   const plans = made.project.plans.map((plan, i) => ({ ...plan, document: matches[i].document }));
   const active = matches[Math.max(0, made.project.plans.findIndex((p) => p.id === made.project.activePlanId))];
-  // Floors are matched by making the house with them, so that's not a gap.
+  const built = active.document.levels.length;
+  // Floors are matched by making the house with them, so that's only a gap when there are too many.
   const skipped = active.skipped.filter((s) => !s.startsWith("the photo's house has"));
-  if (reading.storeys && reading.storeys > 2) skipped.unshift(`the photo's house has ${reading.storeys} floors; houses here have at most 2`);
+  if (built > 2) skipped.unshift("rooms on the top floor (it's empty, ready to divide up)");
+  if (reading.storeys && reading.storeys > built) skipped.unshift(`the photo's house has ${reading.storeys} floors; houses here have at most ${LIMITS.maxLevels}`);
   return {
     project: { ...made.project, plans, appearance: active.appearance },
-    photo: { summary: reading.summary.trim(), matched: [...(reading.storeys === 1 || reading.storeys === 2 ? [`${reading.storeys === 2 ? "two floors" : "one floor"}`] : []), ...active.matched], skipped },
+    photo: { summary: reading.summary.trim(), matched: [...(floors >= 1 && FLOOR_WORDS[built] ? [FLOOR_WORDS[built]] : []), ...active.matched], skipped },
   };
 }
 
