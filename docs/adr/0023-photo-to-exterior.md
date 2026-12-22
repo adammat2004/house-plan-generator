@@ -46,17 +46,21 @@ The plan schema goes from 7 to 8 (no-op migration) for the new finish and colour
 
 Nine photos of real houses, from a ranch house to a brick colonial, and one interior. The interior was turned down. The roof, walls, frames and door were mostly read right, but the houses still didn't look like their photos, because of what the reading left out:
 
-- **Front windows.** The rooms decided them, so a two-storey front could be blank upstairs. The reading now counts them floor by floor, and `domain/agent/frontWindows.ts` lays them out evenly, clear of doors and inside walls. A room with a front window keeps one. Matching in the chat does this too.
-- **Frontage.** The first layout was often deep and narrow. The reading now says narrow, medium or wide; a wide front is planned on a shallow footprint, and the project opens on the layout nearest the photo's proportions.
+- **Front windows.** The rooms decided them, so a two-storey front could be blank upstairs. The reading now counts them floor by floor, and `domain/agent/frontWindows.ts` lays them out evenly, clear of doors and inside walls. They keep clear of a porch over the door where they can. A room whose only window is at the front keeps one. Matching in the chat does this too.
+- **Frontage and door position.** The first layout was often deep and narrow, with its door in a corner. The reading now says how wide the front is and where its door is. `home/photoLayouts.ts` asks the planner for shallow and narrow houses as well as its usual ones, tries each plain one turned a quarter turn (`domain/geometry/quarterTurn.ts`), which puts a deep house's hall in the middle of a wide front, and opens on the nearest to the photo. A wing read off the photo is kept on one storey; on two, a plain house with the right front can win.
+- **Doors ajar.** Outside doors were drawn partly open, so the room behind showed instead of the door's colour. They're shut when the whole house is shown, and still ajar in the cutaway.
+- **Red.** Barn red joined the wall colours: a red timber house came out terracotta. The plan schema goes from 9 to 10 (no-op migration).
 - **A front door.** Wide layouts have their door at the end of the hall, on the side. Home adds one on the street side, into the hall or a living space (`domain/agent/frontDoor.ts`).
 - **Outline.** When the rooms don't fit the photo's outline, the house is made in another shape and the chat says so, instead of failing to start.
 - **Floors.** A photo of three floors makes three. The top one has no rooms yet.
-- **Dormers** get narrower, then fewer, to fit a short roof. **Gables** that can't turn are reported, not claimed.
+- **Dormers** are one window wide, and faced in light boards on a brick or stone house, as the gable of a porch is. They get narrower, then fewer, to fit a short roof. **Gables** that can't turn are reported, not claimed.
+- The API takes at most 16 nullable fields in a schema and the reading has 16, so a new one has to replace one or not be nullable. A test holds the count.
 - An accent faces a whole side, so the reading names one only when it covers most of it.
 
 ## Not done
 
-- The house's size and plan still come from the rooms. Only floors, outline and how wide the front is come from the photo.
+- The house's size and plan still come from the rooms. Only floors, outline, how wide the front is and where its door is come from the photo.
+- Readings vary a little from run to run, mostly in the count of windows.
 - A bay window, garage door, balcony, wraparound veranda and roof windows can't be made yet. The reading names them so the person knows.
 - Trim and fascia colours, and shutters in their own colour, aren't modelled. Shutters take the front door's colour.
 - There's no red wall colour: a red-painted timber house comes out terracotta.

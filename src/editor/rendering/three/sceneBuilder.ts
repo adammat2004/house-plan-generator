@@ -4,7 +4,7 @@ import { COLOR } from "@/design/tokens";
 import type { MultiPolygon } from "@/domain/geometry/polygons";
 import { PAINT_SWATCH } from "@/domain/interior/paint";
 import type { RoomPaint } from "@/domain/plan/types";
-import { sectionRoofFinish } from "@/domain/exterior/catalog";
+import { lightFacing, sectionRoofFinish } from "@/domain/exterior/catalog";
 import { takesWallColour } from "@/domain/project/exterior";
 import { DOOR_COLOUR, EXTERIOR, FRAMES, ROOF, WALL_COLOUR } from "./exteriorPalette";
 import type { Appearance, InteriorStyle } from "@/domain/project/schema";
@@ -233,6 +233,7 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
     return made;
   };
   const house = facing(appearance.exterior, appearance.wallColour);
+  const light = facing(lightFacing(appearance.exterior), appearance.wallColour);
   const frame = std(FRAMES[appearance.frames], { roughness: 0.45 });
   // Glass: dark and reflective from outside, as windows look by day; the sky shows in it from the environment.
   const glass = textures.detail
@@ -282,7 +283,8 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
   }
   for (const box of model.boxes) {
     if (box.furnitureId && modelled.has(box.furnitureId)) continue;
-    const own = box.finish ? facing(box.finish.exterior, box.finish.colour) : null;
+    // Of the cladding, only a dormer's has no finish of its own.
+    const own = box.finish ? facing(box.finish.exterior, box.finish.colour) : box.kind === "cladding" ? light : null;
     const mesh = boxMesh(box, { interior, top, exterior: own ?? house, paint, frame, glass, door, frontDoor, outsideWalls: model.externalWallIds, roof: coveringOf(box), stair, deck, pot, furniture: furnitureMaterial });
     // What a click on it picks: a porch, chimney or dormer, a door or window, or the outside wall it's part of.
     if (box.elementId) mesh.userData.elementId = box.elementId;
@@ -311,7 +313,7 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
     elementRoofs.set(key, [...(elementRoofs.get(key) ?? []), piece]);
   }
   for (const [elementId, pieces] of elementRoofs) {
-    const mesh = roofMesh(pieces, roofFinish, frame, house);
+    const mesh = roofMesh(pieces, roofFinish, frame, light);
     if (elementId) mesh.traverse((o) => (o.userData.elementId = elementId));
     group.add(mesh);
   }

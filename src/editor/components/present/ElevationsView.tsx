@@ -2,6 +2,7 @@
 
 import { useId, useMemo } from "react";
 import { DownloadIcon } from "@/components/ui/icons";
+import { lightFacing } from "@/domain/exterior/catalog";
 import { takesWallColour, effectiveRoofPitch } from "@/domain/project/exterior";
 import type { WallColour } from "@/domain/plan/types";
 import { DEFAULT_APPEARANCE, type Appearance } from "@/domain/project/schema";
@@ -63,9 +64,10 @@ function ElevationDrawing({ elevation, palette }: { elevation: Elevation; palett
   const far = (a: { depth: number }, b: { depth: number }) => b.depth - a.depth;
   const texture = (finish: Finish) => PATTERNED[finish];
   const piece = (p: ElementPiece) => {
+    const facing = p.finish ?? (p.element === "dormer" && lightFacing(palette.houseFinish) !== palette.houseFinish ? lightFacing(palette.houseFinish) : undefined);
     const fill =
-      p.paint === "cladding" ? palette.facing(p.finish) : p.paint === "deck" ? DECK : p.paint === "pot" ? POT : p.paint === "glass" ? GLASS : p.paint === "roof" ? palette.roof : palette.frame;
-    const finish = p.paint === "cladding" ? (p.finish ?? palette.houseFinish) : null;
+      p.paint === "cladding" ? palette.facing(facing) : p.paint === "deck" ? DECK : p.paint === "pot" ? POT : p.paint === "glass" ? GLASS : p.paint === "roof" ? palette.roof : palette.frame;
+    const finish = p.paint === "cladding" ? (facing ?? palette.houseFinish) : null;
     const pattern = finish && texture(finish);
     return (
       <g key={`p${p.element}${p.u0},${p.z0},${p.depth}`} className={`elevation-element elevation-${p.element}`} data-element={p.element}>

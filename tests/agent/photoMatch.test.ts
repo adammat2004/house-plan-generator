@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { lookTools } from "@/domain/agent/lookTools";
 import { matchPhoto, photoReadingSchema, type PhotoReading } from "@/domain/agent/photoMatch";
 import { planSummary } from "@/domain/agent/summary";
@@ -36,6 +37,7 @@ const reading = (patch: Partial<PhotoReading> = {}): PhotoReading => ({
   storeys: 2,
   shape: null,
   frontage: null,
+  frontDoorAt: null,
   style: "farmhouse",
   roof: { form: "gabled", finish: "slate", pitch: 45, gables: "sides" },
   walls: { finish: "brick", colour: null },
@@ -44,7 +46,7 @@ const reading = (patch: Partial<PhotoReading> = {}): PhotoReading => ({
   frames: "black",
   frontDoor: "red",
   windows: { style: "sash", shutters: true },
-  frontWindows: { ground: null, upper: null },
+  frontWindows: { ground: 0, upper: 0 },
   porch: { size: "door", roof: "gabled" },
   chimneys: [{ side: "left" }],
   dormers: null,
@@ -166,6 +168,10 @@ describe("matching a photo", () => {
 
   it("compiles to a strict schema: every field is required", () => {
     expect(() => photoReadingSchema.parse({ ...reading(), roof: undefined })).toThrow();
+    // The API refuses a schema with more than 16 nullable fields, and with it every photo.
+    const unions = JSON.stringify(betaZodOutputFormat(photoReadingSchema).schema).match(/"anyOf"|"type":\[/g) ?? [];
+    expect(unions.length).toBeGreaterThan(5);
+    expect(unions.length).toBeLessThanOrEqual(16);
   });
 });
 

@@ -1,3 +1,4 @@
+import { lightFacing } from "@/domain/exterior/catalog";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
 import type { Ring } from "@/domain/geometry/polygons";
 import type { Level, WallFinish } from "@/domain/plan/types";
@@ -268,7 +269,7 @@ export function drawElevations(pen: Pen, elevations: readonly Elevation[], box: 
         depth: p.depth - (p.front ? FRONT : 0),
         draw: () => {
           panel(p, p.paint === "glass" ? "#e3e8ec" : p.paint === "roof" ? "#d9d6d0" : p.paint === "frame" ? INK : "#ffffff", p.paint === "glass" || p.paint === "frame" ? 0.1 : 0.25);
-          if (p.paint === "cladding") hatch(p, p.finish ?? houseFinish);
+          if (p.paint === "cladding") hatch(p, p.finish ?? (p.element === "dormer" && houseFinish ? lightFacing(houseFinish) : houseFinish));
         },
       })),
       ...e.elementRoofs.map((r) => ({ depth: r.depth - (r.front ? FRONT : 0), draw: () => outline(r.points, "#d9d6d0") })),

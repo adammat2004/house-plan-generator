@@ -4,6 +4,7 @@ import { ELEMENT_LIMITS, ELEMENT_ROOFS, EXTERIOR_FINISHES, GABLE_FACINGS, takesW
 import { compassSide, rearSideOf, ridgeAlongX, ridgeAxis, type StreetSide } from "../exterior/facing";
 import { analyzeEnvelope } from "../geometry/envelope";
 import { deriveLevelGeometry } from "../geometry/derive";
+import { DOOR_PRESET } from "../plan/defaults";
 import type { PlanDocument } from "../plan/types";
 import { setExteriorAppearance, type ExteriorChange } from "../project/exterior";
 import { DOOR_COLOURS, EXTERIOR_STYLES, FRAME_FINISHES, ROOF_FINISHES, ROOF_FORMS, type Appearance } from "../project/schema";
@@ -22,7 +23,11 @@ import { frontWindowCommands } from "./frontWindows";
  *
  * Every field is required and nullable, so the schema compiles to a strict
  * structured output; numbers carry no limits there and are clamped here.
+ * The API takes at most 16 nullable fields in one schema.
  */
+
+/** Dormers in photos are mostly one window wide, m. */
+const PHOTO_DORMER = 1.3;
 
 const STREET_SIDES = ["front", "back", "left", "right"] as const;
 
@@ -43,6 +48,8 @@ export const photoReadingSchema = z.object({
   shape: z.enum(["rectangle", "L", "T", "U"]).nullable(),
   /** How wide the front is for the house's depth or height; picks the layout, on Home only. */
   frontage: z.enum(["narrow", "medium", "wide"]).nullable(),
+  /** Where the front door is along the front, as seen from the street; Home only too. */
+  frontDoorAt: z.enum(["left", "centre", "right"]).nullable(),
   style: z.enum(EXTERIOR_STYLES).nullable(),
   roof: z
     .object({
@@ -63,8 +70,8 @@ export const photoReadingSchema = z.object({
   frames: z.enum(FRAME_FINISHES).nullable(),
   frontDoor: z.enum(DOOR_COLOURS).nullable(),
   windows: z.object({ style: z.enum(WINDOW_STYLES), shutters: z.boolean() }).nullable(),
-  /** How many windows the front has on the ground floor and on each floor above, not counting dormers. */
-  frontWindows: z.object({ ground: z.number().int().nullable(), upper: z.number().int().nullable() }),
+  /** How many windows the front has on the ground floor and on each floor above, not counting dormers; 0 when there are none or it can't be told, which leaves the house's own. */
+  frontWindows: z.object({ ground: z.number().int(), upper: z.number().int() }),
   /** "door" is a canopy or small porch over the front door; "wide" runs along much of the front, like a veranda. */
   porch: z.object({ size: z.enum(["door", "wide"]), roof: z.enum(ELEMENT_ROOFS) }).nullable(),
   chimneys: z.array(z.object({ side: z.enum(STREET_SIDES) })),
@@ -177,7 +184,10 @@ export function matchPhoto(document: PlanDocument, appearance: Appearance | unde
   doc.levels.forEach((level, i) => {
     const count = i === 0 ? reading.frontWindows.ground : reading.frontWindows.upper;
     if (!count || count < 1) return;
-    const { commands, made } = frontWindowCommands(level, side("front"), count, reading.windows?.shutters ?? false, `${idPrefix}w${i}-`);
+    const lay = (beside: number) => frontWindowCommands(level, side("front"), count, reading.windows?.shutters ?? false, `${idPrefix}w${i}-`, beside);
+    // Clear of a porch over the door, so its posts don't stand across a window: worth one window fewer.
+    const porch = i === 0 && reading.porch?.size === "door" ? lay((ELEMENT_LIMITS.porch.width.default - DOOR_PRESET.width) / 2) : null;
+    const { commands, made } = porch && porch.commands.length && porch.made >= Math.min(count, lay(0).made) - 1 ? porch : lay(0);
     const floor = i === 0 ? "downstairs" : i === 1 ? "upstairs" : "on the top floor";
     const where = doc.levels.length === 1 ? "across the front" : `across the front ${floor}`;
     if (!run(commands, `Windows ${where}`)) return;
@@ -237,8 +247,8 @@ export function matchPhoto(document: PlanDocument, appearance: Appearance | unde
       // Narrower dormers, then fewer, rather than none on a short roof.
       const top = doc.levels[doc.levels.length - 1];
       const length = deriveLevelGeometry(top).axes.get(wallsFacing(top, facing)[0])?.length ?? 0;
-      const { min, default: usual } = ELEMENT_LIMITS.dormer.width;
-      const widthFor = (k: number) => Math.min(usual, Math.floor(((length - 0.65 * (k + 1)) / k) * 10) / 10);
+      const { min } = ELEMENT_LIMITS.dormer.width;
+      const widthFor = (k: number) => Math.min(PHOTO_DORMER, Math.floor(((length - 0.65 * (k + 1)) / k) * 10) / 10);
       let fits = n;
       while (fits > 1 && widthFor(fits) < min) fits--;
       apply(addDormersOn(doc, `${idPrefix}dormers-`, facing, fits, Math.max(min, widthFor(fits)), reading.dormers.roof), `${fits} dormer${fits > 1 ? "s" : ""} on ${where}`);

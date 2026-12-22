@@ -1,3 +1,4 @@
+import { CURRENT_SCHEMA_VERSION } from "@/domain/plan/schema";
 import { IDBFactory } from "fake-indexeddb";
 import { describe, expect, it, vi } from "vitest";
 import { applyCommand, parsePlanDocumentJson, serializePlanDocument } from "@/domain/commands";
@@ -37,7 +38,7 @@ describe("native JSON files", () => {
 
   it("rejects malformed JSON, unsupported versions and geometrically invalid plans", () => {
     expect(parsePlanDocumentJson("{ not json").ok).toBe(false);
-    const future = parsePlanDocumentJson(JSON.stringify({ ...newHouse(), schemaVersion: 10 }));
+    const future = parsePlanDocumentJson(JSON.stringify({ ...newHouse(), schemaVersion: CURRENT_SCHEMA_VERSION + 1 }));
     expect(future.ok).toBe(false);
     if (!future.ok) expect(future.issues[0].code).toBe("unsupported-version");
     const missing = parsePlanDocumentJson(JSON.stringify({ hello: "world" }));

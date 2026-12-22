@@ -264,6 +264,7 @@ const WALL_COLOUR_WORDS: Record<(typeof WALL_COLOURS)[number], string> = {
   stone_grey: "stone grey",
   sand: "warm sand",
   terracotta: "terracotta",
+  red: "deep barn red",
   charcoal: "charcoal",
   black: "black",
 };

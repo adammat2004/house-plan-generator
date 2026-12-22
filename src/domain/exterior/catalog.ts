@@ -7,7 +7,7 @@
 /** What an outside wall is faced with. */
 export const EXTERIOR_FINISHES = ["white_render", "brick", "timber", "dark_render", "painted_brick", "stone", "weatherboard"] as const;
 /** Curated wall colours for the painted finishes (render, painted brick, weatherboard). No free colour picker, so every house stays tasteful. */
-export const WALL_COLOURS = ["white", "cream", "butter", "sage", "sky", "slate_blue", "stone_grey", "sand", "terracotta", "charcoal", "black"] as const;
+export const WALL_COLOURS = ["white", "cream", "butter", "sage", "sky", "slate_blue", "stone_grey", "sand", "terracotta", "red", "charcoal", "black"] as const;
 
 export const EXTERIOR_FINISH_LABEL: Record<(typeof EXTERIOR_FINISHES)[number], string> = {
   white_render: "Render",
@@ -29,6 +29,7 @@ export const WALL_COLOUR_LABEL: Record<(typeof WALL_COLOURS)[number], string> = 
   stone_grey: "Stone grey",
   sand: "Sand",
   terracotta: "Terracotta",
+  red: "Barn red",
   charcoal: "Charcoal",
   black: "Black",
 };
@@ -58,6 +59,9 @@ export const ELEMENT_LIMITS = {
 
 /** The finishes whose colour can be chosen. */
 export const takesWallColour = (finish: (typeof EXTERIOR_FINISHES)[number]) => finish === "white_render" || finish === "dark_render" || finish === "painted_brick" || finish === "weatherboard";
+
+/** What dormers and the gables of porches are faced with: light painted boards on a brick or stone house, as they're built, else the house's own facing. */
+export const lightFacing = (house: (typeof EXTERIOR_FINISHES)[number]): (typeof EXTERIOR_FINISHES)[number] => (house === "brick" || house === "stone" ? "white_render" : house);
 
 /** Which way a gabled roof's ends face: the street ("front", the ridge running front to back) or the sides (the ridge along the street). Absent: the longer way, as before. */
 export const GABLE_FACINGS = ["front", "sides"] as const;

@@ -383,16 +383,20 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
         }
       }
     } else {
-      // The door leaf, a little open, hinged at its jamb and swinging to its side.
+      // The door leaf, a little open, hinged at its jamb and swinging to its side. With the whole
+      // house up, outside doors are shut: ajar, a front door shows the room behind and not its own colour.
+      const shut = external && !options.cutaway;
+      const ajar = shut ? 0 : DOOR_OPEN;
       const hingeAtStart = o.hinge !== "end";
       const hinge = pointAtParam(axis, hingeAtStart ? s0 : s1);
       const side = o.swingSide === "right" ? -1 : 1;
       const along = hingeAtStart ? 1 : -1;
       const toward = { x: axis.dir.x * along, y: axis.dir.y * along };
       const n = { x: axis.normal.x * side, y: axis.normal.y * side };
-      const d = { x: toward.x * Math.cos(DOOR_OPEN) + n.x * Math.sin(DOOR_OPEN), y: toward.y * Math.cos(DOOR_OPEN) + n.y * Math.sin(DOOR_OPEN) };
+      const d = { x: toward.x * Math.cos(ajar) + n.x * Math.sin(ajar), y: toward.y * Math.cos(ajar) + n.y * Math.sin(ajar) };
       const w = s1 - s0;
-      const base = { x: hinge.x + n.x * (t / 2), y: hinge.y + n.y * (t / 2) };
+      const inset = shut ? 0 : t / 2;
+      const base = { x: hinge.x + n.x * inset, y: hinge.y + n.y * inset };
       out.push({
         kind: "door",
         center: { x: base.x + (d.x * w) / 2, y: base.y + (d.y * w) / 2 },

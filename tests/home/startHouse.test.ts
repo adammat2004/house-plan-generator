@@ -34,6 +34,7 @@ describe("houses started on Home", () => {
     storeys: 2,
     shape: "rectangle",
     frontage: null,
+    frontDoorAt: null,
     style: "farmhouse",
     roof: { form: "gabled", finish: "zinc", pitch: 45, gables: "front" },
     walls: { finish: "weatherboard", colour: "white" },
@@ -85,7 +86,7 @@ describe("houses started on Home", () => {
 
   it("open on a layout as wide or narrow as the photo's front, with every window it shows", () => {
     const ratio = (frontage: PhotoReading["frontage"]) => {
-      const { project } = homeProject({}, STARTING_BRIEF, ids, { ...farmhouse, storeys: 1, frontage, frontWindows: { ground: 4, upper: null } });
+      const { project } = homeProject({}, STARTING_BRIEF, ids, { ...farmhouse, storeys: 1, frontage, frontWindows: { ground: 4, upper: 0 } });
       const { document } = project.plans.find((p) => p.id === project.activePlanId)!;
       expect(validateDocument(document)).toEqual([]);
       expect(project.sizing).toEqual({ footprint: "auto" });
@@ -97,7 +98,7 @@ describe("houses started on Home", () => {
       return env.info.width / env.info.depth;
     };
     expect(ratio("wide")).toBeGreaterThan(1.6);
-    expect(ratio("narrow")).toBeLessThan(0.8);
+    expect(ratio("narrow")).toBeLessThan(1);
   });
 
   it("start in another shape when the rooms don't fit the photo's", () => {

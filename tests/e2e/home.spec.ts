@@ -185,6 +185,7 @@ test.describe("Home screen and project library", () => {
       storeys: 2,
       shape: "rectangle",
       frontage: null,
+      frontDoorAt: null,
       style: "farmhouse",
       roof: { form: "gabled", finish: "zinc", pitch: 45, gables: "front" },
       walls: { finish: "weatherboard", colour: "white" },
