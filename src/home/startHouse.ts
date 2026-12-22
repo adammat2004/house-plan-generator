@@ -3,7 +3,9 @@
 import type { AgentPhoto } from "@/domain/agent/request";
 import { matchPhoto, photoReadingSchema, type PhotoReading } from "@/domain/agent/photoMatch";
 import { runAll } from "@/domain/agent/exteriorTools";
+import { frontDoorCommands, hasFrontDoor } from "@/domain/agent/frontDoor";
 import { houseBriefSchema, type HouseBrief } from "@/domain/brief/schema";
+import { analyzeEnvelope } from "@/domain/geometry/envelope";
 import { LIMITS } from "@/domain/plan/defaults";
 import type { PlanDocument } from "@/domain/plan/types";
 import { projectFromRooms } from "@/domain/project/fromRooms";
@@ -78,6 +80,44 @@ function raiseTo(document: PlanDocument, floors: number, idPrefix: string): Plan
   return raised.ok ? raised.document : document;
 }
 
+/** The depths a wide-fronted house is tried at, m: the shallower it is, the wider its rooms make it. */
+const WIDE_DEPTHS = [8, 9, 10];
+
+const proportion = (document: PlanDocument): number => {
+  const env = analyzeEnvelope(document.levels[0]);
+  return env.ok ? env.info.width / env.info.depth : 1;
+};
+
+/** The layouts for a brief, opened on the one whose front is as wide or narrow as the photo's. */
+function planFor(brief: HouseBrief, options: Parameters<typeof projectFromRooms>[1], reading?: PhotoReading | null): ReturnType<typeof projectFromRooms> {
+  const frontage = reading?.frontage;
+  let made: ReturnType<typeof projectFromRooms> | null = null;
+  if (frontage === "wide") {
+    for (const maxDepth of WIDE_DEPTHS) {
+      const wide = projectFromRooms(brief, { ...options, plot: { maxDepth } });
+      if (!wide.ok) continue;
+      // The depth was only to shape the house: nobody's plot is that shallow, so it isn't kept.
+      made = { ok: true, project: { ...wide.project, sizing: { footprint: "auto" } } };
+      break;
+    }
+  }
+  made ??= projectFromRooms(brief, options);
+  if (!made.ok || !reading) return made;
+  const plans = made.project.plans.map((p, i) => (p.origin.kind === "generated" ? { ...p, document: withFrontDoor(p.document, `${options.idPrefix}front${i}-`) } : p));
+  const layouts = plans.filter((p) => p.origin.kind === "generated");
+  const sign = frontage === "wide" ? 1 : frontage === "narrow" ? -1 : 0;
+  // A door on the front first, then the photo's proportions; the planner's order settles the rest.
+  const score = (p: (typeof layouts)[number]) => (hasFrontDoor(p.document.levels[0]) ? 100 : 0) + sign * proportion(p.document);
+  const best = layouts.reduce((a, b) => (score(b) > score(a) + 1e-6 ? b : a), layouts[0]);
+  return { ok: true, project: { ...made.project, plans, activePlanId: best?.id ?? made.project.activePlanId } };
+}
+
+/** The layout with a door on the street side: a photo is of a front, and a wide layout's own way in is at its end. */
+function withFrontDoor(document: PlanDocument, idPrefix: string): PlanDocument {
+  const made = runAll(document, frontDoorCommands(document.levels[0], `${idPrefix}door`), idPrefix);
+  return made.ok ? made.document : document;
+}
+
 const FLOOR_WORDS = ["", "one floor", "two floors", "three floors"];
 
 /** The project for a Home start, before it's saved: pure apart from ids and time, so it can be tested. */
@@ -89,7 +129,10 @@ export function homeProject(start: Pick<HomeStart, "preset">, brief: HouseBrief,
     ...(reading?.shape ? { houseShape: reading.shape } : {}),
   };
   const name = start.preset ? `${EXTERIOR_PRESETS[start.preset].label} house` : DRAFT_NAME;
-  const made = projectFromRooms(sized, { ...ids, name, count: LAYOUTS });
+  let made = planFor(sized, { ...ids, name, count: LAYOUTS }, reading);
+  // The rooms may not go in the photo's outline: a house in another shape beats none.
+  const reshaped = !made.ok && !!reading?.shape;
+  if (reshaped) made = planFor({ ...sized, houseShape: brief.houseShape }, { ...ids, name, count: LAYOUTS }, reading);
   if (!made.ok) throw new Error(made.message);
   const appearance = start.preset ? applyExteriorPreset(NEW_PROJECT_APPEARANCE, start.preset) : NEW_PROJECT_APPEARANCE;
   if (!reading) return { project: { ...made.project, appearance } };
@@ -101,6 +144,7 @@ export function homeProject(start: Pick<HomeStart, "preset">, brief: HouseBrief,
   const built = active.document.levels.length;
   // Floors are matched by making the house with them, so that's only a gap when there are too many.
   const skipped = active.skipped.filter((s) => !s.startsWith("the photo's house has"));
+  if (reshaped) skipped.unshift(`the photo's ${reading.shape === "rectangle" ? "plain rectangular" : `${reading.shape}-shaped`} outline (these rooms don't fit in one)`);
   if (built > 2) skipped.unshift("rooms on the top floor (it's empty, ready to divide up)");
   if (reading.storeys && reading.storeys > built) skipped.unshift(`the photo's house has ${reading.storeys} floors; houses here have at most ${LIMITS.maxLevels}`);
   return {

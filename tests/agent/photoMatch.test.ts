@@ -34,6 +34,7 @@ const reading = (patch: Partial<PhotoReading> = {}): PhotoReading => ({
   summary: "A brick farmhouse.",
   storeys: 2,
   shape: null,
+  frontage: null,
   style: "farmhouse",
   roof: { form: "gabled", finish: "slate", pitch: 45, gables: "sides" },
   walls: { finish: "brick", colour: null },
@@ -42,6 +43,7 @@ const reading = (patch: Partial<PhotoReading> = {}): PhotoReading => ({
   frames: "black",
   frontDoor: "red",
   windows: { style: "sash", shutters: true },
+  frontWindows: { ground: null, upper: null },
   porch: { size: "door", roof: "gabled" },
   chimneys: [{ side: "left" }],
   dormers: null,
@@ -100,6 +102,44 @@ describe("matching a photo", () => {
     expect(out.document.levels[1].walls[east].finish).toBe("timber");
     expect(walls(out.document, 0).every((w) => !w.finish)).toBe(true);
     expect(out.matched).toContain("timber upstairs on the right side");
+  });
+
+  it("lays out the front windows as the photo has them, evenly and clear of the door, and once is enough", () => {
+    const front = (doc: PlanDocument, i: number) => {
+      const env = analyzeEnvelope(doc.levels[i]);
+      if (!env.ok) throw new Error(env.message);
+      return Object.values(doc.levels[i].openings).filter((o) => o.wallId === env.info.sides.south).sort((a, b) => a.offset - b.offset);
+    };
+    const asked = reading({ frontWindows: { ground: 4, upper: 5 }, porch: null, chimneys: [] });
+    const once = matchPhoto(house(), NEW_PROJECT_APPEARANCE, asked, "w-");
+    expect(validateDocument(once.document)).toEqual([]);
+    expect(front(once.document, 0).map((o) => o.kind).sort()).toEqual(["door", "window", "window", "window", "window"]);
+    expect(front(once.document, 1)).toHaveLength(5);
+    expect(front(once.document, 1).every((o) => o.kind === "window" && o.style === "sash" && o.shutters)).toBe(true);
+    const centres = front(once.document, 1).map((o) => o.offset + o.width / 2);
+    const gaps = centres.slice(1).map((c, i) => c - centres[i]);
+    expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThan(0.05);
+    expect(once.matched).toEqual(expect.arrayContaining(["4 windows across the front downstairs", "5 windows across the front upstairs"]));
+    const twice = matchPhoto(once.document, once.appearance, asked, "x-");
+    expect(front(twice.document, 0).map((o) => o.offset)).toEqual(front(once.document, 0).map((o) => o.offset));
+    // A count the photo doesn't show leaves the windows alone.
+    expect(front(matchPhoto(house(), NEW_PROJECT_APPEARANCE, reading(), "y-").document, 0)).toHaveLength(2);
+  });
+
+  it("makes dormers narrower, then fewer, to fit a short roof", () => {
+    const hipped = { roof: { form: "hipped" as const, finish: "slate" as const, pitch: 40, gables: null }, porch: null, chimneys: [], dormers: { side: "front" as const, count: 3, roof: "gabled" as const } };
+    const seven = matchPhoto(newHouse(7.2, 9), NEW_PROJECT_APPEARANCE, reading(hipped), "n-");
+    expect(elements(seven.document)).toHaveLength(3);
+    expect(seven.matched).toContain("3 dormers on the front");
+    const five = matchPhoto(newHouse(4.6, 6), NEW_PROJECT_APPEARANCE, reading(hipped), "o-");
+    expect(elements(five.document)).toHaveLength(2);
+    expect(five.skipped).toContain("all 3 dormers on the front (2 fit this roof)");
+  });
+
+  it("says when a long house can't turn its gables, rather than claiming it did", () => {
+    const deep = matchPhoto(newHouse(7, 15), NEW_PROJECT_APPEARANCE, reading({ roof: { form: "gabled", finish: "tile", pitch: 45, gables: "sides" } }), "g-");
+    expect(deep.matched[0]).toBe("a 45° gabled tile roof");
+    expect(deep.skipped).toContain("the gables at the sides (this house is too deep for them)");
   });
 
   it("names sides from the street, wherever the garden is", () => {

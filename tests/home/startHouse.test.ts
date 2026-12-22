@@ -33,6 +33,7 @@ describe("houses started on Home", () => {
     summary: "A white two-storey farmhouse with a red door.",
     storeys: 2,
     shape: "rectangle",
+    frontage: null,
     style: "farmhouse",
     roof: { form: "gabled", finish: "zinc", pitch: 45, gables: "front" },
     walls: { finish: "weatherboard", colour: "white" },
@@ -41,6 +42,7 @@ describe("houses started on Home", () => {
     frames: "black",
     frontDoor: "red",
     windows: { style: "grid", shutters: false },
+    frontWindows: { ground: 2, upper: 3 },
     porch: { size: "wide", roof: "flat" },
     chimneys: [],
     dormers: null,
@@ -79,6 +81,30 @@ describe("houses started on Home", () => {
     }
     expect(photo?.matched[0]).toBe("three floors");
     expect(photo?.skipped).toEqual(["rooms on the top floor (it's empty, ready to divide up)", "a garage door"]);
+  });
+
+  it("open on a layout as wide or narrow as the photo's front, with every window it shows", () => {
+    const ratio = (frontage: PhotoReading["frontage"]) => {
+      const { project } = homeProject({}, STARTING_BRIEF, ids, { ...farmhouse, storeys: 1, frontage, frontWindows: { ground: 4, upper: null } });
+      const { document } = project.plans.find((p) => p.id === project.activePlanId)!;
+      expect(validateDocument(document)).toEqual([]);
+      expect(project.sizing).toEqual({ footprint: "auto" });
+      const env = analyzeEnvelope(document.levels[0]);
+      if (!env.ok) throw new Error(env.message);
+      const front = new Set(env.info.wallsFacing.south);
+      expect(Object.values(document.levels[0].openings).filter((o) => o.kind === "window" && front.has(o.wallId)).length).toBe(4);
+      expect(Object.values(document.levels[0].openings).filter((o) => o.kind === "door" && front.has(o.wallId)).length).toBe(1);
+      return env.info.width / env.info.depth;
+    };
+    expect(ratio("wide")).toBeGreaterThan(1.6);
+    expect(ratio("narrow")).toBeLessThan(0.8);
+  });
+
+  it("start in another shape when the rooms don't fit the photo's", () => {
+    // Two storeys in a T don't fit the starting rooms.
+    const { project, photo } = homeProject({}, STARTING_BRIEF, ids, { ...farmhouse, shape: "T" });
+    expect(project.plans.find((p) => p.id === project.activePlanId)!.document.levels).toHaveLength(2);
+    expect(photo?.skipped).toContain("the photo's T-shaped outline (these rooms don't fit in one)");
   });
 
   it("stop at three floors and say so for a taller house", () => {
