@@ -187,10 +187,11 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
       else if (start === "rooms" || start === "requirements" || start === "generate") editor.setWorkspace("brief");
       else if (start === "review" && stepAvailable(editorStores.project.getState(), "review")) editor.setWorkspace("review");
       else if (start === "concepts" || start === "explore" || (!start && roomsFirst && hasLayouts)) {
-        // Layouts, with the recommended one in focus (the page picks it).
+        // Layouts. New ones have the recommended one in focus (the page picks it); a reopened project has the
+        // layout it was left on, so Exterior, Interior and Edit plan carry on with the same house.
         editor.setWorkspace("design");
         editor.setDesignView("board");
-        editor.setDesigner({ focusPlanId: null });
+        editor.setDesigner({ focusPlanId: start ? null : result.project.activePlanId });
       } else if (!start && roomsFirst) editor.setWorkspace("brief");
       // The start choice applies once: a reload opens the project as it now is.
       if (start) window.history.replaceState(window.history.state, "", `/editor?project=${encodeURIComponent(projectId)}`);
