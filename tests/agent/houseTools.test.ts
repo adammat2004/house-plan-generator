@@ -166,13 +166,13 @@ describe("replan_house", () => {
     expect(missingFurniture(doc, doc)).toEqual([]);
   });
 
-  it("add_floor moves the brief on, and says when the new walls don't match the ones below", () => {
+  it("add_floor moves the brief on, and carries a stone front up", () => {
     let doc = made();
     const plain = changed(call(doc, "add_floor", {}));
     expect(plain.brief).toMatchObject({ storeys: 2, bedrooms: countRooms(plain.document).bedrooms });
-    expect(plain.summary).not.toContain("main finish");
     doc = changed(call(doc, "set_wall_finish", { side: "south", finish: "stone" })).document;
-    expect(changed(call(doc, "add_floor", {})).summary).toContain("have the house's main finish");
+    const top = changed(call(doc, "add_floor", {})).document.levels[1];
+    expect(wallsFacing(top, "south").map((id) => top.walls[id].finish)).toEqual(["stone"]);
   });
 
   it("turns away a misnamed field instead of planning without it", () => {

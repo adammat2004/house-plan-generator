@@ -3,7 +3,7 @@
 import type { AgentPhoto } from "@/domain/agent/request";
 import { matchPhoto, photoReadingSchema, type PhotoReading } from "@/domain/agent/photoMatch";
 import { houseBriefSchema, type HouseBrief } from "@/domain/brief/schema";
-import { addFilledFloor } from "@/domain/design/fillFloor";
+import { addFilledFloor, isBareFloor } from "@/domain/design/fillFloor";
 import { LIMITS } from "@/domain/plan/defaults";
 import type { PlanDocument } from "@/domain/plan/types";
 import { projectFromRooms } from "@/domain/project/fromRooms";
@@ -114,7 +114,7 @@ export function homeProject(start: Pick<HomeStart, "preset">, brief: HouseBrief,
   // Floors are matched by making the house with them, so that's only a gap when there are too many.
   const skipped = active.skipped.filter((s) => !s.startsWith("the photo's house has"));
   if (reshaped) skipped.unshift(`the photo's ${reading.shape === "rectangle" ? "plain rectangular" : `${reading.shape}-shaped`} outline (these rooms don't fit in one)`);
-  if (built > 2) skipped.unshift("rooms on the top floor (it's empty, ready to divide up)");
+  if (built > 2 && isBareFloor(active.document.levels[built - 1])) skipped.unshift("rooms on the top floor (it's empty, ready to divide up)");
   if (reading.storeys && reading.storeys > built) skipped.unshift(`the photo's house has ${reading.storeys} floors; houses here have at most ${LIMITS.maxLevels}`);
   return {
     project: { ...made.project, plans, appearance: active.appearance },
