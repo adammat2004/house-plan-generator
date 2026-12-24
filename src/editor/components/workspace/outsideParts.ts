@@ -3,6 +3,7 @@ import { extensionById } from "@/domain/exterior/extensions";
 import { ELEMENT_LABEL, ELEMENT_LIMITS } from "@/domain/exterior/catalog";
 import type { ElementKind, Id, NewElement, Opening, PlanDocument, SectionRoof } from "@/domain/plan/types";
 import { houseAxes, newExtensionWidth } from "../../rendering/three/extensionDrag";
+import { dormerShows } from "../../rendering/three/dormerFit";
 import type { PartChange } from "../../rendering/three/viewer";
 import { editor, editorStores } from "../../state/editor";
 import { newIdPrefix } from "../../state/ids";
@@ -105,6 +106,14 @@ export function dormerProblem(): string | null {
   return roofForm === "hipped" || roofForm === "gabled" ? null : "Dormers need a pitched roof. Pick a hipped or gabled roof under Whole house first.";
 }
 
+const NO_SLOPE = "A dormer needs a roof slope above the wall, and this is a gable end or has none. Try another side.";
+
+/** Whether a dormer here would show on the roof as it is now. */
+export function dormerShowsAt(at: { wallId: Id; offset: number; width: number }): boolean {
+  const look = editorStores.project.getState().appearance;
+  return !!look && dormerShows(editor.current(), look, at);
+}
+
 /** Picks a door or window: its floor comes on show, and it's selected. */
 export function pickOpening(plan: PlanDocument, openingId: Id) {
   const level = plan.levels.find((l) => l.openings[openingId]);
@@ -138,11 +147,13 @@ function commandFor(change: PartChange): PlanCommand {
 
 /** Null when the move or addition would be accepted, else why not, in words. */
 export function checkPart(change: PartChange): string | null {
-  if (change.kind === "add" && change.element === "dormer") {
-    const why = dormerProblem();
+  const plan = editor.current();
+  const moved = change.kind === "move" ? plan.levels.map((l) => l.elements?.[change.elementId]).find(Boolean) : undefined;
+  if ((change.kind === "add" && change.element === "dormer") || (change.kind === "move" && moved?.kind === "dormer")) {
+    const why = dormerProblem() ?? (dormerShowsAt({ ...change.spot, width: change.kind === "add" ? change.width : moved!.width }) ? null : NO_SLOPE);
     if (why) return why;
   }
-  const result = applyCommand(editor.current(), commandFor(change));
+  const result = applyCommand(plan, commandFor(change));
   return result.ok ? null : (result.issues[0]?.message ?? "That doesn't fit there.");
 }
 
@@ -172,15 +183,12 @@ export function commitPart(change: PartChange): string | null {
 /** "Porch on the front wall" and the like. */
 export const partLabel = (kind: ElementKind, wallName: string | null) => (wallName ? `${ELEMENT_LABEL[kind]} on the ${wallName.toLowerCase()}` : ELEMENT_LABEL[kind]);
 
-/** A storey on top, its windows lined up over the floor below and the dormers carried up into its roof. Null when done, else why not. */
+/** A storey on top with its rooms and stairs, its windows lined up over the floor below and the dormers carried up into its roof. Null when done, else why not. */
 export function addStorey(): string | null {
-  const result = editor.dispatch({ type: "addLevel", lineUp: true });
+  const result = editor.addFloor();
   if (!result.ok) return result.issues[0]?.message ?? "Another storey doesn't fit.";
-  const plan = editor.current();
-  const added = plan.levels[plan.levels.length - 1];
   editor.select(null);
   editor.setActiveLevel(null);
-  editor.notify("success", `Added the ${added.name.toLowerCase()}, with windows over the ones below. Undo to take it off.`);
   return null;
 }
 

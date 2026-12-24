@@ -2,10 +2,11 @@ import { downloadProject, downloadUrl, projectFileName } from "@/persistence/jso
 import { assessHouse } from "@/domain/design/analysis";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
 import { exportPlanLook } from "../../rendering/konva/exportStage";
-import { composePresentation } from "../../rendering/presentation";
+import { composePresentation, presentationLayout } from "../../rendering/presentation";
 import { buildGarden } from "../../rendering/scene/garden";
 import { worldToScreen } from "../../viewport/viewport";
 import { exportModel, snapshot3d, whenFurnitureReady, whenViewerReady } from "../../rendering/three/registry";
+import { DEFAULT_APPEARANCE } from "@/domain/project/schema";
 import { editor, editorStores } from "../../state/editor";
 import { in3d, projectDocument } from "../../state/stores";
 
@@ -62,8 +63,31 @@ export async function furnishedPlanImage(): Promise<{ url: string; pixelRatio: n
   return url ? { url, pixelRatio } : null;
 }
 
+const loadImage = async (url: string) => {
+  const image = new Image();
+  image.src = url;
+  await image.decode();
+  return image;
+};
+
+/** The house from the street at the size the page gives it, or null where 3D can't be drawn. */
+async function houseImage(size: { width: number; height: number }): Promise<HTMLImageElement | null> {
+  const { renderStillBlob } = await import("../../rendering/three/stills");
+  // Big enough to stay sharp, without asking more of the graphics card than the PDF does.
+  const k = Math.min(1, 2000 / size.width);
+  const appearance = { ...DEFAULT_APPEARANCE, ...editorStores.project.getState().appearance };
+  const blob = await renderStillBlob(editor.current(), { kind: "exterior" }, { width: Math.round(size.width * k), height: Math.round(size.height * k), appearance, quality: 0.92 }).catch(() => null);
+  if (!blob) return null;
+  const url = URL.createObjectURL(blob);
+  try {
+    return await loadImage(url);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 /**
- * The plan in its garden, cropped to the plot, on a page with the
+ * The house from the street and its plan in the garden, cropped to the plot, on a page with the
  * project's name, the plan's size and rooms, the date and a scale bar. As
  * on screen otherwise: the floor on show, its labels and the compass.
  */
@@ -83,9 +107,9 @@ export async function exportPresentationPng() {
     return;
   }
   const { url, pixelRatio } = furnished;
-  const image = new Image();
-  image.src = url;
-  await image.decode();
+  editor.notify("info", "Making the image…");
+  const image = await loadImage(url);
+  const picture = await houseImage(presentationLayout(image).house);
   const meta = p.plans.find((x) => x.id === p.activePlanId);
   const planName = meta ? (meta.origin.kind === "generated" && meta.origin.title ? meta.origin.title : meta.label) : "";
   const house = assessHouse(plan);
@@ -99,7 +123,7 @@ export async function exportPresentationPng() {
       new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }),
     ].join(" · "),
     metresPerPixel: 1 / (viewport.scale * pixelRatio),
-  });
+  }, picture);
   if (!page) {
     editor.notify("error", "The plan isn't ready to export yet.");
     return;

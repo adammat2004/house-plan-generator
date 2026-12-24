@@ -3,7 +3,7 @@ import type { CameraPose } from "./roomCamera";
 
 /**
  * Moves the house's front camera to another side. The front pose looks across
- * a corner from the garden; "rear" stands on the opposite corner, and
+ * a corner from the street; "rear" stands on the opposite corner, in the garden, and
  * "aerial" pulls back and climbs so the roof and plot are in view.
  */
 export function exteriorAnglePose(pose: CameraPose, angle: ExteriorAngle = "front"): CameraPose {

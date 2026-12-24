@@ -46,13 +46,25 @@ describe("3D model of a house of several floors", () => {
       expect(s.z0).toBeCloseTo(2.4, 9);
       expect(s.height).toBeCloseTo(0.3, 9);
     }
-    const env = analyzeEnvelope(floor(doc, 1));
-    expect(slabs.reduce((sum, s) => sum + area(s), 0)).toBeCloseTo((env.ok ? env.info.grossArea : 0) - holeArea, 6);
+    // Within the outside walls, which carry on up past it (8 × 10 m outside, walls 0.3 m thick).
+    expect(slabs.reduce((sum, s) => sum + area(s), 0)).toBeCloseTo(7.4 * 9.4 - holeArea, 6);
 
     // The upstairs floor has the stairwell cut out of it.
     const upstairs = model.floors.find((f) => f.levelId === floor(doc, 1).id)!;
     expect(upstairs.polygons.reduce((sum, p) => sum + polygonArea(p), 0)).toBeCloseTo(upstairs.area - holeArea, 6);
     expect(model.boxes.filter((b) => b.kind === "balustrade").length).toBeGreaterThan(0);
+  });
+
+  it("carries each wall's own facing up past the floor above it", () => {
+    let doc = twoStorey();
+    const env = analyzeEnvelope(floor(doc, 0));
+    const front = env.ok ? env.info.sides.south : "";
+    doc = apply(doc, { type: "setWallFinish", wallIds: [front], finish: "stone", colour: null });
+    const edge = buildBuildingModel(doc, OPTIONS).boxes.filter((b) => b.kind === "wall" && Math.abs(b.z0 - 2.4) < 1e-9 && Math.abs(b.height - 0.3) < 1e-9);
+    expect(edge).toHaveLength(4);
+    const south = edge.filter((b) => b.outward!.y === -1);
+    expect(south.map((b) => [b.wallId, b.finish?.exterior, b.length])).toEqual([[front, "stone", 8]]);
+    expect(edge.filter((b) => b.outward!.y !== -1).every((b) => !b.finish)).toBe(true);
   });
 
   it("builds the stairs step by step up to the floor above", () => {

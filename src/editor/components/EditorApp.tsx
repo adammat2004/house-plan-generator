@@ -115,9 +115,16 @@ async function sendStartMessage(projectId: string) {
     assistant.show(PHOTO_ONLY_REQUEST, reply, { ...(matchedPhoto.photo ? { photo: matchedPhoto.photo } : {}), changes: matchedPhoto.matched, unsupported: matchedPhoto.skipped });
   }
   if (!message.text) return;
+  const { note } = message;
+  if (note) assistant.store.setState({ opening: { projectId, text: note } });
+  if (editorStores.session.getState().readOnly) {
+    // No chat on a phone, so the look someone described has to wait.
+    editor.notify("info", `${note ? `${note} ` : ""}The chat and room changes need a computer; here you can pick a look for the outside.`);
+    return;
+  }
   const available = assistant.store.getState().available === "yes" || (await assistant.checkAvailable());
   if (!available) {
-    editor.notify("info", "The AI assistant isn't set up here, so your description wasn't sent. Change the outside from the panel on the right.");
+    editor.notify("info", note ?? "The AI assistant isn't set up here, so what you typed wasn't sent. Change the outside from the panel on the right.");
     return;
   }
   await askWithPhoto(message.text, matchedPhoto ? undefined : message.photo);
@@ -410,8 +417,8 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
         )}
         <ReadOnlyNote />
         <NoticeToast />
-        <BackupReminder />
       </main>
+      <BackupReminder />
       {refining && !phone && <VersionsBar />}
       </div>
       {mode === "exterior" && refining && <ExteriorPanel />}

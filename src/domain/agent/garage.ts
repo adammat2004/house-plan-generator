@@ -28,7 +28,8 @@ export type GarageOutcome = { ok: true; document: PlanDocument; roomId: Id } | {
 /** The house's garages: rooms with a garage door of their own. */
 export const hasGarageDoor = (level: Level): boolean => Object.values(level.openings).some((o) => o.kind === "door" && o.garage);
 
-const darkRooms = (level: Level): Set<Id> => {
+/** Rooms that need daylight and have no window. */
+export const darkRooms = (level: Level): Set<Id> => {
   const lit = new Set(windowRooms(level).values());
   return new Set(Object.values(level.rooms).filter((r) => DAYLIT.includes(r.type) && !lit.has(r.id)).map((r) => r.id));
 };

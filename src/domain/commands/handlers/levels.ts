@@ -77,6 +77,12 @@ export function addLevel(doc: PlanDocument, cmd: AddLevel, ids: IdSource): PlanD
     },
     ids,
   );
+  // Each wall goes up in the facing it has below.
+  top.envelope.wallIds.forEach((id, i) => {
+    const { finish, finishColour } = top.walls[id];
+    const wall = level.walls[level.envelope.wallIds[i]];
+    level.walls[wall.id] = { ...wall, ...(finish ? { finish } : {}), ...(finishColour ? { finishColour } : {}) };
+  });
   if (!cmd.lineUp) return { ...doc, levels: [...doc.levels, level] };
   const [below, above] = lineUp(top, level, ids);
   return { ...doc, levels: [...doc.levels.slice(0, -1), below, above] };
