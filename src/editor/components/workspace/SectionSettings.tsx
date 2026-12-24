@@ -2,7 +2,8 @@
 
 import { EXTENSION_LIMITS, EXTERIOR_FINISH_LABEL, EXTERIOR_FINISHES, SECTION_PITCH, SECTION_ROOF_FINISHES, SECTION_ROOF_FORMS, SECTION_ROOF_LABEL, sectionRoofFinish, takesWallColour, WALL_COLOUR_LABEL, WALL_COLOURS } from "@/domain/exterior/catalog";
 import { extensionReach, type ExtensionParts, type Wing } from "@/domain/exterior/extensions";
-import { countedParts, inWords } from "@/domain/exterior/hidden";
+import { countedParts } from "@/domain/exterior/hidden";
+import { inWords } from "@/domain/words";
 import type { ExtensionChanges } from "@/domain/commands";
 import type { Level, PlanDocument, SectionRoof, SectionRoofForm, WallColour, WallFinish } from "@/domain/plan/types";
 import { DEFAULT_APPEARANCE } from "@/domain/project/schema";

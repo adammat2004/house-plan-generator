@@ -14,6 +14,8 @@ export interface StartMessage {
   photo?: AgentPhoto;
   /** A photo Home already read and matched: what was matched and what wasn't, to show as the chat's opening. */
   matchedPhoto?: { photo?: AgentPhoto; summary: string; matched: string[]; skipped: string[] };
+  /** What the rooms were made from when the AI couldn't read the description, to tell them. */
+  note?: string;
 }
 
 /** What the chat is asked when only a photo was added. */
@@ -39,8 +41,8 @@ export function saveStartMessage(projectId: string, message: StartMessage): void
   } catch {
     try {
       // Without the photos, which are what's large.
-      const { text, matchedPhoto } = message;
-      sessionStorage.setItem(key(projectId), JSON.stringify({ ...(text ? { text } : {}), ...(matchedPhoto ? { matchedPhoto: { ...matchedPhoto, photo: undefined } } : {}) }));
+      const { text, matchedPhoto, note } = message;
+      sessionStorage.setItem(key(projectId), JSON.stringify({ ...(text ? { text } : {}), ...(note ? { note } : {}), ...(matchedPhoto ? { matchedPhoto: { ...matchedPhoto, photo: undefined } } : {}) }));
     } catch {
       // Storage blocked: the project still opens, without its first message.
     }
@@ -58,12 +60,13 @@ export function takeStartMessage(projectId: string): StartMessage | null {
   }
   if (!raw) return null;
   try {
-    const value = JSON.parse(raw) as { text?: unknown; photo?: unknown; matchedPhoto?: unknown };
+    const value = JSON.parse(raw) as { text?: unknown; photo?: unknown; matchedPhoto?: unknown; note?: unknown };
     const text = typeof value.text === "string" && value.text.trim() ? value.text : undefined;
     const photo = agentPhotoSchema.safeParse(value.photo);
     const matched = matchedPhotoSchema.safeParse(value.matchedPhoto);
     if (!text && !matched.success) return null;
-    return { ...(text ? { text } : {}), ...(photo.success ? { photo: photo.data } : {}), ...(matched.success ? { matchedPhoto: matched.data } : {}) };
+    const note = typeof value.note === "string" && value.note.trim() ? value.note : undefined;
+    return { ...(text ? { text } : {}), ...(note ? { note } : {}), ...(photo.success ? { photo: photo.data } : {}), ...(matched.success ? { matchedPhoto: matched.data } : {}) };
   } catch {
     return null;
   }

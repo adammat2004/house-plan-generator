@@ -47,6 +47,8 @@ export interface AssistantState {
   running: boolean;
   /** Whether the server has an AI key: "no" shows the unavailable state. */
   available: "unknown" | "yes" | "no";
+  /** What a project's chat opens by saying: how its rooms were made when the AI couldn't read the description. */
+  opening: { projectId: Id; text: string } | null;
 }
 
 /** Where a turn's changes stand against the plan as it is now. */
@@ -71,7 +73,7 @@ export function createAssistant(
   /** The tab the user is in and what they've picked, sent with each turn. */
   contextOf?: () => AgentContext | null,
 ) {
-  const store = createStore<AssistantState>(() => ({ turns: [], running: false, available: "unknown" }));
+  const store = createStore<AssistantState>(() => ({ turns: [], running: false, available: "unknown", opening: null }));
   let nextTurn = 1;
   let nextStep = 1;
 
