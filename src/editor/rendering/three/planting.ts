@@ -1,0 +1,462 @@
+import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { pointInPolygon, type MultiPolygon } from "@/domain/geometry/polygons";
+import type { Garden } from "../scene/garden";
+import { CUTOUT_LAYER } from "./picture";
+import { random } from "./materialTextures";
+
+/**
+ * The garden's planting in 3D: trees and hedges made of small cards of
+ * leaves, and a lawn of grass blades. Everything is drawn and placed here
+ * from fixed random sequences, so a garden looks the same each time, and
+ * none of it can be clicked: the house behind it can.
+ */
+
+type RGB = [number, number, number];
+
+const LEAF = 512;
+const BARK = "#6a5d4f";
+/** Blades of grass are planted this densely, tufts per m², up to a limit for big plots. */
+const TUFTS = 70;
+const TUFT_LIMIT = 42000;
+
+/** A spray of leaves: what they look like, and (in white) their shape. */
+function leafTextures(): { map: THREE.Texture; alphaMap: THREE.Texture; dense: THREE.Texture } | null {
+  if (typeof document === "undefined") return null;
+  const make = () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = LEAF;
+    return canvas.getContext("2d");
+  };
+  const [colour, shape, dense] = [make(), make(), make()];
+  if (!colour || !shape || !dense) return null;
+  const rnd = random(211);
+  colour.fillStyle = "#6f8350";
+  colour.fillRect(0, 0, LEAF, LEAF);
+  shape.fillStyle = "#000";
+  shape.fillRect(0, 0, LEAF, LEAF);
+  dense.fillStyle = "#36452a";
+  dense.fillRect(0, 0, LEAF, LEAF);
+  const outline = (g: CanvasRenderingContext2D, l: number, w: number) => {
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.bezierCurveTo(l * 0.25, -w, l * 0.7, -w * 0.8, l, 0);
+    g.bezierCurveTo(l * 0.7, w * 0.8, l * 0.25, w, 0, 0);
+  };
+  const paint = (g: CanvasRenderingContext2D, l: number, w: number, tone: number) => {
+    outline(g, l, w);
+    const light = 40 + tone * 16;
+    g.fillStyle = `hsl(${84 + tone * 14} ${27 + tone * 8}% ${light}%)`;
+    g.fill();
+    // One half of the leaf catches less light, either side of its rib.
+    g.save();
+    g.clip();
+    g.fillStyle = "rgba(20, 34, 10, 0.2)";
+    g.fillRect(0, 0, l, w * 2);
+    g.restore();
+    g.strokeStyle = "rgba(226, 232, 180, 0.35)";
+    g.lineWidth = 1.2;
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.lineTo(l, 0);
+    g.stroke();
+  };
+  const at = (g: CanvasRenderingContext2D, x: number, y: number, angle: number, draw: () => void) => {
+    g.save();
+    g.translate(x, y);
+    g.rotate(angle);
+    draw();
+    g.restore();
+  };
+  const c = LEAF / 2;
+  // Leaves on the card point outwards, thinning towards its edge so cards don't read as squares.
+  for (let i = 0; i < 190; i++) {
+    const out = Math.sqrt(rnd()) * c * 0.8;
+    const turn = rnd() * Math.PI * 2;
+    const l = 42 + rnd() * 26;
+    const w = l * (0.2 + rnd() * 0.08);
+    const [x, y] = [c + Math.cos(turn) * out, c + Math.sin(turn) * out];
+    if (Math.hypot(x - c, y - c) + l * 0.6 > c) continue;
+    if (out > c * 0.45 && rnd() < 0.3) continue;
+    const angle = turn + (rnd() - 0.5) * 1.9;
+    const tone = rnd() - 0.5 + out / c / 2;
+    at(colour, x, y, angle, () => paint(colour, l, w, tone));
+    at(shape, x, y, angle, () => {
+      outline(shape, l, w);
+      shape.fillStyle = "#fff";
+      shape.fill();
+    });
+  }
+  // And a solid mass of them, for the inside of a hedge.
+  for (let i = 0; i < 900; i++) {
+    const [x, y, angle, l, tone] = [rnd() * LEAF, rnd() * LEAF, rnd() * 6.3, 30 + rnd() * 18, rnd() - 0.75];
+    for (const dx of [-LEAF, 0, LEAF]) for (const dy of [-LEAF, 0, LEAF]) if (x + dx > -60 && x + dx < LEAF + 60 && y + dy > -60 && y + dy < LEAF + 60) at(dense, x + dx, y + dy, angle, () => paint(dense, l, l * 0.24, tone));
+  }
+  const texture = (g: CanvasRenderingContext2D, srgb: boolean) => {
+    const t = new THREE.CanvasTexture(g.canvas);
+    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    t.anisotropy = 4;
+    return t;
+  };
+  const solid = texture(dense, true);
+  solid.wrapS = solid.wrapT = THREE.RepeatWrapping;
+  return { map: texture(colour, true), alphaMap: texture(shape, false), dense: solid };
+}
+
+/** Adds one square card of leaves: where it is, which way it faces, the way light should fall on it and its shade. */
+class Cards {
+  readonly position: number[] = [];
+  readonly normal: number[] = [];
+  readonly uv: number[] = [];
+  readonly color: number[] = [];
+  readonly index: number[] = [];
+  private readonly q = new THREE.Quaternion();
+  private readonly z = new THREE.Vector3(0, 0, 1);
+  private readonly v = new THREE.Vector3();
+
+  add(at: THREE.Vector3, facing: THREE.Vector3, light: THREE.Vector3, size: number, spin: number, tint: RGB) {
+    const base = this.position.length / 3;
+    this.q.setFromUnitVectors(this.z, facing);
+    const [c, s] = [Math.cos(spin) * size, Math.sin(spin) * size];
+    for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      this.v.set((x * c - y * s) / 2, (x * s + y * c) / 2, 0).applyQuaternion(this.q).add(at);
+      this.position.push(this.v.x, this.v.y, this.v.z);
+      this.normal.push(light.x, light.y, light.z);
+      this.uv.push((x + 1) / 2, (y + 1) / 2);
+      this.color.push(...tint);
+    }
+    this.index.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+
+  geometry(): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(this.position, 3));
+    g.setAttribute("normal", new THREE.Float32BufferAttribute(this.normal, 3));
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(this.uv, 2));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(this.color, 3));
+    g.setIndex(this.index);
+    return g;
+  }
+}
+
+const onSphere = (rnd: () => number, out: THREE.Vector3) => {
+  const y = rnd() * 2 - 1;
+  const a = rnd() * Math.PI * 2;
+  const r = Math.sqrt(1 - y * y);
+  return out.set(Math.cos(a) * r, y, Math.sin(a) * r);
+};
+
+/** A tree with a canopy about 1 across the radius, on a stem: leaves and wood apart. */
+function treeGeometry(seed: number, cards: number): { leaves: THREE.BufferGeometry; wood: THREE.BufferGeometry } {
+  const rnd = random(seed);
+  const out = new Cards();
+  const middle = new THREE.Vector3(0, 2.15, 0);
+  // Clumps of leaf round the middle, each on a branch of its own.
+  const clumps: Array<{ at: THREE.Vector3; r: number }> = [{ at: middle.clone().add(new THREE.Vector3(0, 0.12, 0)), r: 0.68 }];
+  const count = 9;
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2 * 1.62 + rnd() * 0.5;
+    const up = -0.5 + (i / (count - 1)) * 1.45;
+    const reach = Math.sqrt(Math.max(0.05, 1 - (up / 1.15) ** 2)) * (0.52 + rnd() * 0.16);
+    clumps.push({ at: new THREE.Vector3(Math.cos(a) * reach, middle.y + up * 0.92, Math.sin(a) * reach), r: 0.34 + rnd() * 0.17 });
+  }
+  const [dir, at, facing, light] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const area = clumps.reduce((sum, c) => sum + c.r * c.r, 0);
+  for (const clump of clumps) {
+    const n = Math.round((cards * clump.r * clump.r) / area);
+    const warm = rnd() - 0.5;
+    for (let i = 0; i < n; i++) {
+      onSphere(rnd, dir);
+      const depth = 0.62 + 0.38 * Math.sqrt(rnd());
+      at.copy(dir).multiplyScalar(clump.r * depth).add(clump.at);
+      onSphere(rnd, facing).multiplyScalar(0.75).add(dir).normalize();
+      light.copy(at).sub(middle).normalize().multiplyScalar(0.55).addScaledVector(dir, 0.6);
+      light.y += 0.25;
+      light.normalize();
+      // Leaves inside the crown and under it are in shade.
+      const outer = Math.min(1, at.distanceTo(middle) / 0.95);
+      const k = (0.38 + 0.62 * outer * outer) * (0.8 + 0.2 * (dir.y * 0.5 + 0.5)) * (0.86 + rnd() * 0.28);
+      out.add(at, facing, light, 0.34 + rnd() * 0.16, rnd() * Math.PI * 2, [k * (1 + warm * 0.12), k, k * (0.92 - warm * 0.1)]);
+    }
+  }
+  const limbs: THREE.BufferGeometry[] = [];
+  const limb = (a: THREE.Vector3, b: THREE.Vector3, r0: number, r1: number) => {
+    const g = new THREE.CylinderGeometry(r1, r0, a.distanceTo(b), 7, 1, true);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()));
+    g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+    limbs.push(g);
+  };
+  const fork = new THREE.Vector3((rnd() - 0.5) * 0.12, 1.15, (rnd() - 0.5) * 0.12);
+  limb(new THREE.Vector3(0, -0.05, 0), new THREE.Vector3(0, 0.16, 0), 0.115, 0.075);
+  limb(new THREE.Vector3(0, 0.15, 0), fork, 0.075, 0.055);
+  for (const clump of clumps) limb(fork, clump.at, 0.04, 0.012);
+  return { leaves: out.geometry(), wood: mergeGeometries(limbs)! };
+}
+
+/** One tuft: a few bent blades, each a slim pointed strip. */
+function tuftGeometry(): THREE.BufferGeometry {
+  const rnd = random(307);
+  const position: number[] = [];
+  const color: number[] = [];
+  const index: number[] = [];
+  for (let i = 0; i < 7; i++) {
+    const a = rnd() * Math.PI * 2;
+    const [x, z] = [(rnd() - 0.5) * 0.13, (rnd() - 0.5) * 0.13];
+    const h = 0.035 + rnd() * 0.04;
+    const w = 0.0035 + rnd() * 0.002;
+    const lean = 0.012 + rnd() * 0.028;
+    const [cx, cz] = [Math.cos(a), Math.sin(a)];
+    const base = position.length / 3;
+    position.push(x - cz * w, 0, z + cx * w, x + cz * w, 0, z - cx * w, x + cx * lean, h, z + cz * lean);
+    const k = 0.9 + rnd() * 0.3;
+    for (const v of [0.62, 0.62, 1.3]) color.push(v * k, v * k, v * k * 0.94);
+    index.push(base, base + 1, base + 2);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
+  // Lit as the lawn they stand on is, so they blend into it.
+  g.setAttribute("normal", new THREE.Float32BufferAttribute(position.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(color, 3));
+  g.setIndex(index);
+  return g;
+}
+
+/** Both sides of a leaf take the light its normal says, rather than the back being lit from behind. */
+function evenSided<M extends THREE.Material>(material: M): M {
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", "vec3 normal = normalize( vNormal );\nvec3 nonPerturbedNormal = normal;\nfloat faceDirection = 1.0;");
+  };
+  material.customProgramCacheKey = () => "even-sided";
+  return material;
+}
+
+const NONE = () => {};
+
+/** The shapes and materials of the planting, made once per owner and shared by every garden it draws. */
+export class Planting {
+  private readonly leaves: ReturnType<typeof leafTextures>;
+  private readonly trees: Array<ReturnType<typeof treeGeometry>>;
+  private readonly farTrees: Array<ReturnType<typeof treeGeometry>>;
+  private readonly tuft = tuftGeometry();
+  private readonly leaf: THREE.MeshStandardMaterial;
+  private readonly hedgeLeaf: THREE.MeshStandardMaterial;
+  private readonly hedgeCore: THREE.MeshStandardMaterial;
+  private readonly wood = new THREE.MeshStandardMaterial({ color: BARK, roughness: 0.95 });
+  private readonly blade = evenSided(new THREE.MeshStandardMaterial({ color: "#ffffff", vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }));
+
+  constructor() {
+    this.leaves = leafTextures();
+    this.trees = [401, 419, 431].map((s) => treeGeometry(s, 900));
+    this.farTrees = [401, 419].map((s) => treeGeometry(s, 190));
+    const cards = (color: string) =>
+      evenSided(
+        new THREE.MeshStandardMaterial({
+          color,
+          vertexColors: true,
+          roughness: 0.75,
+          side: THREE.DoubleSide,
+          ...(this.leaves ? { map: this.leaves.map, alphaMap: this.leaves.alphaMap, alphaTest: 0.4 } : {}),
+        }),
+      );
+    this.leaf = cards("#efeed6");
+    this.hedgeLeaf = cards("#d2d8b4");
+    this.hedgeCore = new THREE.MeshStandardMaterial({ color: "#8a9a74", roughness: 1, map: this.leaves?.dense ?? null });
+    for (const m of [this.leaf, this.hedgeLeaf, this.hedgeCore, this.wood, this.blade]) m.userData.sharedAsset = true;
+  }
+
+  /** Marks a mesh as planting: shared, not to be clicked, and cut out where it's leaves. */
+  private plant<T extends THREE.Mesh>(mesh: T, cutout = false): T {
+    mesh.userData.sharedAsset = true;
+    mesh.raycast = NONE;
+    if (cutout) {
+      mesh.userData.cutout = true;
+      mesh.layers.enable(CUTOUT_LAYER);
+    }
+    return mesh;
+  }
+
+  tree(i: number, r: number): THREE.Group {
+    const { leaves, wood } = this.trees[i % this.trees.length];
+    const group = new THREE.Group();
+    const crown = this.plant(new THREE.Mesh(leaves, this.leaf), true);
+    const stem = this.plant(new THREE.Mesh(wood, this.wood));
+    for (const m of [crown, stem]) m.castShadow = m.receiveShadow = true;
+    group.add(crown, stem);
+    group.rotation.y = i * 2.4;
+    group.scale.set(r, r * (0.98 + ((i * 7) % 5) * 0.05), r);
+    return group;
+  }
+
+  private clipped: { key: string; cores: THREE.BufferGeometry[]; sprigs: THREE.BufferGeometry | null } | null = null;
+  private mown: { key: string; matrices: THREE.InstancedBufferAttribute; colours: THREE.InstancedBufferAttribute } | null = null;
+
+  /**
+   * Clipped hedges: a dark mass of leaf inside, with sprigs standing out of
+   * its faces. `hold` keeps the last ones planted, for while the house is
+   * being pulled about and drawn again at every step.
+   */
+  hedges(shapes: MultiPolygon, height: number, hold = false): THREE.Object3D {
+    const key = JSON.stringify([shapes, height]);
+    if (!this.clipped || (!hold && this.clipped.key !== key)) {
+      for (const g of this.clipped ? [...this.clipped.cores, this.clipped.sprigs] : []) g?.dispose();
+      this.clipped = { key, ...this.clip(shapes, height) };
+    }
+    const { cores, sprigs } = this.clipped;
+    const group = new THREE.Group();
+    for (const [geometry, material, cutout] of [...cores.map((g) => [g, this.hedgeCore, false] as const), ...(sprigs ? [[sprigs, this.hedgeLeaf, true] as const] : [])]) {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.castShadow = mesh.receiveShadow = true;
+      group.add(this.plant(mesh, cutout));
+    }
+    return group;
+  }
+
+  private clip(shapes: MultiPolygon, height: number): { cores: THREE.BufferGeometry[]; sprigs: THREE.BufferGeometry | null } {
+    const cores: THREE.BufferGeometry[] = [];
+    const rnd = random(503);
+    const out = new Cards();
+    const [at, facing, light] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    const sprig = (x: number, y: number, z: number, nx: number, ny: number, nz: number) => {
+      at.set(x + nx * 0.01, y + ny * 0.01, z + nz * 0.01);
+      onSphere(rnd, facing).multiplyScalar(0.9);
+      facing.x += nx;
+      facing.y += ny;
+      facing.z += nz;
+      facing.normalize();
+      light.set(nx * 0.9 + (rnd() - 0.5) * 0.5, ny * 0.9 + 0.3 + (rnd() - 0.5) * 0.3, nz * 0.9 + (rnd() - 0.5) * 0.5).normalize();
+      const k = (0.62 + 0.38 * Math.min(1, y / height)) * (0.8 + rnd() * 0.36);
+      out.add(at, facing, light, 0.2 + rnd() * 0.1, rnd() * 6.3, [k * (0.96 + rnd() * 0.12), k, k * 0.9]);
+    };
+    // Fewer sprigs per metre on a big plot, so its hedges cost no more than a small one's.
+    const round = shapes.reduce((sum, p) => sum + [p.outer, ...p.holes].reduce((s, ring) => s + ring.reduce((l, a, i) => l + Math.hypot(ring[(i + 1) % ring.length].x - a.x, ring[(i + 1) % ring.length].y - a.y), 0), 0), 0);
+    const density = 46 * Math.min(1, 170 / Math.max(round, 1));
+    const top = height - 0.05;
+    for (const polygon of shapes) {
+      for (const ring of [polygon.outer, ...polygon.holes]) {
+        ring.forEach((a, i) => {
+          const b = ring[(i + 1) % ring.length];
+          const length = Math.hypot(b.x - a.x, b.y - a.y);
+          if (length < 0.01) return;
+          // Outside is to the right of an outer ring's edges, and of a hole's too, as holes run the other way.
+          const probe = { x: (a.x + b.x) / 2 + ((b.y - a.y) / length) * 0.02, y: (a.y + b.y) / 2 - ((b.x - a.x) / length) * 0.02 };
+          const side = pointInPolygon(polygon, probe) ? -1 : 1;
+          const [nx, ny] = [((b.y - a.y) / length) * side, (-(b.x - a.x) / length) * side];
+          for (let k = Math.round(length * height * density); k > 0; k--) {
+            const t = rnd();
+            sprig(a.x + (b.x - a.x) * t, 0.04 + rnd() * (height - 0.06), -(a.y + (b.y - a.y) * t), nx, 0, -ny);
+          }
+        });
+      }
+      const xs = polygon.outer.map((p) => p.x);
+      const ys = polygon.outer.map((p) => p.y);
+      const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+      const step = 1 / Math.sqrt(density);
+      for (let x = x0 + step / 2; x < x1; x += step) {
+        for (let y = y0 + step / 2; y < y1; y += step) {
+          const p = { x: x + (rnd() - 0.5) * step, y: y + (rnd() - 0.5) * step };
+          if (pointInPolygon(polygon, p)) sprig(p.x, top + rnd() * 0.05, -p.y, 0, 1, 0);
+        }
+      }
+      const shape = new THREE.Shape(polygon.outer.map((p) => new THREE.Vector2(p.x, p.y)));
+      shape.holes.push(...polygon.holes.map((h) => new THREE.Path(h.map((p) => new THREE.Vector2(p.x, p.y)))));
+      const geometry = new THREE.ExtrudeGeometry(shape, { depth: top, bevelEnabled: false });
+      geometry.rotateX(-Math.PI / 2);
+      cores.push(geometry);
+    }
+    return { cores, sprigs: out.index.length ? out.geometry() : null };
+  }
+
+  /** Blades of grass over the lawn, thinner on the ground the bigger it is. */
+  grass(lawn: MultiPolygon, colour: string, hold = false): THREE.Object3D | null {
+    const key = JSON.stringify([lawn, colour]);
+    if (!this.mown || (!hold && this.mown.key !== key)) {
+      const sown = this.sow(lawn, colour);
+      this.mown = sown && { key, ...sown };
+    }
+    if (!this.mown) return null;
+    const mesh = new THREE.InstancedMesh(this.tuft, this.blade, 0);
+    mesh.instanceMatrix = this.mown.matrices;
+    mesh.instanceColor = this.mown.colours;
+    mesh.count = this.mown.matrices.count;
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    mesh.userData.noOcclusion = true;
+    return this.plant(mesh);
+  }
+
+  private sow(lawn: MultiPolygon, colour: string): { matrices: THREE.InstancedBufferAttribute; colours: THREE.InstancedBufferAttribute } | null {
+    const boxes = lawn.map((polygon) => {
+      const xs = polygon.outer.map((p) => p.x);
+      const ys = polygon.outer.map((p) => p.y);
+      return { polygon, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+    });
+    const area = boxes.reduce((sum, b) => sum + (b.x1 - b.x0) * (b.y1 - b.y0), 0);
+    if (!(area > 0)) return null;
+    const step = 1 / Math.sqrt(Math.min(TUFTS, TUFT_LIMIT / area));
+    const rnd = random(601);
+    const placed: number[] = [];
+    for (const { polygon, x0, x1, y0, y1 } of boxes)
+      for (let x = x0; x < x1; x += step)
+        for (let y = y0; y < y1; y += step) {
+          const p = { x: x + rnd() * step, y: y + rnd() * step };
+          if (pointInPolygon(polygon, p)) placed.push(p.x, p.y);
+        }
+    const mesh = new THREE.InstancedMesh(this.tuft, this.blade, placed.length / 2);
+    const matrix = new THREE.Matrix4();
+    const base = new THREE.Color(colour);
+    const c = new THREE.Color();
+    for (let i = 0; i < placed.length / 2; i++) {
+      const s = 0.8 + rnd() * 0.5;
+      matrix.makeRotationY(rnd() * 6.3).scale(new THREE.Vector3(s, s, s)).setPosition(placed[i * 2], -0.02, -placed[i * 2 + 1]);
+      mesh.setMatrixAt(i, matrix);
+      const k = 0.88 + rnd() * 0.3;
+      mesh.setColorAt(i, c.setRGB(base.r * k * (0.95 + rnd() * 0.16), base.g * k, base.b * k * 0.95));
+    }
+    return placed.length ? { matrices: mesh.instanceMatrix, colours: mesh.instanceColor! } : null;
+  }
+
+  /** Trees out beyond the plot, so the garden sits in a neighbourhood and not on an empty field. */
+  beyond(garden: Garden): THREE.Object3D {
+    const { plot, rear } = garden;
+    const rnd = random(701);
+    const group = new THREE.Group();
+    const [cx, cy] = [(plot.minX + plot.maxX) / 2, (plot.minY + plot.maxY) / 2];
+    const half = Math.max(plot.maxX - plot.minX, plot.maxY - plot.minY) / 2;
+    const street = { north: { x: 0, y: -1 }, south: { x: 0, y: 1 }, east: { x: -1, y: 0 }, west: { x: 1, y: 0 } }[rear];
+    const spots: THREE.Matrix4[][] = this.farTrees.map(() => []);
+    // In loose stands of a few, as trees along field edges are.
+    let stand = { a: 0, d: 0 };
+    for (let i = 0; i < 170; i++) {
+      if (i % 6 === 0) stand = { a: rnd() * Math.PI * 2, d: half + 30 + rnd() ** 1.2 * 130 };
+      const a = stand.a + ((rnd() - 0.5) * 22) / stand.d;
+      const d = stand.d + (rnd() - 0.5) * 7;
+      const [dx, dy] = [Math.cos(a), Math.sin(a)];
+      // Across the street they stand further off, clear of where the house is looked at from.
+      const facing = dx * street.x + dy * street.y;
+      if (facing > 0.2 && d * facing < half + 44) continue;
+      const s = 2.1 + rnd() * 2.2;
+      const m = new THREE.Matrix4().makeRotationY(rnd() * 6.3).scale(new THREE.Vector3(s, s * (0.85 + rnd() * 0.35), s));
+      spots[i % spots.length].push(m.setPosition(cx + dx * d, -0.55 * s, -(cy + dy * d)));
+    }
+    this.farTrees.forEach(({ leaves, wood }, k) => {
+      for (const [geometry, material] of [[leaves, this.leaf], [wood, this.wood]] as const) {
+        const mesh = new THREE.InstancedMesh(geometry, material, spots[k].length);
+        spots[k].forEach((m, i) => mesh.setMatrixAt(i, m));
+        mesh.userData.noOcclusion = true;
+        group.add(this.plant(mesh));
+      }
+    });
+    return group;
+  }
+
+  dispose() {
+    for (const { leaves, wood } of [...this.trees, ...this.farTrees]) {
+      leaves.dispose();
+      wood.dispose();
+    }
+    for (const g of this.clipped ? [...this.clipped.cores, this.clipped.sprigs] : []) g?.dispose();
+    this.tuft.dispose();
+    for (const m of [this.leaf, this.hedgeLeaf, this.hedgeCore, this.wood, this.blade]) m.dispose();
+    for (const t of this.leaves ? [this.leaves.map, this.leaves.alphaMap, this.leaves.dense] : []) t.dispose();
+  }
+}

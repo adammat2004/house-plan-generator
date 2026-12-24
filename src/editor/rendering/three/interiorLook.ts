@@ -18,11 +18,11 @@ import type { Lighting, LightTarget, Sky } from "./sceneBuilder";
 /** Always this many window lights in the scene, dark when spare: a changing number would recompile every material. */
 const WINDOW_LIGHTS = 3;
 
-const DAY: Record<Lighting, { window: string; power: number; fill: number; env: number; lamp: number; exposure: number }> = {
-  morning: { window: "#fff0dc", power: 5.5, fill: 0.78, env: 0.5, lamp: 1.2, exposure: 1.12 },
-  midday: { window: "#fffaf0", power: 6.5, fill: 0.72, env: 0.45, lamp: 0.7, exposure: 1.12 },
-  evening: { window: "#ffd9b5", power: 3.6, fill: 0.5, env: 0.36, lamp: 3, exposure: 1.12 },
-  night: { window: "#8ea6d6", power: 0.25, fill: 0.5, env: 0.5, lamp: 6, exposure: 1.1 },
+const DAY: Record<Lighting, { window: string; power: number; fill: number; bounce: string; env: number; lamp: number; exposure: number }> = {
+  morning: { window: "#fff0dc", power: 6.5, fill: 1.5, bounce: "#d9cbb8", env: 0.35, lamp: 1.4, exposure: 1.2 },
+  midday: { window: "#fffaf0", power: 7, fill: 1.4, bounce: "#dbd2c4", env: 0.35, lamp: 1, exposure: 1.12 },
+  evening: { window: "#ffd9b5", power: 4.5, fill: 1, bounce: "#cdb7a0", env: 0.3, lamp: 3.4, exposure: 1.2 },
+  night: { window: "#8ea6d6", power: 0.25, fill: 0.3, bounce: "#b09a80", env: 0.3, lamp: 5, exposure: 1.1 },
 };
 
 let areaLightsReady = false;
@@ -51,7 +51,10 @@ export class InteriorLook {
   enter(target: LightTarget, room: RoomInterior | null, state: { lighting: Lighting; sky: Sky }) {
     const day = DAY[state.lighting];
     const overcast = state.sky === "overcast";
-    target.hemi.intensity *= day.fill;
+    // Light bouncing round a room comes off its walls and floor, not the sky and lawn outside.
+    target.hemi.color.set("#fdfbf6");
+    target.hemi.groundColor.set(day.bounce);
+    target.hemi.intensity = day.fill * (overcast ? 0.9 : 1);
     target.scene.environmentIntensity *= day.env;
     // Outdoors a little sun leaks into the shade to keep it legible; indoors that would light every wall.
     target.sun.shadow.intensity = 1;
@@ -132,6 +135,8 @@ class SolidAOPass extends GTAOPass {
     const hidden: THREE.Object3D[] = [];
     this.scene.traverseVisible((o) => {
       if (!(o instanceof THREE.Mesh)) return;
+      // So would the sky, and leaves seen out of the window, which are cut out of flat cards.
+      if (o.userData.noOcclusion || o.userData.cutout) return void hidden.push(o);
       const m = Array.isArray(o.material) ? o.material[0] : o.material;
       if (m?.transparent) hidden.push(o);
     });

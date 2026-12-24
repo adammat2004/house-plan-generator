@@ -26,6 +26,7 @@ import type { WallAxis } from "@/domain/geometry/walls";
 import { ensureFurnitureModels, furnitureModels, furnitureModelsReady, placedItems, placementStyles } from "./furnitureAssets";
 import type { HouseModel, HouseModelOptions } from "./houseModel";
 import { roomCameraPose } from "../scene/roomCamera";
+import { Picture } from "./picture";
 import { applyLighting, buildHouse, clearGroup, disposeEnvironments, softwareRenderer, TextureCache, type Ground, type Lighting, type Sky } from "./sceneBuilder";
 
 export type { Lighting };
@@ -175,8 +176,6 @@ const BAD_COLOUR = "#c2462f";
 const UP = new THREE.Vector3(0, 1, 0);
 
 const EYE = 1.6;
-/** How dark the sun's shadows are outside. */
-const SHADE = 0.7;
 const DAY_ROOMS: ReadonlySet<RoomType> = new Set(["living", "kitchen", "kitchen_dining", "dining", "office"]);
 
 export class HouseViewer {
@@ -218,12 +217,13 @@ export class HouseViewer {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.textures.detail = !softwareRenderer(this.renderer);
+    this.renderer.toneMapping = this.textures.detail ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
+    if (this.textures.detail) this.picture = new Picture(this.renderer);
     // Furniture models are cut by a clipping plane in the cutaway.
     this.renderer.localClippingEnabled = true;
-    this.textures.detail = !softwareRenderer(this.renderer);
     this.renderer.domElement.className = "three-canvas";
     this.renderer.domElement.tabIndex = 0;
     container.appendChild(this.renderer.domElement);
@@ -237,15 +237,17 @@ export class HouseViewer {
     this.controls.maxPolarAngle = Math.PI * 0.495;
 
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.mapSize.setScalar(this.textures.detail ? 4096 : 2048);
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.02;
     // Lighter shadows read calmer, and keep the shaded side of the house legible.
-    this.sun.shadow.intensity = SHADE;
+    this.sun.shadow.intensity = this.shade();
+    this.sun.shadow.radius = 2;
     this.scene.add(this.hemi, this.sun, this.sun.target, this.house, this.nightLights);
     this.outline.visible = false;
     this.ghost.visible = false;
     this.ghost.renderOrder = 2;
+    this.ghost.userData.noOcclusion = true;
     this.scene.add(this.outline, this.ghost);
     this.overlay = new ExtensionOverlay({
       grab: (grip, e, from) => this.grabExtension(grip, e, from),
@@ -253,6 +255,7 @@ export class HouseViewer {
       copy: (id) => handlers.copyExtension?.(id),
       remove: (id) => handlers.removeExtension?.(id),
     });
+    this.overlay.group.userData.noOcclusion = true;
     this.scene.add(this.overlay.group);
 
     const el = this.renderer.domElement;
@@ -320,7 +323,12 @@ export class HouseViewer {
   // ── Building ─────────────────────────────────────────────────────────
   private rebuild() {
     const state = this.state!;
-    clearGroup(this.house, this.textures);
+    // The old house is freed once the new one has been drawn: freed first, its shaders would go with it and be compiled again.
+    const old = new THREE.Group();
+    for (const child of [...this.house.children]) old.add(child);
+    this.stale.push(old);
+    // With nothing being drawn they mustn't pile up.
+    while (this.stale.length > 3) clearGroup(this.stale.shift()!, this.textures);
     const options = { ...state.display, roofForm: state.appearance.roofForm, roofPitch: effectiveRoofPitch(state.appearance), ...(state.appearance.gableFacing ? { gableFacing: state.appearance.gableFacing } : {}), upTo: state.upTo };
     let model: ReturnType<typeof buildBuildingModel>;
     try {
@@ -331,7 +339,7 @@ export class HouseViewer {
       model = buildBuildingModel(state.plan, { ...options, roof: false });
     }
     this.model = model;
-    this.floors = buildHouse(this.house, model, { appearance: state.appearance, ground: state.ground, landscape: state.display.landscape, labels: true }, this.textures, furnitureModels);
+    this.floors = buildHouse(this.house, model, { appearance: state.appearance, ground: state.ground, landscape: state.display.landscape, labels: true, moving: !!this.extensionDrag }, this.textures, furnitureModels);
     this.dressRooms(model);
     this.groupParts();
     this.extensionOf.clear();
@@ -411,11 +419,26 @@ export class HouseViewer {
     }
     const extension = pick?.kind === "extension" ? extensionById(this.state!.plan.levels[0], pick.id) : undefined;
     // Trees step out of the way of the extension being worked on.
-    for (const o of this.house.children) if (o.userData.tree) o.visible = !extension;
+    this.showTrees(!extension);
     this.overlay.show(extension ?? null, extension ? this.roofTopOf(extension.extension.id) : 0);
     if (!box.isEmpty()) box.expandByScalar(0.04);
     (this.outline.material as THREE.LineBasicMaterial).color.set(drag?.problem || (this.openingDrag?.moved && this.openingDrag.problem) ? BAD_COLOUR : OK_COLOUR);
     this.outline.visible = !box.isEmpty();
+  }
+
+  /** Trees stand aside for the extension being worked on, and for a square-on view of the house they'd hide. */
+  private showTrees(any = true) {
+    const square = this.mode === "front" || this.mode === "back" || this.mode === "side";
+    const { o, c } = this.frame();
+    // Which way the view comes from, along whichever of the house's directions it's square to.
+    const from = this.camera.position.clone().sub(c);
+    const alongZ = Math.abs(from.z) > Math.abs(from.x);
+    for (const tree of this.house.children) {
+      if (!tree.userData.tree) continue;
+      const { x, z } = tree.position;
+      const between = alongZ ? (z - c.z) * from.z > 0 && x > o.minX - 1 && x < o.maxX + 1 : (x - c.x) * from.x > 0 && z > -o.maxY - 1 && z < -o.minY + 1;
+      tree.visible = any && !(square && between);
+    }
   }
 
   /** The highest point of an extension's or wing's own roof. */
@@ -429,6 +452,11 @@ export class HouseViewer {
     let top = 0;
     for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++) top = Math.max(top, roofAt(this.model?.roofs ?? [], { x: r.minX + ((r.maxX - r.minX) * i) / 8, y: r.minY + ((r.maxY - r.minY) * j) / 8 }) ?? 0);
     return top;
+  }
+
+  /** How dark the sun's shadows are outside: nearly full under the real sky, which fills them itself. */
+  private shade(): number {
+    return this.textures.detail ? 0.92 : 0.7;
   }
 
   private light() {
@@ -540,6 +568,7 @@ export class HouseViewer {
     };
     this.controls.minDistance = inside ? 0 : 2;
     this.controls.maxDistance = 120;
+    this.showTrees(this.state?.selectedPart?.kind !== "extension");
     this.camera.lookAt(target);
     if (mode === "walk") {
       const d = target.clone().sub(position);
@@ -1035,7 +1064,11 @@ export class HouseViewer {
     }
     window.removeEventListener("keydown", this.escapeDrag, true);
     this.overlay.busy(null);
-    if (drag.moved) this.handlers.settleExtension?.(keep);
+    if (!drag.moved) return;
+    // The garden waited while it moved: it's laid out again now, with the change kept or put back.
+    this.houseKey = "";
+    this.handlers.settleExtension?.(keep);
+    if (!this.houseKey && this.state) this.update(this.state);
   }
 
   private nudgeExtension(by: number) {
@@ -1315,24 +1348,18 @@ export class HouseViewer {
 
   /** Lights the scene for where the camera is: from its room's windows inside, by the sky and sun outside. */
   private lightInside() {
+    const { roof, cutaway } = this.state!.display;
     this.room = this.cameraRoom();
     const inside = this.room !== undefined;
-    if (this.overhead) this.overhead.visible = inside;
+    if (this.overhead) this.overhead.visible = inside || (roof && !cutaway && this.textures.detail);
     clearGlass(this.house, inside);
-    this.sun.shadow.intensity = SHADE;
+    this.sun.shadow.intensity = this.shade();
     if (!inside) return this.look?.leave();
     if (!this.look) {
       this.look = new InteriorLook(this.renderer);
       this.scene.add(this.look.group);
     }
     this.look.enter(this, this.room ?? null, this.state!);
-  }
-
-  private draw() {
-    if (this.cameraRoom() !== this.room) this.light();
-    // Without a graphics card the extra shading would cost too many frames.
-    if (this.room && this.look && !this.look.failed && this.textures.detail && this.look.render(this.scene, this.camera)) return;
-    this.renderer.render(this.scene, this.camera);
   }
 
   private wheel = (e: WheelEvent) => {
@@ -1376,16 +1403,37 @@ export class HouseViewer {
       this.camera.rotation.set(this.walk.pitch, this.walk.yaw, 0, "YXZ");
     } else this.controls.update();
     this.overlay.face(this.camera);
+    if (this.picture?.shading) {
+      this.pace += (Math.min(dt * 1000, 100) - this.pace) * 0.04;
+      if (this.pace > 38) this.picture.shading = false;
+    }
     this.draw();
     this.labelRenderer.render(this.scene, this.camera);
   };
+
+  /** Houses replaced since the last frame. */
+  private readonly stale: THREE.Group[] = [];
+  private picture: Picture | null = null;
+  /** How long frames have been taking, ms, smoothed. */
+  private pace = 16;
+
+  /** Draws a frame; on a machine that can't keep up, without the finer shading. */
+  private draw() {
+    if (this.cameraRoom() !== this.room) this.light();
+    // Without a graphics card the extra shading would cost too many frames.
+    const inside = this.room && this.look && !this.look.failed && this.textures.detail && this.look.render(this.scene, this.camera);
+    if (inside) this.renderer.setRenderTarget(null);
+    else if (this.picture) this.picture.render(this.scene, this.camera);
+    else this.renderer.render(this.scene, this.camera);
+    for (const old of this.stale.splice(0)) clearGroup(old, this.textures);
+  }
 
   // ── Output ───────────────────────────────────────────────────────────
   /** The current view as a PNG data URL. */
   snapshot(): string {
     // Handles and measurements are for editing, not for the picture.
     const { visible } = this.overlay.group;
-    const trees = visible ? this.house.children.filter((o) => o.userData.tree) : [];
+    const trees = visible ? this.house.children.filter((o) => o.userData.tree && !o.visible) : [];
     this.overlay.group.visible = false;
     for (const t of trees) t.visible = true;
     this.draw();
@@ -1403,7 +1451,7 @@ export class HouseViewer {
       // Ceilings are for looking round inside; in a model they'd shut the open house.
       if (!(o instanceof THREE.Mesh) || o.userData.overhead) return;
       // Library models sit inside a placed, scaled group: export each mesh where it actually is.
-      const copy = o.clone();
+      const copy = o.clone(false);
       o.matrixWorld.decompose(copy.position, copy.quaternion, copy.scale);
       meshes.add(copy);
     });
@@ -1428,9 +1476,10 @@ export class HouseViewer {
     this.outline.dispose();
     this.ghost.geometry.dispose();
     (this.ghost.material as THREE.Material).dispose();
-    clearGroup(this.house, this.textures);
+    for (const old of [...this.stale.splice(0), this.house]) clearGroup(old, this.textures);
     clearGroup(this.nightLights, this.textures);
     this.textures.dispose();
+    this.picture?.dispose();
     this.look?.dispose();
     disposeEnvironments(this.renderer);
     this.renderer.dispose();

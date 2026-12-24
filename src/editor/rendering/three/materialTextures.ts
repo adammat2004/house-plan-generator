@@ -9,7 +9,7 @@ import * as THREE from "three";
  * No downloads: everything is drawn here, so it works offline and in tests.
  */
 
-export type SurfaceId = "brick" | "painted_brick" | "stone" | "timber" | "weatherboard" | "render" | "slate" | "clay_tile" | "shingle" | "zinc" | "membrane";
+export type SurfaceId = "brick" | "painted_brick" | "stone" | "timber" | "weatherboard" | "render" | "slate" | "clay_tile" | "shingle" | "zinc" | "membrane" | "lawn" | "asphalt" | "gravel" | "concrete";
 
 export interface Surface {
   map: THREE.Texture;
@@ -27,7 +27,7 @@ export interface Surface {
 const DENSITY = 800;
 
 /** A small fixed pseudo-random sequence (mulberry32), so every tile is drawn the same every time. */
-function random(seed: number): () => number {
+export function random(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -176,7 +176,7 @@ function brickwork(painted: boolean): Tile {
   const mortar = painted ? hex("#d9d6cf") : hex("#b8b0a2");
   tile.fill(mortar, 0.15);
   const rnd = random(painted ? 41 : 7);
-  const reds = ["#9a4a35", "#a5563d", "#8c4231", "#b0634a", "#93503a", "#7d3b2c", "#a85b45"].map(hex);
+  const reds = ["#91503f", "#9b5b47", "#85483a", "#a56a54", "#8d5546", "#744034", "#9d6350"].map(hex);
   for (let r = 0; r < courses; r++) {
     for (let c = -1; c < across; c++) {
       const x = (c * (brick + joint) + (r % 2 ? (brick + joint) / 2 : 0)) * sx;
@@ -202,33 +202,46 @@ function brickwork(painted: boolean): Tile {
   return tile;
 }
 
-/** Coursed stone: courses of differing heights, blocks of differing lengths, each a slightly different grey-buff. */
+/** Rubble stone brought to courses: rough-edged stones of many sizes and tones, deep mortar between them. */
 function stonework(): Tile {
-  const tile = new Tile(Math.round(1.2 * DENSITY * 0.75), Math.round(1.2 * DENSITY * 0.75));
+  const tile = new Tile(960, 960);
   const s = tile.w / 1.2;
-  tile.fill(hex("#8f887c"), 0.1);
+  tile.fill(hex("#aba393"), 0.12);
   const rnd = random(19);
-  const tones = ["#bdb4a4", "#b3a998", "#c6bdad", "#a9a090", "#c0b39c", "#b7aea0"].map(hex);
-  const courses = [0.22, 0.32, 0.26, 0.4];
-  let y = 0;
-  courses.forEach((h, c) => {
-    let x = -rnd() * 0.3;
-    const start = x;
-    while (x < start + 1.2 - 0.05) {
-      const w = Math.min(0.28 + rnd() * 0.42, start + 1.2 - x);
-      const base = shade(tones[Math.floor(rnd() * tones.length)], 0.92 + rnd() * 0.16);
-      const lump = rnd() - 0.5;
-      tile.rect((x + 0.008) * s, (y + 0.008) * s, (w - 0.016) * s, (h - 0.016) * s, (i, u, v) => {
-        const edge = bevel(u, v, 0.08, 0.1);
-        tile.set(i, shade(base, 0.86 + edge * 0.14), 0.4 + Math.sqrt(edge) * 0.5 + lump * 0.1 * edge);
-      });
+  const tones = ["#b8ad98", "#aca18d", "#c2b7a1", "#a39a8b", "#b9a786", "#afa798", "#9b958a", "#bfaf93"].map(hex);
+  /** One stone, its outline wandering in and out by a few millimetres and its face rough. */
+  const stone = (x: number, y: number, w: number, h: number) => {
+    const base = shade(tones[Math.floor(rnd() * tones.length)], 0.88 + rnd() * 0.24);
+    const [p, q, r, t] = [rnd() * 9, rnd() * 9, rnd() * 9, rnd() - 0.5];
+    const [pw, ph] = [w * s, h * s];
+    tile.rect(x * s, y * s, pw, ph, (i, u, v) => {
+      const [dx, dy] = [Math.min(u, 1 - u) * pw, Math.min(v, 1 - v) * ph];
+      const wander = 3.5 + 2.2 * Math.sin(u * w * 42 + p) + 2.2 * Math.sin(v * h * 47 + q) + 1.2 * Math.sin((u * w + v * h) * 110 + r);
+      // Rounded at the corners.
+      const d = Math.min(dx, dy, (dx + dy) * 0.62) - wander;
+      if (d <= 0) return;
+      const edge = Math.min(1, d / 13);
+      const face = 0.5 + 0.25 * Math.sin(u * w * 31 + r) * Math.sin(v * h * 37 + p) + 0.12 * Math.sin(u * w * 83 + q + v * 5);
+      tile.set(i, shade(base, 0.76 + edge * 0.2 + (face - 0.5) * 0.24 + (v - 0.5) * t * 0.14), 0.3 + Math.sqrt(edge) * 0.42 + face * 0.28);
+    });
+  };
+  for (const [y, h] of [[0, 0.17], [0.17, 0.24], [0.41, 0.13], [0.54, 0.26], [0.8, 0.16], [0.96, 0.24]]) {
+    const start = rnd() * 0.3;
+    let x = 0;
+    while (x < 1.2 - 0.001) {
+      let w = Math.min(0.16 + rnd() * 0.34, 1.2 - x);
+      if (1.2 - x - w < 0.12) w = 1.2 - x;
+      // Tall courses sometimes take two thin stones, one on the other.
+      if (h > 0.2 && rnd() < 0.4) {
+        const k = 0.4 + rnd() * 0.2;
+        stone(start + x, y, w, h * k);
+        stone(start + x, y + h * k, w, h * (1 - k));
+      } else stone(start + x, y, w, h);
       x += w;
     }
-    y += h;
-    void c;
-  });
-  tile.grain(0.1, 0.12, 23);
-  tile.blotches(120, 0.12, 29, 0.15);
+  }
+  tile.grain(0.14, 0.14, 23);
+  tile.blotches(60, 0.14, 29, 0.1);
   return tile;
 }
 
@@ -239,7 +252,7 @@ function boarding(): Tile {
   const tile = new Tile(Math.round(board * boards * DENSITY * 0.75), Math.round(2.4 * DENSITY * 0.35));
   const sx = tile.w / (board * boards);
   const rnd = random(31);
-  const tones = ["#8a6a4a", "#7f5f41", "#93714f", "#86654a"].map(hex);
+  const tones = ["#8f7355", "#7d634a", "#9a7f61", "#86705a"].map(hex);
   for (let b = 0; b < boards; b++) {
     const base = tones[b % tones.length];
     const phase = rnd() * 50;
@@ -382,6 +395,51 @@ function membrane(): Tile {
   return tile;
 }
 
+/** Mown grass from above: strokes of many greens, with the odd dry one. */
+function lawn(): Tile {
+  const tile = new Tile(900, 900);
+  tile.fill(hex("#6c7947"), 0.3);
+  const rnd = random(131);
+  const greens = ["#7d8c54", "#6c7a44", "#8b9760", "#5f6d3c", "#969d6a", "#76834b"].map(hex);
+  for (let i = 0; i < 52000; i++) {
+    const base = greens[Math.floor(rnd() * greens.length)];
+    const col = rnd() < 0.03 ? mix(base, hex("#a59f6c"), 0.6) : shade(base, 0.82 + rnd() * 0.36);
+    const [x, y, a, l, h] = [rnd() * tile.w, rnd() * tile.h, rnd() * Math.PI * 2, 8 + rnd() * 16, 0.4 + rnd() * 0.6];
+    for (let k = 0; k < l; k++) tile.rect(x + Math.cos(a) * k, y + Math.sin(a) * k, k < l * 0.6 ? 2 : 1, 1, (j) => tile.set(j, shade(col, 0.86 + (k / l) * 0.24), h * (0.6 + (k / l) * 0.4)));
+  }
+  tile.blotches(150, 0.12, 137);
+  return tile;
+}
+
+/** Loose stones of mixed sizes: `size` in pixels, over `gap` of the darker bed between them. */
+function stones(px: number, tones: string[], bed: string, size: [number, number], seed: number, count: number): Tile {
+  const tile = new Tile(px, px);
+  tile.fill(hex(bed), 0);
+  const rnd = random(seed);
+  const colours = tones.map(hex);
+  for (let i = 0; i < count; i++) {
+    const base = shade(colours[Math.floor(rnd() * colours.length)], 0.86 + rnd() * 0.26);
+    const w = size[0] + rnd() * (size[1] - size[0]);
+    const h = w * (0.65 + rnd() * 0.35);
+    const lift = rnd() * 0.35;
+    tile.rect(rnd() * px, rnd() * px, w, h, (j, u, v) => {
+      const d = Math.hypot(u - 0.5, v - 0.5) * 2;
+      if (d < 1) tile.set(j, shade(base, 1.04 - d * d * 0.3), lift + Math.sqrt(1 - d * d) * 0.65);
+    });
+  }
+  return tile;
+}
+
+/** Poured or cast concrete: kerbs, sills and the pavement's slabs. */
+function concrete(): Tile {
+  const tile = new Tile(480, 480);
+  tile.fill(hex("#b4b0a6"), 0.5);
+  tile.grain(0.1, 0.3, 151);
+  tile.blotches(26, 0.05, 157, 0.1);
+  tile.blotches(140, 0.1, 163);
+  return tile;
+}
+
 const MAKE: Record<SurfaceId, { draw: () => Tile; depth: number; normalScale: number; roughness: number; metalness?: number; perMetre: [number, number] }> = {
   brick: { draw: () => brickwork(false), depth: 3, normalScale: 1, roughness: 0.92, perMetre: [0.9, 0.6] },
   painted_brick: { draw: () => brickwork(true), depth: 3, normalScale: 0.8, roughness: 0.85, perMetre: [0.9, 0.6] },
@@ -389,11 +447,15 @@ const MAKE: Record<SurfaceId, { draw: () => Tile; depth: number; normalScale: nu
   timber: { draw: boarding, depth: 3, normalScale: 0.9, roughness: 0.8, perMetre: [1.2, 2.4] },
   weatherboard: { draw: weatherboards, depth: 4, normalScale: 1, roughness: 0.75, perMetre: [1.2, 1.2] },
   render: { draw: rendering, depth: 1.2, normalScale: 0.6, roughness: 0.96, perMetre: [1.6, 1.6] },
-  slate: { draw: slates, depth: 2, normalScale: 1, roughness: 0.55, perMetre: [1.2, 1] },
+  slate: { draw: slates, depth: 2.5, normalScale: 1, roughness: 0.72, perMetre: [1.2, 1] },
   clay_tile: { draw: clayTiles, depth: 4, normalScale: 1, roughness: 0.8, perMetre: [1, 1] },
   shingle: { draw: shingles, depth: 2.5, normalScale: 1, roughness: 0.95, perMetre: [0.99, 0.84] },
   zinc: { draw: zinc, depth: 4, normalScale: 0.8, roughness: 0.4, metalness: 0.55, perMetre: [1, 1] },
   membrane: { draw: membrane, depth: 1, normalScale: 0.5, roughness: 0.9, perMetre: [1, 1] },
+  lawn: { draw: lawn, depth: 2.5, normalScale: 0.8, roughness: 0.95, perMetre: [1.8, 1.8] },
+  asphalt: { draw: () => stones(600, ["#5b5c5d", "#66676a", "#4f5052", "#77756f"], "#3b3c3e", [4, 11], 167, 26000), depth: 1.6, normalScale: 0.7, roughness: 0.93, perMetre: [1.2, 1.2] },
+  gravel: { draw: () => stones(700, ["#c9bda6", "#b5a88f", "#d8cfbd", "#a39783", "#beb4a4", "#968c7c"], "#6e6454", [12, 30], 173, 9000), depth: 5, normalScale: 1, roughness: 0.95, perMetre: [0.9, 0.9] },
+  concrete: { draw: concrete, depth: 1, normalScale: 0.5, roughness: 0.92, perMetre: [1.2, 1.2] },
 };
 
 /** Each surface's drawn canvases, kept for the page's life: every viewer and stills renderer makes its textures from the same ones. */
@@ -471,4 +533,41 @@ export function worldUVs(geometry: THREE.BufferGeometry, matrix: THREE.Matrix4, 
     uv[i * 2 + 1] = v / size[1];
   }
   geometry.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+}
+
+/**
+ * Uneven colour over metres, laid in the world and not in the tile, so a wall
+ * or lawn never shows the tile repeating: `amount` is how far it strays, and
+ * `patch` how wide a patch is, m. `grime` darkens the foot of a wall, where
+ * rain splashes it.
+ */
+export function weathered<M extends THREE.MeshStandardMaterial>(material: M, amount: number, patch: number, grime = 0): M {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vPlace;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvPlace = (modelMatrix * vec4(position, 1.0)).xyz;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+varying vec3 vPlace;
+float wHash(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+float wNoise(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(wHash(i), wHash(i + vec3(1, 0, 0)), f.x), mix(wHash(i + vec3(0, 1, 0)), wHash(i + vec3(1, 1, 0)), f.x), f.y),
+    mix(mix(wHash(i + vec3(0, 0, 1)), wHash(i + vec3(1, 0, 1)), f.x), mix(wHash(i + vec3(0, 1, 1)), wHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}`,
+      )
+      .replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+{
+  vec3 q = vPlace / ${patch.toFixed(3)} + 50.0;
+  float n = wNoise(q) * 0.55 + wNoise(q * 2.7) * 0.3 + wNoise(q * 7.1) * 0.15;
+  diffuseColor.rgb *= 1.0 + (n - 0.5) * ${(amount * 2).toFixed(3)};
+  ${grime ? `diffuseColor.rgb *= 1.0 - ${grime.toFixed(3)} * (1.0 - smoothstep(0.0, 0.25 + n * 0.7, vPlace.y));` : ""}
+}`,
+      );
+  };
+  material.customProgramCacheKey = () => `weathered/${amount}/${patch}/${grime}`;
+  return material;
 }

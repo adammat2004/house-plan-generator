@@ -11,10 +11,11 @@ import type { StillTarget } from "@/domain/design/renderRequest";
 import { buildBuildingModel, planOf } from "./buildingModel";
 import { ensureFurnitureModels, furnitureModels, furnitureModelsGeneration } from "./furnitureAssets";
 import type { HouseModel } from "./houseModel";
+import { Picture } from "./picture";
+import { applyLighting, buildHouse, clearGroup, disposeEnvironments, disposeSky, softwareRenderer, TextureCache, type LightTarget } from "./sceneBuilder";
 import { clearGlass, InteriorLook } from "./interiorLook";
 import { buildInteriors, roomAround, type RoomInterior } from "./interiorModel";
 import { buildInteriorScene } from "./interiorScene";
-import { applyLighting, buildHouse, clearGroup, disposeEnvironments, softwareRenderer, TextureCache, type LightTarget } from "./sceneBuilder";
 
 /**
  * Still images of any plan from 3D, without the interactive viewer on
@@ -47,6 +48,7 @@ const LIGHT = { lighting: "midday", sky: "clear", shadows: true, sunAzimuth: 0 }
 let look: InteriorLook | null = null;
 const textures = new TextureCache();
 let renderer: THREE.WebGLRenderer | null = null;
+let picture: Picture | null = null;
 let unavailable = false;
 let prepared: Prepared[] = [];
 
@@ -63,11 +65,12 @@ function getRenderer(): THREE.WebGLRenderer | null {
     renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
     renderer.setPixelRatio(1);
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.localClippingEnabled = true;
     textures.detail = !softwareRenderer(renderer);
+    renderer.toneMapping = textures.detail ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
+    picture = textures.detail ? new Picture(renderer) : null;
     canvas.addEventListener("webglcontextlost", () => disposeStills());
     return renderer;
   } catch {
@@ -90,7 +93,8 @@ function prepare(plan: PlanDocument, appearance: Appearance, mode: StillView["ki
   const hemi = new THREE.HemisphereLight();
   const sun = new THREE.DirectionalLight();
   sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.mapSize.setScalar(textures.detail ? 2048 : 1024);
+  sun.shadow.radius = 2;
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.02;
   const nightLights = new THREE.Group();
@@ -116,6 +120,7 @@ function prepare(plan: PlanDocument, appearance: Appearance, mode: StillView["ki
     const old = prepared.shift()!;
     clearGroup(old.group, textures);
     clearGroup(old.nightLights, textures);
+    disposeSky(old.renderer, old.scene);
   }
   return entry;
 }
@@ -157,6 +162,25 @@ function backedOff(pose: CameraPose, outside: Rect, top: number): CameraPose {
   return { ...pose, eye: { ...pose.eye, x: pose.target.x + dx * k, y: pose.target.y + dy * k } };
 }
 
+/** Trees standing between the camera and the house step aside; those to either side stay and frame it. */
+function clearView(group: THREE.Group, eye: { x: number; y: number }, o: Rect) {
+  const middle = { x: (o.minX + o.maxX) / 2, y: (o.minY + o.maxY) / 2 };
+  const forward = Math.atan2(middle.y - eye.y, middle.x - eye.x);
+  const aside = (p: { x: number; y: number }) => {
+    const a = Math.atan2(p.y - eye.y, p.x - eye.x) - forward;
+    return Math.atan2(Math.sin(a), Math.cos(a));
+  };
+  const corners = [aside({ x: o.minX, y: o.minY }), aside({ x: o.maxX, y: o.minY }), aside({ x: o.minX, y: o.maxY }), aside({ x: o.maxX, y: o.maxY })];
+  const [left, right] = [Math.min(...corners), Math.max(...corners)];
+  const far = Math.hypot(middle.x - eye.x, middle.y - eye.y);
+  for (const tree of group.children) {
+    if (!tree.userData.tree) continue;
+    const at = { x: tree.position.x, y: -tree.position.z };
+    const a = aside(at);
+    tree.visible = Math.hypot(at.x - eye.x, at.y - eye.y) > far || a < left || a > right;
+  }
+}
+
 function draw(source: Level | PlanDocument, view: StillView, opts: StillOptions): HTMLCanvasElement | null {
   const r = getRenderer();
   if (!r) return null;
@@ -179,7 +203,9 @@ function draw(source: Level | PlanDocument, view: StillView, opts: StillOptions)
       look.enter(entry, roomAround(entry.rooms, pose.eye, pose.eye.z), LIGHT);
       if (textures.detail && !look.failed && look.render(scene, camera)) return r.domElement;
     }
-    r.render(scene, camera);
+    if (textures.detail && view.kind === "exterior" && model.outside) clearView(entry.group, pose.eye, model.outside);
+    if (picture) picture.render(scene, camera);
+    else r.render(scene, camera);
     return r.domElement;
   } catch {
     return null;
@@ -215,6 +241,8 @@ export function disposeStills() {
     clearGroup(p.nightLights, textures);
   }
   prepared = [];
+  picture?.dispose();
+  picture = null;
   look?.dispose();
   look = null;
   if (renderer) disposeEnvironments(renderer);
