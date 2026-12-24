@@ -27,6 +27,19 @@ const TONES: Record<Exclude<DetailTone, "front" | "wood">, THREE.MeshStandardMat
   art: { color: "#ffffff", roughness: 0.85 },
 };
 
+/** Shuts the doors of the room being looked at, which would otherwise stand half across the view, and opens the rest as drawn. */
+export function shutDoorsOf(house: THREE.Object3D, room: RoomInterior | null) {
+  const shut = new Map((room?.doors ?? []).map((d) => [d.openingId, d]));
+  for (const leaf of house.children) {
+    if (!leaf.userData.leaf) continue;
+    const open = (leaf.userData.open ??= { x: leaf.position.x, z: leaf.position.z, turn: leaf.rotation.y });
+    const to = shut.get(leaf.userData.openingId);
+    leaf.position.x = to ? to.at.x : open.x;
+    leaf.position.z = to ? -to.at.y : open.z;
+    leaf.rotation.y = to ? to.angle : open.turn;
+  }
+}
+
 /** The parts of a house's interior the viewer switches on and off. */
 export interface InteriorGroup {
   group: THREE.Group;
@@ -164,7 +177,7 @@ export function buildInteriorScene(
     }
 
     const lamps = rooms.flatMap((r) => r.lamps);
-    const glow = std({ color: "#f3e8d6", emissive: WHITE_GLOW, emissiveIntensity: 0.35, roughness: 0.9, side: THREE.DoubleSide });
+    const glow = std({ color: "#f3e8d6", emissive: WHITE_GLOW, emissiveIntensity: 0.75, roughness: 0.9, side: THREE.DoubleSide });
     add(merged(lamps.map((l) => at(lathe([[0.075, 0.36], [0.115, 0.2]]), l.at, l.z)), glow, false));
     const ceramic = std({ color: "#d9d0c2", roughness: 0.45 });
     add(
