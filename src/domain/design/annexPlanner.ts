@@ -90,7 +90,7 @@ export function doorwaysOn(annex: Annex, rooms: readonly LabeledRoom[], stairs: 
 }
 
 /** The frame for a wing with u running away from its junction, for each side the junction is on. */
-const ROW_REAR: Record<EnvelopeSide, EnvelopeSide> = { west: "north", east: "south", north: "east", south: "west" };
+export const ROW_REAR: Record<EnvelopeSide, EnvelopeSide> = { west: "north", east: "south", north: "east", south: "west" };
 
 /** Along the junction in plan, as u in a frame whose v starts at the junction. */
 function spanIn(frame: Frame, annex: Annex, lo: number, hi: number): [number, number] {

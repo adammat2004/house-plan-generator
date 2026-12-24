@@ -7,6 +7,7 @@ import type { ProposalImpact } from "@/domain/design/impact";
 import { FURNITURE_CATALOG } from "@/domain/furniture/catalog";
 import { furnishPlanCommand, furnishRoom } from "@/domain/furniture/furnish";
 import { furnitureInRoom } from "@/domain/furniture/layout";
+import { addFilledFloor, filledText, fillTopFloor, type FilledFloor } from "@/domain/design/fillFloor";
 import { furnishInStyleCommands } from "@/domain/interior/furnishInStyle";
 import { levelKeepOut } from "@/domain/geometry/stairs";
 import { turn } from "@/domain/furniture/geometry";
@@ -712,6 +713,17 @@ export function createEditorActions({ documents, session, project }: EditorStore
    * back and forth with the plan.
    */
   const restoredLooks = new WeakMap<PlanDocument, { before: Appearance; after: Appearance }>();
+  /** Commits a floor with its new rooms, shows it and says what's on it. */
+  const showFilled = (floor: FilledFloor, did: "Added" | "Filled"): CommandResult => {
+    const changed = floor.document !== current();
+    if (changed) commit(floor.document);
+    const level = levelById(current(), floor.levelId)!;
+    showLevel(level.id);
+    const name = level.name.toLowerCase();
+    if (floor.filled) notify("success", `${did} the ${name}: ${filledText(floor)} Undo to take it back.`);
+    else notify("info", did === "Added" ? `Added the ${name}, but there's no space for stairs up to it with rooms round them, so it's empty. Draw its walls, then put in stairs.` : `There's no space for stairs up to the ${name} with rooms round them, so it's still empty.`);
+    return { ok: true, document: current(), createdIds: [], changed };
+  };
   return {
     current,
     activeLevel,
@@ -838,15 +850,38 @@ export function createEditorActions({ documents, session, project }: EditorStore
       showLevel(!target || target.id === doc.levels[0].id ? null : target.id);
     },
 
-    /** Adds a floor on top, over the whole of the one below, and shows it. */
-    addFloor(): CommandResult {
-      const result = this.dispatch({ type: "addLevel" });
-      if (result.ok && result.changed) {
-        const added = result.document.levels[result.document.levels.length - 1];
-        showLevel(added.id);
-        notify("success", `Added the ${added.name.toLowerCase()}. Draw its walls, then put in stairs.`);
+    /**
+     * Adds a floor on top, over the whole of the one below, and shows it:
+     * with rooms, furniture and stairs up to it, as one change you can undo,
+     * or bare when `empty` is asked for (or no rooms fit).
+     */
+    addFloor({ empty = false }: { empty?: boolean } = {}): CommandResult {
+      if (empty) {
+        const result = this.dispatch({ type: "addLevel" });
+        if (result.ok && result.changed) {
+          const added = result.document.levels[result.document.levels.length - 1];
+          showLevel(added.id);
+          notify("success", `Added the ${added.name.toLowerCase()}. Draw its walls, then put in stairs.`);
+        }
+        return result;
       }
-      return result;
+      if (staged()) return STAGED;
+      if (readOnly()) return READ_ONLY;
+      const added = addFilledFloor(current(), newIdPrefix());
+      if (!added.ok) {
+        const refused: CommandResult = { ok: false, issues: added.issues };
+        reportFailure(refused);
+        return refused;
+      }
+      return showFilled(added, "Added");
+    },
+
+    /** Lays out rooms and stairs on the top floor when it's still bare, as one change you can undo. */
+    fillFloor(): CommandResult {
+      if (staged()) return STAGED;
+      if (readOnly()) return READ_ONLY;
+      const plan = current();
+      return showFilled(fillTopFloor(plan, newIdPrefix()), "Filled");
     },
 
     /** Removes a floor and what's on it, as one change you can undo. */
