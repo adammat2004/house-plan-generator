@@ -1,0 +1,233 @@
+import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import type { Rect } from "@/domain/geometry/vector";
+import type { Point2 } from "@/domain/plan/types";
+import type { InteriorStyle } from "@/domain/project/schema";
+import { modelFurnitureColour } from "../scene/style";
+import type { Curtain, Detail, DetailTone, RoomInterior } from "./interiorModel";
+import { artTexture, tileTexture, woodTexture } from "./interiorTextures";
+
+/**
+ * The rooms' insides as meshes: what `interiorModel` works out from the plan,
+ * merged by material so a whole house adds only a few dozen draws. The group
+ * is marked in two parts, so the viewer can show the ceilings only from
+ * inside and leave the rest on in the open "dollhouse" too.
+ */
+
+const TONES: Record<Exclude<DetailTone, "front" | "wood">, THREE.MeshStandardMaterialParameters> = {
+  trim: { color: "#f3f1ec", roughness: 0.5 },
+  tile: { color: "#ffffff", roughness: 0.18 },
+  splash: { color: "#ffffff", roughness: 0.15 },
+  worktop: { color: "#8f8a82", roughness: 0.35 },
+  metal: { color: "#a9a59d", roughness: 0.32, metalness: 0.85 },
+  dark: { color: "#33302c", roughness: 0.5, metalness: 0.3 },
+  glass: { color: "#dfe9ec", roughness: 0.05, transparent: true, opacity: 0.2, depthWrite: false },
+  mirror: { color: "#dfe5e6", roughness: 0.03, metalness: 1 },
+  mount: { color: "#f7f5ef", roughness: 0.9 },
+  art: { color: "#ffffff", roughness: 0.85 },
+};
+
+/** The parts of a house's interior the viewer switches on and off. */
+export interface InteriorGroup {
+  group: THREE.Group;
+  /** Ceilings and what hangs from them: from inside only. */
+  overhead: THREE.Group;
+}
+
+interface Textures {
+  /** Kept by the scene's texture cache, which frees them. */
+  keep(key: string, make: () => THREE.Texture | null): THREE.Texture | null;
+}
+
+const WHITE_GLOW = new THREE.Color("#ffe2b8");
+
+/** A box with UVs in metres on every face, so tiles and grain keep their size. */
+function box(r: Rect, z0: number, z1: number, grain = false): THREE.BufferGeometry {
+  const [w, h, d] = [r.maxX - r.minX, z1 - z0, r.maxY - r.minY];
+  const g = new THREE.BoxGeometry(w, h, d);
+  const uv = g.attributes.uv as THREE.BufferAttribute;
+  const [cx, cz] = [(r.minX + r.maxX) / 2, -(r.minY + r.maxY) / 2];
+  for (let i = 0; i < 24; i++) {
+    const face = Math.floor(i / 4);
+    const [fw, fh] = face < 2 ? [d, h] : face < 4 ? [w, d] : [w, h];
+    // From the wall's own corner, so tiles carry on across the boxes along it.
+    const u = uv.getX(i) * fw + (face < 2 ? cz : cx) - fw / 2;
+    const v = uv.getY(i) * fh + (face < 2 || face > 3 ? z0 : 0);
+    // Grain runs along the longer side.
+    if (grain && fh > fw) uv.setXY(i, v, u);
+    else uv.setXY(i, u, v);
+  }
+  g.translate(cx, (z0 + z1) / 2, cz);
+  return g;
+}
+
+/** A curtain panel: a sheet in soft folds. */
+function curtain(c: Curtain): THREE.BufferGeometry {
+  const steps = Math.max(24, Math.round(c.width * 110));
+  const g = new THREE.PlaneGeometry(c.width, c.z1 - c.z0, steps, 6);
+  const p = g.attributes.position;
+  const folds = Math.max(3, Math.round(c.width / 0.085));
+  for (let i = 0; i < p.count; i++) {
+    const s = p.getX(i) / c.width + 0.5;
+    const up = p.getY(i) / (c.z1 - c.z0) + 0.5;
+    // Pleats: even at the top, loosening towards the floor.
+    const wave = Math.sin(s * folds * Math.PI * 2 + Math.sin(s * 9) * 0.5 * (1 - up));
+    p.setZ(i, 0.075 + wave * (0.022 + 0.014 * (1 - up)));
+  }
+  g.computeVertexNormals();
+  g.rotateY(Math.atan2(c.into.x, -c.into.y));
+  g.translate(c.at.x, (c.z0 + c.z1) / 2, -c.at.y);
+  return g;
+}
+
+const lathe = (points: Array<[number, number]>, segments = 28) => new THREE.LatheGeometry(points.map(([r, y]) => new THREE.Vector2(r, y)), segments);
+const at = (g: THREE.BufferGeometry, p: Point2, z: number) => g.translate(p.x, z, -p.y);
+
+/** Merges geometries that share a material into one mesh. */
+function merged(parts: THREE.BufferGeometry[], material: THREE.Material, shadow = true): THREE.Mesh | null {
+  if (!parts.length) return null;
+  const flat = parts.map((g) => (g.index ? g.toNonIndexed() : g));
+  const geometry = flat.length > 1 ? mergeGeometries(flat) : flat[0].clone();
+  for (const g of new Set([...parts, ...flat])) g.dispose();
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.castShadow = shadow;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+export function buildInteriorScene(
+  rooms: readonly RoomInterior[],
+  ceilings: ReadonlyArray<{ rect: Rect; z: number }>,
+  opts: { style: InteriorStyle | undefined; furnished: boolean; detail: boolean },
+  textures: Textures,
+): InteriorGroup {
+  const group = new THREE.Group();
+  const overhead = new THREE.Group();
+  group.add(overhead);
+  const add = (mesh: THREE.Mesh | null, to = group) => {
+    if (!mesh) return;
+    // Clicks go through to the room behind.
+    mesh.raycast = () => undefined;
+    mesh.userData.overhead = to === overhead;
+    to.add(mesh);
+  };
+  const std = (p: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial(p);
+  const metres = (key: string, make: () => THREE.Texture | null) => textures.keep(`inside:${key}`, make);
+
+  const boxes = new Map<string, { tone: DetailTone; style?: InteriorStyle; parts: THREE.BufferGeometry[] }>();
+  const put = (d: Detail) => {
+    if (d.rect.maxX - d.rect.minX < 1e-4 || d.rect.maxY - d.rect.minY < 1e-4 || d.z1 - d.z0 < 1e-4) return;
+    const styled = d.tone === "front" || d.tone === "wood";
+    const style = styled ? (d.style ?? opts.style) : undefined;
+    const key = `${d.tone}/${style ?? ""}`;
+    if (!boxes.has(key)) boxes.set(key, { tone: d.tone, style, parts: [] });
+    boxes.get(key)!.parts.push(box(d.rect, d.z0, d.z1, d.tone === "wood"));
+  };
+  for (const room of rooms) {
+    room.fittings.forEach(put);
+    if (opts.furnished) room.decor.filter((d) => d.tone !== "art").forEach(put);
+  }
+  for (const { tone, style, parts } of boxes.values()) {
+    const map = tone === "tile" ? metres("tile", () => tileTexture(0.2, 0.2)) : tone === "splash" ? metres("splash", () => tileTexture(0.2, 0.075, true)) : tone === "wood" ? metres("wood", woodTexture) : null;
+    const base =
+      tone === "front" ? { color: modelFurnitureColour(style, "cabinet"), roughness: 0.55 } : tone === "wood" ? { color: modelFurnitureColour(style, "wood"), roughness: 0.6 } : TONES[tone];
+    add(merged(parts, std({ ...base, ...(map ? { map } : {}) }), tone !== "trim" && tone !== "glass"));
+  }
+
+  if (opts.furnished) {
+    // Pictures: each its own abstract print, stretched over its frame.
+    let n = 0;
+    for (const d of rooms.flatMap((r) => r.decor.filter((x) => x.tone === "art"))) {
+      const print = n++ % 4;
+      const g = new THREE.BoxGeometry(d.rect.maxX - d.rect.minX, d.z1 - d.z0, d.rect.maxY - d.rect.minY);
+      at(g, { x: (d.rect.minX + d.rect.maxX) / 2, y: (d.rect.minY + d.rect.maxY) / 2 }, (d.z0 + d.z1) / 2);
+      const map = metres(`art${print}`, () => artTexture(print));
+      add(merged([g], std({ ...TONES.art, color: map ? "#ffffff" : "#c9bba5", ...(map ? { map } : {}) }), false));
+    }
+
+    const byStyle = <T extends { style?: InteriorStyle }>(items: T[]) => {
+      const out = new Map<InteriorStyle | undefined, T[]>();
+      for (const i of items) out.set(i.style ?? opts.style, [...(out.get(i.style ?? opts.style) ?? []), i]);
+      return out;
+    };
+    for (const [style, rugs] of byStyle(rooms.flatMap((r) => r.rugs))) {
+      const parts = rugs.flatMap((rug) => rug.shape.map((polygon) => {
+        const shape = new THREE.Shape(polygon.outer.map((p) => new THREE.Vector2(p.x, p.y)));
+        const g = new THREE.ExtrudeGeometry(shape, { depth: 0.012, bevelEnabled: false });
+        return g.rotateX(-Math.PI / 2).translate(0, rug.z + 0.041, 0);
+      }));
+      const map = metres("rug", rugTexture);
+      add(merged(parts, std({ color: modelFurnitureColour(style, "rug"), roughness: 1, ...(map ? { map } : {}) }), false));
+    }
+    for (const [style, curtains] of byStyle(rooms.flatMap((r) => r.curtains))) {
+      add(merged(curtains.map(curtain), std({ color: modelFurnitureColour(style, "curtain"), roughness: 0.95, side: THREE.DoubleSide })));
+    }
+
+    const lamps = rooms.flatMap((r) => r.lamps);
+    const glow = std({ color: "#f3e8d6", emissive: WHITE_GLOW, emissiveIntensity: 0.35, roughness: 0.9, side: THREE.DoubleSide });
+    add(merged(lamps.map((l) => at(lathe([[0.075, 0.36], [0.115, 0.2]]), l.at, l.z)), glow, false));
+    const ceramic = std({ color: "#d9d0c2", roughness: 0.45 });
+    add(
+      merged(
+        [
+          ...lamps.map((l) => at(lathe([[0, 0], [0.055, 0], [0.075, 0.04], [0.07, 0.1], [0.025, 0.16], [0.012, 0.18], [0.012, 0.3]]), l.at, l.z)),
+          ...rooms.flatMap((r) => r.vases).map((v) => at(lathe([[0, 0], [0.05, 0], [0.085, 0.05], [0.09, 0.1], [0.055, 0.17], [0.035, 0.2], [0.042, 0.23], [0.036, 0.23], [0.03, 0.2]]), v.at, v.z)),
+        ],
+        ceramic,
+      ),
+    );
+  }
+
+  // Overhead: white ceilings, and the lights on them.
+  const lid = ceilings.map(({ rect: r, z }) => {
+    const g = new THREE.PlaneGeometry(r.maxX - r.minX, r.maxY - r.minY);
+    return g.rotateX(Math.PI / 2).translate((r.minX + r.maxX) / 2, z - 0.002, -(r.minY + r.maxY) / 2);
+  });
+  // Both sides cast, so the sun only comes in by the windows.
+  add(merged(lid, std({ color: "#f6f4ef", roughness: 0.96, shadowSide: THREE.DoubleSide })), overhead);
+  // A second lid, unseen, a little higher: so close under the first, the shadow map would let a line of sun in along the walls.
+  const blind = merged(ceilings.map(({ rect: r, z }) => new THREE.PlaneGeometry(r.maxX - r.minX, r.maxY - r.minY).rotateX(Math.PI / 2).translate((r.minX + r.maxX) / 2, z + 0.15, -(r.minY + r.maxY) / 2)), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, transparent: true, shadowSide: THREE.DoubleSide }));
+  add(blind, overhead);
+  const lights = rooms.flatMap((r) => r.lights);
+  const lit = std({ color: "#fff6e6", emissive: WHITE_GLOW, emissiveIntensity: 1.1, roughness: 0.6 });
+  add(merged(lights.filter((l) => l.kind === "downlight").map((l) => at(new THREE.CylinderGeometry(0.036, 0.036, 0.004, 20), l.at, l.z - 0.006)), lit, false), overhead);
+  add(merged(lights.filter((l) => l.kind === "downlight").map((l) => at(new THREE.TorusGeometry(0.043, 0.007, 8, 24).rotateX(Math.PI / 2), l.at, l.z - 0.004)), std(TONES.trim), false), overhead);
+  const pendants = lights.filter((l) => l.kind === "pendant");
+  add(merged(pendants.map((l) => at(lathe([[0.2, 0], [0.19, 0.06], [0.14, 0.13], [0.05, 0.18], [0.02, 0.19]], 36), l.at, l.z - (l.drop ?? 0.4))), std({ color: "#ece4d6", emissive: WHITE_GLOW, emissiveIntensity: 0.18, roughness: 0.8, side: THREE.DoubleSide }), false), overhead);
+  add(
+    merged(
+      pendants.flatMap((l) => [
+        at(new THREE.CylinderGeometry(0.004, 0.004, (l.drop ?? 0.4) - 0.18, 6), l.at, l.z - ((l.drop ?? 0.4) - 0.18) / 2),
+        at(new THREE.CylinderGeometry(0.05, 0.05, 0.025, 20), l.at, l.z - 0.0135),
+      ]),
+      std(TONES.dark),
+      false,
+    ),
+    overhead,
+  );
+  return { group, overhead };
+}
+
+/** A loose weave, near white so the rug's colour tints it. */
+function rugTexture(): THREE.Texture | null {
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 256;
+  const g = canvas.getContext("2d");
+  if (!g) return null;
+  g.fillStyle = "#e9e6e0";
+  g.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 64; y++)
+    for (let x = 0; x < 64; x++) {
+      const k = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+      const v = 214 + Math.floor((k - Math.floor(k)) * 38) + ((x + y) % 2 ? 6 : -8);
+      g.fillStyle = `rgb(${v},${v},${v - 3})`;
+      g.fillRect(x * 4, y * 4 + (x % 2), 4, 3);
+    }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  texture.repeat.set(1 / 0.5, 1 / 0.5);
+  return texture;
+}

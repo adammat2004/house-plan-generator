@@ -15,6 +15,9 @@ import { PLAN_THEME } from "../konva/theme";
 import { buildBuildingModel } from "./buildingModel";
 import { alongWall, facePoint, isOpeningKind, nearestWall, offsetFor, OPENING_SIZE, outsideAxes, outwardOf, STEP, wallAngle, type OpeningSize, type PartKind, type Spot } from "./elementPlacement";
 import { extensionFrame, extensionPoint, houseAxes, movedTo, nearEdge, newExtensionWidth, resized, type Grip, type Travel } from "./extensionDrag";
+import { buildInteriors, roomAround, type RoomInterior } from "./interiorModel";
+import { clearGlass, InteriorLook } from "./interiorLook";
+import { buildInteriorScene } from "./interiorScene";
 import { ExtensionOverlay, GRIP_AT } from "./extensionOverlay";
 import { roofAt } from "./exteriorElements";
 import { roofTop } from "./roofModel";
@@ -238,7 +241,7 @@ export class HouseViewer {
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.02;
     // Lighter shadows read calmer, and keep the shaded side of the house legible.
-    this.sun.shadow.intensity = this.textures.detail ? 0.92 : 0.7;
+    this.sun.shadow.intensity = this.shade();
     this.sun.shadow.radius = 2;
     this.scene.add(this.hemi, this.sun, this.sun.target, this.house, this.nightLights);
     this.outline.visible = false;
@@ -261,6 +264,7 @@ export class HouseViewer {
     el.addEventListener("pointermove", this.pointerMove);
     el.addEventListener("pointerup", this.pointerUp);
     el.addEventListener("pointercancel", this.pointerCancel);
+    el.addEventListener("wheel", this.wheel, { passive: false });
     el.addEventListener("keydown", this.keyDown);
     el.addEventListener("keyup", this.keyUp);
     el.addEventListener("blur", () => this.keys.clear());
@@ -336,6 +340,7 @@ export class HouseViewer {
     }
     this.model = model;
     this.floors = buildHouse(this.house, model, { appearance: state.appearance, ground: state.ground, landscape: state.display.landscape, labels: true, moving: !!this.extensionDrag }, this.textures, furnitureModels);
+    this.dressRooms(model);
     this.groupParts();
     this.extensionOf.clear();
     const ground = state.plan.levels[0];
@@ -449,15 +454,22 @@ export class HouseViewer {
     return top;
   }
 
+  /** How dark the sun's shadows are outside: nearly full under the real sky, which fills them itself. */
+  private shade(): number {
+    return this.textures.detail ? 0.92 : 0.7;
+  }
+
   private light() {
     applyLighting(this, this.model, this.state!, this.textures);
+    this.lightInside();
   }
 
   private highlight() {
     const id = this.state?.selectedRoomId ?? null;
     for (const mesh of this.floors) {
       const material = mesh.material as THREE.MeshStandardMaterial;
-      const selected = mesh.userData.roomId === id;
+      // Standing in it there's no telling it apart to do, and the tint would spoil its floor.
+      const selected = mesh.userData.roomId === id && this.mode !== "interior" && this.mode !== "walk";
       material.emissive.set(selected ? PLAN_THEME.accent : "#000000");
       material.emissiveIntensity = selected ? 0.35 : 0;
     }
@@ -488,7 +500,7 @@ export class HouseViewer {
   }
 
   /** Where a camera mode stands and looks. */
-  private pose(mode: CameraMode, roomId?: Id | null): { position: THREE.Vector3; target: THREE.Vector3 } {
+  private pose(mode: CameraMode, roomId?: Id | null): { position: THREE.Vector3; target: THREE.Vector3; fov?: number } {
     const { o, c, size, extra } = this.frame();
     if (mode === "aerial") return { position: new THREE.Vector3(c.x + size * 0.15, size * 1.9 + extra, c.z + size * 0.55), target: c.clone() };
     if (mode === "interior") {
@@ -497,7 +509,7 @@ export class HouseViewer {
       const view = room && level ? roomCameraPose(level, room.roomId, this.camera.aspect || 1.5) : null;
       if (view) {
         const z = room!.z ?? 0;
-        return { position: new THREE.Vector3(view.eye.x, view.eye.z + z, -view.eye.y), target: new THREE.Vector3(view.target.x, view.target.z + z, -view.target.y) };
+        return { position: new THREE.Vector3(view.eye.x, view.eye.z + z, -view.eye.y), target: new THREE.Vector3(view.target.x, view.target.z + z, -view.target.y), fov: view.vfov };
       }
     }
     if (mode === "walk") {
@@ -535,18 +547,26 @@ export class HouseViewer {
   setCamera(mode: CameraMode, roomId?: Id | null) {
     this.mode = mode;
     // Wider lens inside, as a person would see the room.
-    this.camera.fov = mode === "interior" || mode === "walk" ? 68 : 45;
+    const { position, target, fov } = this.pose(mode === "pan" ? "orbit" : mode, roomId);
+    this.camera.fov = mode === "interior" ? Math.max(48, Math.min(68, fov ?? 68)) : mode === "walk" ? 68 : 45;
     this.camera.updateProjectionMatrix();
-    const { position, target } = this.pose(mode === "pan" ? "orbit" : mode, roomId);
     this.camera.position.copy(position);
+    // In a room, dragging looks round from where you stand: the view turns about a point just ahead of
+    // the eye, the picture following the hand. Turning about the far wall would swing it through the others.
+    const inside = mode === "interior";
+    if (inside) target.sub(position).normalize().multiplyScalar(0.02).add(position);
     this.controls.target.copy(target);
+    this.controls.rotateSpeed = inside ? -0.35 : 1;
+    this.controls.enableZoom = this.controls.enablePan = !inside;
+    this.controls.minPolarAngle = inside ? Math.PI * 0.25 : 0;
+    this.controls.maxPolarAngle = Math.PI * (inside ? 0.75 : 0.495);
     this.controls.enabled = mode !== "walk";
     this.controls.mouseButtons = {
       LEFT: mode === "pan" ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE,
       MIDDLE: THREE.MOUSE.DOLLY,
       RIGHT: mode === "pan" ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN,
     };
-    this.controls.minDistance = mode === "interior" ? 0.3 : 2;
+    this.controls.minDistance = inside ? 0 : 2;
     this.controls.maxDistance = 120;
     this.showTrees(this.state?.selectedPart?.kind !== "extension");
     this.camera.lookAt(target);
@@ -556,6 +576,10 @@ export class HouseViewer {
       this.renderer.domElement.focus();
     }
     this.controls.update();
+    if (this.state) {
+      this.light();
+      this.highlight();
+    }
   }
 
   // ── Input ────────────────────────────────────────────────────────────
@@ -1289,6 +1313,63 @@ export class HouseViewer {
     if (!this.sketch) this.ghost.visible = false;
   }
 
+  // ── Inside ───────────────────────────────────────────────────────────
+  private rooms: RoomInterior[] = [];
+  private overhead: THREE.Object3D | null = null;
+  private look: InteriorLook | null = null;
+  /** The room the camera is in, which its windows light; undefined while outside. */
+  private room: RoomInterior | null | undefined = undefined;
+
+  /** Adds ceilings, trims, rugs, lamps and the rest to the rooms. Not in a cutaway, where they'd float over the cut. */
+  private dressRooms(model: HouseModel) {
+    const state = this.state!;
+    this.rooms = [];
+    this.overhead = null;
+    if (state.display.cutaway) return;
+    this.rooms = buildInteriors(state.plan, state.upTo);
+    const ceilings = model.ceilings ?? model.slabs.map((rect) => ({ rect, z: model.wallHeight }));
+    const { group, overhead } = buildInteriorScene(this.rooms, ceilings, { style: state.appearance.interiorStyle, furnished: state.display.furniture, detail: this.textures.detail }, this.textures);
+    this.house.add(group);
+    this.overhead = overhead;
+  }
+
+  /** Which room the camera is in, if it's looking round inside. */
+  private cameraRoom(): RoomInterior | null | undefined {
+    if ((this.mode !== "interior" && this.mode !== "walk") || !this.rooms.length) return undefined;
+    const p = this.camera.position;
+    const room = roomAround(this.rooms, { x: p.x, y: -p.z }, p.y);
+    // Passing through a doorway, the light stays as it was; in the garden it's the outside's again.
+    if (!room && this.room) {
+      const near = this.rooms.some((r) => p.x > r.bounds.minX - 0.4 && p.x < r.bounds.maxX + 0.4 && -p.z > r.bounds.minY - 0.4 && -p.z < r.bounds.maxY + 0.4);
+      if (near) return this.room;
+    }
+    return room ?? undefined;
+  }
+
+  /** Lights the scene for where the camera is: from its room's windows inside, by the sky and sun outside. */
+  private lightInside() {
+    const { roof, cutaway } = this.state!.display;
+    this.room = this.cameraRoom();
+    const inside = this.room !== undefined;
+    if (this.overhead) this.overhead.visible = inside || (roof && !cutaway && this.textures.detail);
+    clearGlass(this.house, inside);
+    this.sun.shadow.intensity = this.shade();
+    if (!inside) return this.look?.leave();
+    if (!this.look) {
+      this.look = new InteriorLook(this.renderer);
+      this.scene.add(this.look.group);
+    }
+    this.look.enter(this, this.room ?? null, this.state!);
+  }
+
+  private wheel = (e: WheelEvent) => {
+    if (this.mode !== "interior") return;
+    // Inside, the wheel zooms the lens: moving would run the camera into the wall.
+    e.preventDefault();
+    this.camera.fov = Math.max(25, Math.min(80, this.camera.fov + e.deltaY * 0.03));
+    this.camera.updateProjectionMatrix();
+  };
+
   private keyDown = (e: KeyboardEvent) => {
     if (this.mode !== "walk") return;
     const k = e.key.toLowerCase();
@@ -1338,7 +1419,11 @@ export class HouseViewer {
 
   /** Draws a frame; on a machine that can't keep up, without the finer shading. */
   private draw() {
-    if (this.picture) this.picture.render(this.scene, this.camera);
+    if (this.cameraRoom() !== this.room) this.light();
+    // Without a graphics card the extra shading would cost too many frames.
+    const inside = this.room && this.look && !this.look.failed && this.textures.detail && this.look.render(this.scene, this.camera);
+    if (inside) this.renderer.setRenderTarget(null);
+    else if (this.picture) this.picture.render(this.scene, this.camera);
     else this.renderer.render(this.scene, this.camera);
     for (const old of this.stale.splice(0)) clearGroup(old, this.textures);
   }
@@ -1363,7 +1448,8 @@ export class HouseViewer {
     const meshes = new THREE.Group();
     this.house.updateWorldMatrix(true, true);
     this.house.traverse((o) => {
-      if (!(o instanceof THREE.Mesh)) return;
+      // Ceilings are for looking round inside; in a model they'd shut the open house.
+      if (!(o instanceof THREE.Mesh) || o.userData.overhead) return;
       // Library models sit inside a placed, scaled group: export each mesh where it actually is.
       const copy = o.clone(false);
       o.matrixWorld.decompose(copy.position, copy.quaternion, copy.scale);
@@ -1381,6 +1467,7 @@ export class HouseViewer {
     el.removeEventListener("pointermove", this.pointerMove);
     el.removeEventListener("pointerup", this.pointerUp);
     el.removeEventListener("pointercancel", this.pointerCancel);
+    el.removeEventListener("wheel", this.wheel);
     el.removeEventListener("keydown", this.keyDown);
     el.removeEventListener("keyup", this.keyUp);
     this.controls.dispose();
@@ -1393,6 +1480,7 @@ export class HouseViewer {
     clearGroup(this.nightLights, this.textures);
     this.textures.dispose();
     this.picture?.dispose();
+    this.look?.dispose();
     disposeEnvironments(this.renderer);
     this.renderer.dispose();
     el.remove();

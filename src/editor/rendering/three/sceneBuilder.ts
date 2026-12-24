@@ -20,6 +20,7 @@ import { Details, dressDoor, dressRoof, dressWall, glazedDoor, type Dressing } f
 import { makeSurface, weathered, worldUVs, type Surface, type SurfaceId } from "./materialTextures";
 import { Planting } from "./planting";
 import { SkyDome, type SkyLook } from "./skyDome";
+import { makeFloor, woodTexture, type FloorSurface } from "./interiorTextures";
 import { roofSurfaces, type P3, type RoofPiece } from "./roofModel";
 
 /**
@@ -157,6 +158,25 @@ export class TextureCache {
     return (this.planted ??= new Planting());
   }
 
+  /** A room's floor close up: the plan's pattern with its grain, joints and sheen. */
+  roomFloor(finish: FinishId): FloorSurface | null {
+    let made = this.floors.get(finish);
+    if (made === undefined) {
+      this.floors.set(finish, (made = makeFloor(finish, this.detail)));
+      if (made) this.made.set(`room:${finish}`, made.map);
+      if (made?.bump) this.made.set(`room:${finish}:bump`, made.bump);
+    }
+    return made;
+  }
+
+  private readonly floors = new Map<FinishId, FloorSurface | null>();
+
+  /** A texture made elsewhere, kept and freed with the rest. */
+  keep(key: string, make: () => THREE.Texture | null): THREE.Texture | null {
+    if (!this.made.has(key)) this.made.set(key, make());
+    return this.made.get(key) ?? null;
+  }
+
   owns(texture: THREE.Texture): boolean {
     return [...this.made.values()].includes(texture);
   }
@@ -167,6 +187,7 @@ export class TextureCache {
     this.surfaces.clear();
     this.planted?.dispose();
     this.planted = null;
+    this.floors.clear();
   }
 }
 
@@ -278,7 +299,11 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
     ? new THREE.MeshPhysicalMaterial({ color: "#c4d2d6", transparent: true, opacity: 0.12, roughness: 0.02, metalness: 0, reflectivity: 0.5, depthWrite: false })
     : new THREE.MeshStandardMaterial({ color: "#8fa9b8", transparent: true, opacity: 0.4, roughness: 0.05, metalness: 0.2, depthWrite: false });
   const outerGlass = textures.detail ? daylitGlass() : glass;
-  const door = std("#eee8de", { roughness: 0.8 });
+  // Marked so the view from inside can clear its tint; a shower's or a car's glass is its own.
+  glass.userData.windowGlass = true;
+  const clearGlass = std("#cfdde2", { transparent: true, opacity: 0.22, roughness: 0.05, depthWrite: false });
+  const door = std("#f1eee7", { roughness: 0.5 });
+  const handle = std("#a9a59d", { roughness: 0.32, metalness: 0.85 });
   const garage = std("#efede7", { roughness: 0.7 });
   const seam = std("#77736b", { roughness: 0.9 });
   const frontDoor = std(DOOR_COLOUR[appearance.doorColour ?? "white"], { roughness: 0.55 });
@@ -308,7 +333,8 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
     if (!furniture.has(key)) {
       const { color, roughness } = FURNITURE[tone];
       // Woods, fabrics and bedding follow the interior style, the room's own where it has one.
-      furniture.set(key, tone === "glass" ? glass : std(modelFurnitureColour(style, tone) ?? color, { roughness }));
+      const map = tone === "wood" ? textures.keep("inside:wood", woodTexture) : null;
+      furniture.set(key, tone === "glass" ? clearGlass : std(modelFurnitureColour(style, tone) ?? color, { roughness, ...(map ? { map } : {}) }));
     }
     return furniture.get(key)!;
   };
@@ -324,7 +350,6 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
   }
   // Sills, lintels, gutters and the like, drawn together at the end.
   const details = new Details();
-  const metal = std("#a9a59c", { roughness: 0.3, metalness: 0.85 });
   const stoneSill = surfaced("concrete", "#ffffff")?.material ?? std("#b4b0a6");
   const dressings = new Map<Appearance["exterior"], Dressing>();
   const dressing = (finish: Appearance["exterior"]): Dressing => {
@@ -348,6 +373,8 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
     // Of the cladding, only a dormer's and a bay's may have no finish of its own.
     const own = box.finish ? facing(box.finish.exterior, box.finish.colour) : box.kind === "cladding" ? light : null;
     const mesh = boxMesh(box, { interior, top, exterior: own ?? house, paint, frame, glass, outerGlass, door, garage, seam, frontDoor, outsideWalls: model.externalWallIds, roof: coveringOf(box), stair, deck, pot, furniture: furnitureMaterial });
+    // Outside doors have their own, with the rest of their detail.
+    if (box.kind === "door" && !(textures.detail && box.wallId && model.externalWallIds?.has(box.wallId))) addHandles(mesh, box, model, handle);
     // What a click on it picks: a porch, chimney or dormer, a door or window, or the outside wall it's part of.
     if (box.elementId) mesh.userData.elementId = box.elementId;
     else if (box.outward && box.wallId) mesh.userData.outsideWallId = box.wallId;
@@ -358,7 +385,7 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
     if (!textures.detail) continue;
     if (box.kind === "door" && box.wallId && model.externalWallIds?.has(box.wallId)) {
       if (glazedDoor(box)) mesh.material = outerGlass;
-      dressDoor(mesh, box, { frame, leaf: frontDoor, metal });
+      dressDoor(mesh, box, { frame, leaf: frontDoor, metal: handle });
     } else if (box.outward) dressWall(details, box, dressing(box.finish?.exterior ?? appearance.exterior), box.kind === "sill" && atWindow(box));
   }
   const ridges = new Map<Appearance["roof"], THREE.Material>();
@@ -413,9 +440,9 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
     geometry.rotateX(-Math.PI / 2);
     // The same finish as the plan: the room's own, else the one its use usually has.
     const finish = roomFinish({ floorMaterial: floor.material, type: floor.type });
-    const texture = finish ? textures.floor(finish) : null;
+    const surface = finish ? textures.roomFloor(finish) : null;
     const color = finish ? FINISH_TONE[finish] : floor.material ? MATERIAL_FILL[floor.material] : "#e6d5bb";
-    const material = std(texture ? "#ffffff" : color, texture ? { map: texture } : {});
+    const material = std(surface?.tint ?? color, surface ? { map: surface.map, roughness: surface.roughness, ...(surface.bump ? { bumpMap: surface.bump, bumpScale: 1.2 } : {}) } : {});
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.y = floor.z ?? 0;
     mesh.receiveShadow = true;
@@ -618,6 +645,21 @@ function glassFaces(box: Box, inner: THREE.Material, outer: THREE.Material): THR
   return box.taper ? [outer, outer, outer, outer, outer, inner] : [inner, inner, inner, inner, outer, inner];
 }
 
+/** A lever handle on each side of a door leaf, at the edge away from its hinge (a leaf's box starts at the hinge). */
+function addHandles(leaf: THREE.Mesh, box: Box, model: HouseModel, material: THREE.Material) {
+  if (box.height < 1.8 || box.length < 0.5 || !model.floors.length) return;
+  for (const side of [-1, 1]) {
+    const lever = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.016, 0.016), material);
+    const rose = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.008, 20).rotateX(Math.PI / 2), material);
+    const [y, z] = [1 - box.height / 2, side * (box.depth / 2)];
+    lever.position.set(box.length / 2 - 0.12, y, z + side * 0.045);
+    rose.position.set(box.length / 2 - 0.07, y, z + side * 0.004);
+    const neck = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.016, 0.045), material);
+    neck.position.set(box.length / 2 - 0.07, y, z + side * 0.0225);
+    leaf.add(lever, rose, neck);
+  }
+}
+
 function boxMesh(
   box: Box,
   m: {
@@ -708,6 +750,8 @@ function boxMesh(
     mesh.updateMatrix();
     worldUVs(geometry, mesh.matrix, textured.size);
   }
+  // Furniture's wood grain keeps its size, and runs along the piece.
+  if (box.kind === "furniture" && box.tone === "wood") worldUVs(geometry, new THREE.Matrix4(), [1, 1]);
   mesh.castShadow = box.kind !== "glass" && box.tone !== "glass" && !(box.kind === "door" && glazedDoor(box));
   mesh.receiveShadow = true;
   return mesh;
@@ -907,8 +951,8 @@ const DAYLIGHT: Record<Lighting, { look: SkyLook; fill: number; sun: string; sun
     fill: 1, sun: "#ffc08a", sunPower: 4.4, haze: [60, 370], exposure: 1.2,
   },
   night: {
-    look: { zenith: "#0b1430", horizon: "#2b3a5c", trees: "#0b1016", ground: "#10141a", sun: "#9fb4d8", cloud: 0.35, cloudColour: "#2c3650", glow: 0.15, power: 1 },
-    fill: 0.9, sun: "#9fb4d8", sunPower: 0.45, haze: [40, 360], exposure: 1.1,
+    look: { zenith: "#1b2539", horizon: "#4d5a72", trees: "#161c22", ground: "#22272c", sun: "#b9c6dc", cloud: 0.4, cloudColour: "#434d62", glow: 0.15, power: 1 },
+    fill: 1.5, sun: "#b4c3dc", sunPower: 0.7, haze: [40, 360], exposure: 1.35,
   },
 };
 /** Under cloud everything is lit from the whole sky, softly. */
@@ -966,7 +1010,7 @@ export function applyLighting(target: LightTarget, model: HouseModel | null, sta
   if (state.lighting === "night" && model) {
     for (const floor of model.floors) {
       if (floor.area < 3) continue;
-      const lamp = new THREE.PointLight("#ffcf8a", 4, 7, 1.6);
+      const lamp = new THREE.PointLight("#ffcf8a", textures.detail ? 7 : 4, 7, 1.6);
       lamp.position.set(floor.label.x, (floor.z ?? 0) + 2.1, -floor.label.y);
       target.nightLights.add(lamp);
     }
