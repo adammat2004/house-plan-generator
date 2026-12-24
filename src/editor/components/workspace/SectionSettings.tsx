@@ -28,7 +28,7 @@ const ROOF_ART: Record<SectionRoofForm, string> = {
 };
 
 /** A length by slider, seen in 3D as it moves and kept as one edit when it's let go, or typed exactly. */
-function SizeControl({ label, value, min, max, onTry, onSet, testId }: { label: string; value: number; min: number; max: number; onTry: (v: number) => void; onSet: (v: number) => boolean | string; testId: string }) {
+export function SizeControl({ label, value, min, max, onTry, onSet, testId }: { label: string; value: number; min: number; max: number; onTry: (v: number) => void; onSet: (v: number) => boolean | string; testId: string }) {
   const settle = () => editor.commitPreview();
   return (
     <div className="size-control">

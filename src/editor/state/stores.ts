@@ -37,8 +37,8 @@ import { createHistory, pushHistory, redoHistory, undoHistory, type History } fr
 import { newIdPrefix } from "./ids";
 
 /** "house" selects the envelope as a whole; its id is the level id. "stairs" are a staircase, by its id. */
-/** "element" is a porch, chimney or dormer, "extension" and "wing" (by its end wall) sections of the house: all picked in Exterior. */
-export type EntityKind = "wall" | "opening" | "room" | "house" | "furniture" | "stairs" | "element" | "extension" | "wing";
+/** "element" is a porch, chimney, dormer or balcony, "extension" and "wing" (by its end wall) sections of the house, "ground" a patio, driveway or garage in the garden: all picked in Exterior. */
+export type EntityKind = "wall" | "opening" | "room" | "house" | "furniture" | "stairs" | "element" | "extension" | "wing" | "ground";
 export type Selection = { kind: EntityKind; id: Id } | null;
 export type ToolId = "select" | "wall" | "room" | "door" | "window" | "furniture" | "outline" | "stairs" | "erase";
 
@@ -607,6 +607,7 @@ export function createEditorActions({ documents, session, project }: EditorStore
       (s.kind === "furniture" && !!level.furniture[s.id]) ||
       (s.kind === "element" && !!level.elements?.[s.id]) ||
       (s.kind === "extension" && !!level.extensions?.[s.id]) ||
+      (s.kind === "ground" && !!level.grounds?.[s.id]) ||
       (s.kind === "wing" && !!level.walls[s.id]) ||
       (s.kind === "house" && level.id === s.id) ||
       (s.kind === "stairs" && !!doc.staircases?.[s.id]);
@@ -1070,8 +1071,8 @@ export function createEditorActions({ documents, session, project }: EditorStore
     setMode(mode: Mode) {
       const s = session.getState();
       if (s.mode === mode) return;
-      // Porches, chimneys and dormers are picked only in Exterior.
-      session.setState({ mode, ...(s.selection && ["element", "extension", "wing"].includes(s.selection.kind) ? { selection: null } : {}) });
+      // What's on the outside of the house and in the garden is picked only in Exterior.
+      session.setState({ mode, ...(s.selection && ["element", "extension", "wing", "ground"].includes(s.selection.kind) ? { selection: null } : {}) });
     },
 
     setWorkspace(workspace: Workspace) {

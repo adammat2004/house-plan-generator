@@ -1,28 +1,37 @@
 import { applyCommand, type NewExtension, type PlanCommand } from "@/domain/commands";
+import { balconyCommands } from "@/domain/exterior/balcony";
+import { balconiesOf, groundOver, groundRect, placeGround, rectOverlap, sideOfGround } from "@/domain/exterior/grounds";
 import { extensionById } from "@/domain/exterior/extensions";
-import { ELEMENT_LABEL, ELEMENT_LIMITS } from "@/domain/exterior/catalog";
-import type { ElementKind, Id, NewElement, Opening, PlanDocument, SectionRoof } from "@/domain/plan/types";
+import { ELEMENT_LABEL, ELEMENT_LIMITS, GROUND_LIMITS } from "@/domain/exterior/catalog";
+import type { ElementKind, GroundKind, Id, Level, NewElement, NewGround, Opening, PlanDocument, SectionRoof } from "@/domain/plan/types";
+import { analyzeEnvelope } from "@/domain/geometry/envelope";
+import { roundToPrecision } from "@/domain/geometry/numeric";
+import { OPPOSITE_SIDE, SIDE_NORMAL } from "@/domain/geometry/outline";
+import { overlapArea, polygonBounds, rectToPolygon } from "@/domain/geometry/polygons";
+import type { Rect } from "@/domain/geometry/vector";
+import { buildGarden } from "../../rendering/scene/garden";
 import { houseAxes, newExtensionWidth } from "../../rendering/three/extensionDrag";
 import type { PartChange } from "../../rendering/three/viewer";
 import { editor, editorStores } from "../../state/editor";
 import { newIdPrefix } from "../../state/ids";
-import { outsideOf } from "../../state/outside";
+import { facingOf, outsideOf, rearSide } from "../../state/outside";
 import { aim } from "../present/actions";
 import { addOpeningHere } from "../shell/planActions";
 
 /**
- * Picking, placing and moving porches, chimneys, dormers, doors and
- * windows, shared by the Exterior panel, the add bar and the 3D view.
+ * Picking, placing and moving porches, chimneys, dormers, balconies, doors,
+ * windows, and the patios, driveways and garages in the garden, shared by the Exterior panel, the add bar and the 3D view.
  */
 
 /** A new element with the usual sizes. */
 export function newElement(kind: ElementKind, wallId: Id, offset: number, width: number = ELEMENT_LIMITS[kind].width.default): NewElement {
   if (kind === "porch") return { kind, wallId, offset, width, depth: ELEMENT_LIMITS.porch.depth.default, roof: "gabled" };
   if (kind === "chimney") return { kind, wallId, offset, width, depth: ELEMENT_LIMITS.chimney.depth.default };
+  if (kind === "balcony") return { kind, wallId, offset, width, depth: ELEMENT_LIMITS.balcony.depth.default };
   return { kind, wallId, offset, width, roof: "gabled" };
 }
 
-/** Picks a porch, chimney or dormer: its floor comes on show, and it's selected. */
+/** Picks a porch, chimney, dormer or balcony: its floor comes on show, and it's selected. */
 export function pickElement(plan: PlanDocument, elementId: Id) {
   const level = plan.levels.find((l) => l.elements?.[elementId]);
   if (!level) return;
@@ -34,6 +43,12 @@ export function pickElement(plan: PlanDocument, elementId: Id) {
 export function pickExtension(extensionId: Id) {
   editor.setActiveLevel(null);
   editor.select({ kind: "extension", id: extensionId });
+}
+
+/** Picks a patio, driveway or detached garage, on the ground floor. */
+export function pickGround(groundId: Id) {
+  editor.setActiveLevel(null);
+  editor.select({ kind: "ground", id: groundId });
 }
 
 /** Picks a wing of the house, by the wall at its end. */
@@ -99,6 +114,80 @@ export function copyExtension(extensionId: Id): string | null {
   return "There's no wall with room for another one this size.";
 }
 
+/** The terrace and drives the garden is drawn with while the plan has none of its own, as a patio and driveways that could take their place. */
+export function drawnGrounds(level: Level): { patio: NewGround | null; driveways: NewGround[] } {
+  const garden = buildGarden(level, editorStores.project.getState().site);
+  if (!garden) return { patio: null, driveways: [] };
+  const terrace = garden.terrace[0];
+  const front = OPPOSITE_SIDE[garden.rear];
+  const within = (g: NewGround): NewGround => {
+    const { width, depth } = GROUND_LIMITS[g.kind];
+    return { ...g, width: Math.min(Math.max(g.width, width.min), width.max), depth: Math.min(Math.max(g.depth, depth.min), depth.max) };
+  };
+  return {
+    patio: terrace ? within({ kind: "patio", ...groundOver(polygonBounds(terrace), garden.rear) }) : null,
+    driveways: garden.drives.map((r) => within({ kind: "driveway", ...groundOver(r, front) })),
+  };
+}
+
+/** Turns the view to something in the garden that the house may be hiding. */
+function showGround(level: Level, ground: NewGround) {
+  const rear = rearSide(editor.current());
+  const facing = facingOf(sideOfGround(level, ground), rear);
+  const camera = editorStores.session.getState().view3d.camera;
+  if (facing === "back") aim("exterior");
+  // Framed again, to take in a garage beside the house.
+  else aim(rear === "north" && (camera === "orbit" || camera === "aerial") ? camera : "front");
+}
+
+/** Adds one and picks it. Null when done, else why not. */
+export function addGround(ground: NewGround): string | null {
+  const before = new Set(Object.keys(editor.current().levels[0].grounds ?? {}));
+  const result = editor.dispatch({ type: "addGround", ground });
+  if (!result.ok) return result.issues[0]?.message ?? "That doesn't fit there.";
+  const id = Object.keys(editor.current().levels[0].grounds ?? {}).find((g) => !before.has(g));
+  if (id) pickGround(id);
+  return null;
+}
+
+/** A new patio, driveway or garage by click: the terrace or drive already drawn becomes one to change, else it goes where one usually does. */
+export function addGroundOutside(kind: GroundKind): string | null {
+  const level = editor.current().levels[0];
+  const drawn = drawnGrounds(level);
+  const ground = (kind === "patio" ? drawn.patio : kind === "driveway" ? drawn.driveways[0] : null) ?? placeGround(level, kind, { avoid: balconiesOf(editor.current()), site: editorStores.project.getState().site });
+  if (typeof ground === "string") return ground;
+  const why = addGround(ground);
+  if (!why) showGround(level, ground);
+  return why;
+}
+
+/** Another like it, beside it: on whichever side is clear. Null when done, else why not. */
+export function copyGround(groundId: Id): string | null {
+  const plan = editor.current();
+  const level = plan.levels[0];
+  const g = level.grounds?.[groundId];
+  if (!g) return "That's no longer in the garden.";
+  const out = SIDE_NORMAL[g.facing];
+  const along = { x: -out.y || 0, y: out.x || 0 };
+  const gap = g.kind === "garage" ? 0.5 : 0.3;
+  const others = Object.values(level.grounds ?? {}).map(groundRect);
+  const beside = (v: { x: number; y: number }, by: number) => ({ ...g, id: undefined, position: { x: roundToPrecision(g.position.x + v.x * by), y: roundToPrecision(g.position.y + v.y * by) } }) as NewGround;
+  const across = g.width + gap;
+  const deep = g.depth + gap;
+  const spots = [1, 2].flatMap((n) => [beside(along, across * n), beside(along, -across * n), beside(out, deep * n), beside(out, -deep * n)]);
+  for (const ground of spots) {
+    const rect = groundRect(ground);
+    if (others.some((r) => rectOverlap(r, rect) > 0.01) || !applyCommand(plan, { type: "addGround", ground }).ok || !clearOfHouse(level, rect)) continue;
+    return addGround(ground);
+  }
+  return "There's no room for another one this size beside it.";
+}
+
+function clearOfHouse(level: Level, rect: Rect): boolean {
+  const env = analyzeEnvelope(level);
+  return !env.ok || overlapArea(rectToPolygon(rect), { outer: env.info.outsideRing, holes: [] }) < 0.01;
+}
+
 /** Why dormers can't be added now, or null when they can. */
 export function dormerProblem(): string | null {
   const roofForm = editorStores.project.getState().appearance?.roofForm;
@@ -124,6 +213,8 @@ function commandFor(change: PartChange): PlanCommand {
       return { type: "addElement", element: newElement(change.element, change.spot.wallId, change.spot.offset, change.width) };
     case "moveOpening":
       return { type: "updateOpening", openingId: change.openingId, changes: { wallId: change.spot.wallId, offset: change.spot.offset, ...(change.sill !== undefined ? { sillHeight: change.sill } : {}) } };
+    case "addGround":
+      return { type: "addGround", ground: change.ground };
     case "addExtension":
       return { type: "addExtension", extension: { wallId: change.spot.wallId, offset: change.spot.offset, width: change.width, roof: newExtensionRoof() } };
     case "addOpening": {
@@ -136,12 +227,15 @@ function commandFor(change: PartChange): PlanCommand {
   }
 }
 
+const BALCONY_UPSTAIRS = "A balcony goes on an upper floor. Add a storey first, or pick a wall upstairs.";
+
 /** Null when the move or addition would be accepted, else why not, in words. */
 export function checkPart(change: PartChange): string | null {
   if (change.kind === "add" && change.element === "dormer") {
     const why = dormerProblem();
     if (why) return why;
   }
+  if (change.kind === "add" && change.element === "balcony" && editor.current().levels[0].walls[change.spot.wallId]) return BALCONY_UPSTAIRS;
   const result = applyCommand(editor.current(), commandFor(change));
   return result.ok ? null : (result.issues[0]?.message ?? "That doesn't fit there.");
 }
@@ -150,6 +244,7 @@ export function checkPart(change: PartChange): string | null {
 export function commitPart(change: PartChange): string | null {
   const why = checkPart(change);
   if (why) return why;
+  if (change.kind === "addGround") return addGround(change.ground);
   if (change.kind === "addExtension") return addExtension({ wallId: change.spot.wallId, offset: change.spot.offset, width: change.width, roof: newExtensionRoof() });
   if (change.kind === "addOpening" || change.kind === "moveOpening") {
     const command = commandFor(change);
@@ -161,8 +256,18 @@ export function commitPart(change: PartChange): string | null {
     return null;
   }
   const before = new Set(editor.current().levels.flatMap((l) => Object.keys(l.elements ?? {})));
-  const result = editor.dispatch(commandFor(change));
-  if (!result.ok) return result.issues[0]?.message ?? "That doesn't fit there.";
+  const element = change.kind === "add" ? newElement(change.element, change.spot.wallId, change.spot.offset, change.width) : null;
+  if (element?.kind === "balcony") {
+    // A balcony comes with doors onto it, in one step to undo.
+    const made = balconyCommands(editor.current(), element, `${newIdPrefix()}-`);
+    if (typeof made === "string") return made;
+    const result = editor.dispatchAll(made.commands);
+    if (!result?.ok) return result?.issues[0]?.message ?? "A balcony doesn't fit there.";
+    if (made.note) editor.notify("info", `Added a balcony${made.note}.`);
+  } else {
+    const result = editor.dispatch(commandFor(change));
+    if (!result.ok) return result.issues[0]?.message ?? "That doesn't fit there.";
+  }
   const plan = editor.current();
   const id = change.kind === "move" ? change.elementId : plan.levels.flatMap((l) => Object.keys(l.elements ?? {})).find((e) => !before.has(e));
   if (id) pickElement(plan, id);

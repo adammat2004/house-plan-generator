@@ -4,7 +4,10 @@ import { analyzeEnvelope } from "@/domain/geometry/envelope";
 import { deriveLevelGeometry } from "@/domain/geometry/derive";
 import { roundToPrecision } from "@/domain/geometry/numeric";
 import {
+  BALUSTRADE_LABEL,
+  BALUSTRADES,
   ELEMENT_LABEL,
+  elementGroup,
   ELEMENT_LIMITS,
   EXTERIOR_FINISH_LABEL,
   EXTERIOR_FINISHES,
@@ -33,7 +36,7 @@ export function elementSpot(level: Level, wallId: Id, kind: ElementKind, width: 
   const axis = deriveLevelGeometry(level).axes.get(wallId);
   if (!axis || axis.length < width) return null;
   const taken = Object.values(level.elements ?? {})
-    .filter((e) => e.wallId === wallId && (e.kind === "dormer") === (kind === "dormer"))
+    .filter((e) => e.wallId === wallId && elementGroup(e.kind) === elementGroup(kind))
     .map((e) => [e.offset, e.offset + e.width] as const);
   if (kind === "chimney") for (const o of Object.values(level.openings)) if (o.wallId === wallId) taken.push([o.offset, o.offset + o.width]);
   const door = kind === "porch" ? Object.values(level.openings).find((o) => o.wallId === wallId && o.kind === "door" && !o.garage) : undefined;
@@ -49,7 +52,7 @@ export function elementSpot(level: Level, wallId: Id, kind: ElementKind, width: 
   return null;
 }
 
-/** An outside wall's own facing, and the porches, chimneys and dormers on it. */
+/** An outside wall's own facing, and the porches, chimneys, dormers and balconies on it. */
 export function WallExterior({ level, wallId, ground, top, picked = null, onPick }: { level: Level; wallId: Id; ground: boolean; top: boolean; picked?: Id | null; onPick?: (elementId: Id) => void }) {
   const wall = level.walls[wallId];
   const appearance = useProjectState((p) => p.appearance);
@@ -66,7 +69,7 @@ export function WallExterior({ level, wallId, ground, top, picked = null, onPick
     const element = newElement(kind, wallId, offset);
     return commitPart({ kind: "add", element: kind, width: element.width, spot: { wallId, offset } }) ?? true;
   };
-  const kinds: ElementKind[] = [...(ground ? (["porch", "chimney"] as const) : []), ...(top && pitched ? (["dormer"] as const) : [])];
+  const kinds: ElementKind[] = [...(ground ? (["porch", "chimney"] as const) : (["balcony"] as const)), ...(top && pitched ? (["dormer"] as const) : [])];
   return (
     <>
       <Section title="Outside finish">
@@ -135,6 +138,7 @@ function ElementRow({ element, picked, onPick }: { element: ExteriorElement; pic
       </div>
       <NumberField label="From wall start" value={element.offset} {...MM_FIELD} onCommit={(offset) => update({ offset })} />
       {"roof" in element && <Segmented label="Roof" value={element.roof} options={ROOF_OPTIONS} onChange={(roof) => update({ roof })} />}
+      {element.kind === "balcony" && <Segmented label="Railing" value={element.balustrade ?? "metal"} options={BALUSTRADES.map((b) => ({ value: b, label: BALUSTRADE_LABEL[b] }))} onChange={(balustrade) => update({ balustrade })} />}
       {element.kind === "chimney" && (
         <SelectField
           label="Facing"

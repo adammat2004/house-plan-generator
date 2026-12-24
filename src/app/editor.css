@@ -2567,10 +2567,40 @@
   gap: 10px;
 }
 
+/* One row where there's width for all ten, else two of five. */
 .add-outside-parts {
-  display: flex;
+  container-type: inline-size;
   flex: 1 1 auto;
+  min-width: 0;
+}
+
+.add-parts-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 6px;
+}
+
+@container (min-width: 780px) {
+  .add-parts-grid {
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 779px) {
+  .add-parts-grid .add-part {
+    flex-direction: row;
+    gap: 4px;
+    padding: 4px 2px;
+  }
+
+  .add-parts-grid .add-part svg {
+    flex: 0 0 auto;
+    width: 20px;
+    height: 16px;
+  }
+}
+
+.add-parts-grid .add-part {
   min-width: 0;
 }
 
@@ -2611,6 +2641,33 @@
   display: none;
 }
 
+.drawn-row {
+  display: flex;
+  align-items: center;
+}
+
+.drawn-row .tree-row {
+  flex: 1 1 auto;
+}
+
+.drawn-remove {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.drawn-remove:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
 .draw-part {
   flex: 0 0 auto;
   min-width: 96px;
@@ -2619,6 +2676,8 @@
 
 .draw-part small {
   display: block;
+  max-width: 78px;
+  line-height: 1.2;
   color: var(--ink-3);
   font-size: var(--fs-caption);
 }
