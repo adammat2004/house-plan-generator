@@ -9,7 +9,7 @@ import { ELEMENT_LIMITS, ELEMENT_ROOFS, EXTERIOR_FINISHES, ROOF_FINISHES, SECTIO
  * geometric validity is checked by the command layer.
  */
 
-export const CURRENT_SCHEMA_VERSION = 9 as const;
+export const CURRENT_SCHEMA_VERSION = 10 as const;
 
 const idSchema = z.string().min(1).max(200);
 const lengthSchema = z.number().positive();
@@ -47,6 +47,8 @@ export const doorSchema = z.object({
   hinge: z.enum(["start", "end"]),
   /** Relative to the directed wall axis (start → end). */
   swingSide: z.enum(["left", "right"]),
+  /** A garage door: it lifts instead of swinging, and is never the front door. Outside walls only. */
+  garage: z.boolean().optional(),
 });
 
 export const windowSchema = z.object({
@@ -57,6 +59,8 @@ export const windowSchema = z.object({
   style: z.enum(WINDOW_STYLES).optional(),
   /** A pair of shutters either side, outside walls only. */
   shutters: z.boolean().optional(),
+  /** A bay: the window stands out from its wall. Outside walls only. */
+  bay: z.boolean().optional(),
 });
 
 export const openingSchema = z.discriminatedUnion("kind", [doorSchema, windowSchema]);

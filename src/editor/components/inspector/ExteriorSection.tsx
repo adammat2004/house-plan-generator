@@ -36,7 +36,7 @@ export function elementSpot(level: Level, wallId: Id, kind: ElementKind, width: 
     .filter((e) => e.wallId === wallId && (e.kind === "dormer") === (kind === "dormer"))
     .map((e) => [e.offset, e.offset + e.width] as const);
   if (kind === "chimney") for (const o of Object.values(level.openings)) if (o.wallId === wallId) taken.push([o.offset, o.offset + o.width]);
-  const door = kind === "porch" ? Object.values(level.openings).find((o) => o.wallId === wallId && o.kind === "door") : undefined;
+  const door = kind === "porch" ? Object.values(level.openings).find((o) => o.wallId === wallId && o.kind === "door" && !o.garage) : undefined;
   const centre = door ? door.offset + door.width / 2 : axis.length / 2;
   const fits = (offset: number) => offset >= 0 && offset + width <= axis.length && taken.every(([a, b]) => offset + width <= a + 1e-6 || offset >= b - 1e-6);
   // Try the preferred spot, then step out either way.
@@ -159,7 +159,8 @@ export function WindowExterior({ opening, external }: { opening: Window; externa
         options={WINDOW_STYLES.map((s) => ({ value: s, label: WINDOW_STYLE_LABEL[s] }))}
         onChange={(style) => update({ style: style === "casement" ? null : style })}
       />
-      {external && <Toggle label="Shutters" checked={!!opening.shutters} testId="window-shutters" onChange={() => update({ shutters: opening.shutters ? null : true })} />}
+      {external && <Toggle label="Bay window" checked={!!opening.bay} testId="window-bay" onChange={() => update(opening.bay ? { bay: null } : { bay: true, shutters: null })} />}
+      {external && !opening.bay && <Toggle label="Shutters" checked={!!opening.shutters} testId="window-shutters" onChange={() => update({ shutters: opening.shutters ? null : true })} />}
     </Section>
   );
 }

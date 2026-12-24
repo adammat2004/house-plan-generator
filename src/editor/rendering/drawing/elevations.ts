@@ -1,3 +1,4 @@
+import { buildBays } from "../three/bayWindow";
 import { extensionParts } from "@/domain/exterior/extensions";
 import { analyzeEnvelope, type EnvelopeSide } from "@/domain/geometry/envelope";
 import type { ElementKind as ElementKindName, Id, Level, PlanDocument, Point2, WallColour, WallFinish as ExteriorFinish, WindowStyle } from "@/domain/plan/types";
@@ -45,13 +46,15 @@ export interface ElevationOpening extends ElevationRect {
   bars: FaceRect[];
   /** A pair of shutters either side, when it has them. */
   shutters: FaceRect[];
+  /** A garage door: its sections are its bars. */
+  garage?: boolean;
 }
 
 /** What a piece of a porch, chimney or dormer is made of, which decides its fill. */
 export type ElementPaint = "deck" | "trim" | "cladding" | "pot" | "glass" | "frame" | "roof";
 
 export interface ElementPiece extends ElevationRect {
-  element: ElementKindName;
+  element: ElementKindName | "bay";
   paint: ElementPaint;
   /** Cladding with its own facing (a chimney); absent means the house's. */
   finish?: ExteriorFinish;
@@ -60,7 +63,7 @@ export interface ElementPiece extends ElevationRect {
 }
 
 export interface ElementRoof {
-  element: ElementKindName;
+  element: ElementKindName | "bay";
   points: Array<{ u: number; z: number }>;
   depth: number;
   front: boolean;
@@ -162,8 +165,9 @@ function project(box: Box, side: EnvelopeSide): ElevationRect {
   const hx = box.length / 2;
   const hy = box.depth / 2;
   const pts = [
-    [-hx, -hy],
-    [hx, -hy],
+    // The outer face, which a bay's angled sides make shorter.
+    [-hx + (box.taper ?? 0), -hy],
+    [hx - (box.taper ?? 0), -hy],
     [hx, hy],
     [-hx, hy],
   ].map(([x, y]) => ({ x: box.center.x + x * c - y * s, y: box.center.y + x * s + y * c }));
@@ -174,7 +178,7 @@ function project(box: Box, side: EnvelopeSide): ElevationRect {
 const roofDepth = (piece: RoofPiece, side: EnvelopeSide) => Math.min(VIEW[side].d({ x: piece.rect.minX, y: piece.rect.minY }), VIEW[side].d({ x: piece.rect.maxX, y: piece.rect.maxY }));
 
 interface MadeElement {
-  kind: ElementKindName;
+  kind: ElementKindName | "bay";
   /** The side its wall faces. */
   facing: EnvelopeSide | undefined;
   boxes: Box[];
@@ -199,6 +203,10 @@ function buildElements(plan: PlanDocument, model: ReturnType<typeof buildBuildin
       if (!made.boxes.length && !made.roofs.length) continue;
       out.push({ kind: element.kind, facing: env.ok ? env.info.sideOfWall[element.wallId] : undefined, boxes: made.boxes, roofs: made.roofs });
     }
+  }
+  for (const bay of buildBays(plan)) {
+    const env = analyzeEnvelope(plan.levels[bay.level]);
+    out.push({ kind: "bay", facing: env.ok ? env.info.sideOfWall[bay.wallId] : undefined, boxes: bay.boxes, roofs: [] });
   }
   return out;
 }
@@ -248,14 +256,15 @@ export function buildElevations(plan: PlanDocument, roofForm: RoofForm | undefin
           const sill = o.kind === "window" ? o.sillHeight : 0;
           const rect = { u0: Math.min(p, q), u1: Math.max(p, q), z0: level.elevation + sill, z1: level.elevation + sill + o.height };
           if (o.kind === "door") {
-            openings.push({ kind: "door", ...rect, depth: depth - 0.01, bars: [], shutters: [] });
+            const seams = o.garage ? [1, 2, 3].map((k) => rect.z0 + (o.height * k) / 4) : [];
+            openings.push({ kind: "door", ...rect, depth: depth - 0.01, bars: seams.map((z) => ({ u0: rect.u0, u1: rect.u1, z0: z - 0.015, z1: z + 0.015 })), shutters: [], ...(o.garage ? { garage: true } : {}) });
             continue;
           }
           const style = o.style ?? "casement";
           // The same bars as in 3D, inside the frame; u runs the same way as s here or the other way, which a symmetric set of bars doesn't mind.
           const bars = glazingBars(style, rect.u0 + FRAME, rect.u1 - FRAME, rect.z0 + FRAME, rect.z1 - FRAME).map((b) => ({ u0: b.s0, u1: b.s1, z0: b.z0, z1: b.z1 }));
           const leaf = Math.min(o.width / 2, 0.8);
-          const shutters = o.shutters ? [{ u0: rect.u0 - 0.06 - leaf, u1: rect.u0 - 0.06, z0: rect.z0, z1: rect.z1 }, { u0: rect.u1 + 0.06, u1: rect.u1 + 0.06 + leaf, z0: rect.z0, z1: rect.z1 }] : [];
+          const shutters = o.shutters && !o.bay ? [{ u0: rect.u0 - 0.06 - leaf, u1: rect.u0 - 0.06, z0: rect.z0, z1: rect.z1 }, { u0: rect.u1 + 0.06, u1: rect.u1 + 0.06 + leaf, z0: rect.z0, z1: rect.z1 }] : [];
           openings.push({ kind: "window", style, ...rect, depth: depth - 0.01, bars, shutters });
         }
       }
@@ -277,7 +286,7 @@ export function buildElevations(plan: PlanDocument, roofForm: RoofForm | undefin
     // Flat roofs and their parapets: the slab and parapet boxes, seen side on.
     const bands: ElevationRect[] = [];
     for (const box of model.boxes) {
-      if (box.kind !== "roof" && box.kind !== "parapet") continue;
+      if ((box.kind !== "roof" && box.kind !== "parapet") || box.openingId) continue;
       bands.push(project(box, side));
     }
     const elements: ElementPiece[] = [];

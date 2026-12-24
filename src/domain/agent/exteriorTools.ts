@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { applyCommand, type PlanCommand } from "../commands";
-import { ELEMENT_LABEL, ELEMENT_LIMITS, ELEMENT_ROOFS, EXTENSION_LIMITS, EXTERIOR_FINISH_LABEL, EXTERIOR_FINISHES, ROOF_FINISHES, SECTION_ROOF_FINISHES, SECTION_ROOF_FORMS, SECTION_ROOF_LABEL, takesWallColour, WALL_COLOURS, WINDOW_STYLE_LABEL, WINDOW_STYLES } from "../exterior/catalog";
+import { ELEMENT_LABEL, BAY, ELEMENT_LIMITS, ELEMENT_ROOFS, EXTENSION_LIMITS, EXTERIOR_FINISH_LABEL, EXTERIOR_FINISHES, ROOF_FINISHES, SECTION_ROOF_FINISHES, SECTION_ROOF_FORMS, SECTION_ROOF_LABEL, takesWallColour, WALL_COLOURS, WINDOW_STYLE_LABEL, WINDOW_STYLES } from "../exterior/catalog";
 import { extensionById, extensionParts, extensionReach, extensionSetback, extensionWallIds, wingsOf } from "../exterior/extensions";
 import { compassSide, rearSideOf } from "../exterior/facing";
 import { deriveLevelGeometry } from "../geometry/derive";
@@ -118,14 +118,18 @@ const setWindowStyle = tool({
 export function addOn(document: PlanDocument, idPrefix: string, levelIndex: number, kind: ElementKind, side: EnvelopeSide, make: (wallId: Id, offset: number) => NewElement, width: number, onDoor: boolean): ToolOutcome {
   const level = document.levels[levelIndex];
   const axes = deriveLevelGeometry(level).axes;
-  for (const wallId of wallsFacing(level, side)) {
+  // The wall with the door first, and an extension's own walls last.
+  const extended = extensionWallIds(level);
+  const doorOn = (id: Id) => Object.values(level.openings).find((o) => o.wallId === id && o.kind === "door" && !o.garage);
+  const rank = (id: Id) => (extended.has(id) ? 2 : 0) + (onDoor && !doorOn(id) ? 1 : 0);
+  for (const wallId of [...wallsFacing(level, side)].sort((a, b) => rank(a) - rank(b))) {
     const axis = axes.get(wallId)!;
     if (axis.length < width) continue;
     const taken: Array<readonly [number, number]> = Object.values(level.elements ?? {})
       .filter((e) => e.wallId === wallId && (e.kind === "dormer") === (kind === "dormer"))
       .map((e) => [e.offset, e.offset + e.width] as const);
     if (kind === "chimney") for (const o of Object.values(level.openings)) if (o.wallId === wallId) taken.push([o.offset, o.offset + o.width]);
-    const door = onDoor ? Object.values(level.openings).find((o) => o.wallId === wallId && o.kind === "door") : undefined;
+    const door = onDoor ? doorOn(wallId) : undefined;
     const offset = fitOn(axis.length, width, door ? door.offset + door.width / 2 : axis.length / 2, taken);
     if (offset === null) continue;
     const result = runAll(document, [{ type: "addElement", levelId: level.id, element: make(wallId, offset) }], idPrefix);
@@ -173,7 +177,8 @@ const addDormers = tool({
 /** Adds `n` dormers spaced evenly along the longest wall facing a side of the top floor. */
 export function addDormersOn(document: PlanDocument, idPrefix: string, side: EnvelopeSide, n: number, width: number, roof: (typeof ELEMENT_ROOFS)[number]): ToolOutcome {
   const level = document.levels[document.levels.length - 1];
-  const wallId = wallsFacing(level, side)[0];
+  const extended = extensionWallIds(level);
+  const wallId = wallsFacing(level, side).find((id) => !extended.has(id));
   if (!wallId) return fail("not-found", `No outside wall faces ${side}.`);
   const axis = deriveLevelGeometry(level).axes.get(wallId)!;
   const gap = (axis.length - n * width) / (n + 1);
@@ -203,7 +208,7 @@ const fillMarkedArea = tool({
     toM: z.number().min(0),
     bottomM: z.number().min(0),
     topM: z.number().min(0),
-    what: z.enum(["window", "door", "porch", "chimney"]),
+    what: z.enum(["window", "bay_window", "door", "garage_door", "porch", "chimney"]),
     style: z.enum(WINDOW_STYLES).optional().describe("For a window: how it's divided."),
   }),
   run({ document, idPrefix }, { wallId, fromM, toM, bottomM, topM, what, style }) {
@@ -212,7 +217,12 @@ const fillMarkedArea = tool({
     const width = roundToPrecision(toM - fromM);
     if (width < 0.3 || topM - bottomM < 0.3) return fail("too-small", "The marked area is too small for that.");
     let command: PlanCommand;
-    if (what === "window") {
+    if (what === "bay_window") {
+      const w = Math.max(width, BAY.width.min);
+      command = { type: "addOpening", opening: { id: `${idPrefix}mark`, kind: "window", wallId, offset: roundToPrecision(Math.max(0, fromM + (width - w) / 2)), width: w, height: roundToPrecision(topM - bottomM), sillHeight: roundToPrecision(bottomM), bay: true, ...(style && style !== "casement" ? { style } : {}) } };
+    } else if (what === "garage_door") {
+      command = { type: "addOpening", opening: { id: `${idPrefix}mark`, kind: "door", wallId, offset: roundToPrecision(fromM), width, height: roundToPrecision(Math.max(topM, 1.9)), hinge: "start", swingSide: "left", garage: true } };
+    } else if (what === "window") {
       command = { type: "addOpening", opening: { id: `${idPrefix}mark`, kind: "window", wallId, offset: roundToPrecision(fromM), width, height: roundToPrecision(topM - bottomM), sillHeight: roundToPrecision(bottomM), ...(style && style !== "casement" ? { style } : {}) } };
     } else if (what === "door") {
       command = { type: "addOpening", opening: { id: `${idPrefix}mark`, kind: "door", wallId, offset: roundToPrecision(fromM), width, height: roundToPrecision(Math.max(topM, 1.9)), hinge: "start", swingSide: "left" } };
@@ -224,7 +234,7 @@ const fillMarkedArea = tool({
     }
     const result = runAll(document, [command], idPrefix);
     if (!result.ok) return result;
-    return { ok: true, kind: "change", document: result.document, summary: `Put a ${m(width)} m ${what} in the marked area.`, roomIds: [] };
+    return { ok: true, kind: "change", document: result.document, summary: `Put a ${m(width)} m ${what.replace("_", " ")} in the marked area.`, roomIds: [] };
   },
 });
 

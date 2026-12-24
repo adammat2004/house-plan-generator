@@ -181,7 +181,7 @@ test.describe("Milestone 1 editing workflow", () => {
     await input.setInputFiles({
       name: "future.json",
       mimeType: "application/json",
-      buffer: Buffer.from(JSON.stringify({ ...original, schemaVersion: 10 })),
+      buffer: Buffer.from(JSON.stringify({ ...original, schemaVersion: exported.plans[0].document.schemaVersion + 1 })),
     });
     await expect(page.getByTestId("notice")).toContainText("newer than this editor supports");
     expect(await getDoc(page)).toEqual(original);

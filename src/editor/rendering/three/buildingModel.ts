@@ -1,3 +1,4 @@
+import { bayJoins } from "./bayWindow";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
 import { slabPartition } from "@/domain/geometry/outline";
 import { difference, rectToPolygon, type Ring } from "@/domain/geometry/polygons";
@@ -172,6 +173,9 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
       boxes.push(...made.boxes);
     }
   }
+
+  // A bay carries on up through the floors between it and the one above.
+  for (const join of bayJoins(doc, base.cutaway ? top - 1 : top)) boxes.push(...join.boxes);
 
   // Porches, chimneys and dormers, now the whole roof is known. Not in a cutaway.
   const elementRoofs: RoofPiece[] = [];

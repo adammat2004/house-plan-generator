@@ -4,10 +4,15 @@ import { ELEMENT_LIMITS, ELEMENT_ROOFS, EXTERIOR_FINISHES, GABLE_FACINGS, takesW
 import { compassSide, rearSideOf, ridgeAlongX, ridgeAxis, type StreetSide } from "../exterior/facing";
 import { analyzeEnvelope } from "../geometry/envelope";
 import { deriveLevelGeometry } from "../geometry/derive";
-import type { PlanDocument } from "../plan/types";
+import { DOOR_PRESET } from "../plan/defaults";
+import type { PlanDocument, Window } from "../plan/types";
+import { extensionWallIds } from "../exterior/extensions";
 import { setExteriorAppearance, type ExteriorChange } from "../project/exterior";
 import { DOOR_COLOURS, EXTERIOR_STYLES, FRAME_FINISHES, ROOF_FINISHES, ROOF_FORMS, type Appearance } from "../project/schema";
 import { addDormersOn, addOn, runAll, wallsFacing } from "./exteriorTools";
+import { bayFits } from "./bays";
+import { frontWindowCommands } from "./frontWindows";
+import { addGarageOn, hasGarageDoor } from "./garage";
 
 /**
  * A photo of a house, read into everything the exterior model can hold:
@@ -21,7 +26,11 @@ import { addDormersOn, addOn, runAll, wallsFacing } from "./exteriorTools";
  *
  * Every field is required and nullable, so the schema compiles to a strict
  * structured output; numbers carry no limits there and are clamped here.
+ * The API takes at most 16 nullable fields in one schema.
  */
+
+/** Dormers in photos are mostly one window wide, m. */
+const PHOTO_DORMER = 1.3;
 
 const STREET_SIDES = ["front", "back", "left", "right"] as const;
 
@@ -40,6 +49,10 @@ export const photoReadingSchema = z.object({
   storeys: z.number().int().nullable(),
   /** The house's outline seen from above, as far as the photo shows it: a plain box, or with wings. */
   shape: z.enum(["rectangle", "L", "T", "U"]).nullable(),
+  /** How wide the front is for the house's depth or height; picks the layout, on Home only. */
+  frontage: z.enum(["narrow", "medium", "wide"]).nullable(),
+  /** Where the front door is along the front, as seen from the street; Home only too. */
+  frontDoorAt: z.enum(["left", "centre", "right"]).nullable(),
   style: z.enum(EXTERIOR_STYLES).nullable(),
   roof: z
     .object({
@@ -60,11 +73,17 @@ export const photoReadingSchema = z.object({
   frames: z.enum(FRAME_FINISHES).nullable(),
   frontDoor: z.enum(DOOR_COLOURS).nullable(),
   windows: z.object({ style: z.enum(WINDOW_STYLES), shutters: z.boolean() }).nullable(),
+  /** How many windows the front has on the ground floor and on each floor above, not counting dormers; 0 when there are none or it can't be told, which leaves the house's own. */
+  frontWindows: z.object({ ground: z.number().int(), upper: z.number().int() }),
+  /** Bay windows on the front: where, and whether each runs up over both floors. */
+  bays: z.array(z.object({ at: z.enum(["left", "centre", "right"]), floors: z.enum(["ground", "both"]) })),
+  /** A garage attached to the house, by how many cars its doors take; 0 when none shows. */
+  garage: z.object({ cars: z.number().int(), side: z.enum(["left", "right"]) }),
   /** "door" is a canopy or small porch over the front door; "wide" runs along much of the front, like a veranda. */
   porch: z.object({ size: z.enum(["door", "wide"]), roof: z.enum(ELEMENT_ROOFS) }).nullable(),
   chimneys: z.array(z.object({ side: z.enum(STREET_SIDES) })),
   dormers: z.object({ side: z.enum(STREET_SIDES), count: z.number().int(), roof: z.enum(ELEMENT_ROOFS) }).nullable(),
-  /** Things in the photo the app can't make yet (a bay window, a garage door, a balcony), as short phrases. */
+  /** Things in the photo the app can't make yet (a turret, a balcony, a bow of columns), as short phrases. */
   notMatched: z.array(z.string()),
 });
 
@@ -82,6 +101,15 @@ export interface PhotoMatch {
 const words = (s: string) => s.replace(/_/g, " ");
 const facingWords = (f: z.infer<typeof facingSchema>) => `${f.colour && takesWallColour(f.finish) ? `${words(f.colour)} ` : ""}${words(f.finish === "white_render" ? "render" : f.finish)}`;
 const clampInt = (v: number, min: number, max: number) => Math.round(Math.min(max, Math.max(min, v)));
+
+/** Whether a gabled roof over the house can face its gables that way: a long house keeps its ridge along its length. */
+function gablesTurn(document: PlanDocument, gables: (typeof GABLE_FACINGS)[number]): boolean {
+  const top = analyzeEnvelope(document.levels[document.levels.length - 1]);
+  // A house with wings has a ridge over each, so no one answer covers it.
+  if (!top.ok || !top.info.isRectangle) return true;
+  const ridge = ridgeAxis(gables, rearSideOf(document.levels[0]));
+  return ridgeAlongX(top.info.width, top.info.depth, ridge) === (ridge === "x");
+}
 
 /** The house's look as the photo has it. Fields the photo doesn't settle are left as they are. */
 export function lookFromReading(appearance: Appearance | undefined, reading: PhotoReading): Appearance {
@@ -117,7 +145,9 @@ export function matchPhoto(document: PlanDocument, appearance: Appearance | unde
   const look = lookFromReading(appearance, reading);
   if (reading.roof) {
     const r = reading.roof;
-    const gables = r.form === "gabled" && r.gables ? (r.gables === "front" ? ", gable to the street" : ", gables to the sides") : "";
+    const turned = r.form === "gabled" && r.gables !== null && gablesTurn(document, r.gables);
+    const gables = turned ? (r.gables === "front" ? ", gable to the street" : ", gables to the sides") : "";
+    if (r.form === "gabled" && r.gables && !turned) skipped.push(r.gables === "front" ? "the gable facing the street (this house is too wide for it)" : "the gables at the sides (this house is too deep for them)");
     matched.push(r.form === "flat" ? `a flat ${words(look.roof)} roof` : `a ${look.roofPitch ?? ""}${look.roofPitch ? "° " : ""}${r.form} ${words(look.roof)} roof${gables}`);
   }
   matched.push(`${facingWords(reading.walls)} walls`);
@@ -158,16 +188,43 @@ export function matchPhoto(document: PlanDocument, appearance: Appearance | unde
     else if (run(commands, `${facingWords(accent)} ${where}`)) matched.push(`${facingWords(accent)} ${where}`);
   }
 
+  doc.levels.forEach((level, i) => {
+    const count = i === 0 ? reading.frontWindows.ground : reading.frontWindows.upper;
+    if (!count || count < 1) return;
+    const lay = (beside: number) => frontWindowCommands(level, side("front"), count, reading.windows?.shutters ?? false, `${idPrefix}w${i}-`, beside);
+    // Clear of a porch over the door, so its posts don't stand across a window: worth one window fewer.
+    const porch = i === 0 && reading.porch?.size === "door" ? lay((ELEMENT_LIMITS.porch.width.default - DOOR_PRESET.width) / 2) : null;
+    const { commands, made } = porch && porch.commands.length && porch.made >= Math.min(count, lay(0).made) - 1 ? porch : lay(0);
+    const floor = i === 0 ? "downstairs" : i === 1 ? "upstairs" : "on the top floor";
+    const where = doc.levels.length === 1 ? "across the front" : `across the front ${floor}`;
+    if (!run(commands, `Windows ${where}`)) return;
+    matched.push(`${made} window${made === 1 ? "" : "s"} ${where}`);
+    if (made < Math.min(count, 9)) skipped.push(`all ${count} windows ${where} (${made} fit${made === 1 ? "s" : ""} this house)`);
+  });
+
   if (reading.windows) {
     const { style, shutters } = reading.windows;
     const commands: PlanCommand[] = doc.levels.flatMap((level) => {
       const outside = new Set(level.envelope.wallIds);
       return Object.values(level.openings)
         .filter((o) => o.kind === "window" && outside.has(o.wallId))
-        .map((o): PlanCommand => ({ type: "updateOpening", openingId: o.id, changes: { style: style === "casement" ? null : style, shutters: shutters || null } }));
+        .map((o): PlanCommand => ({ type: "updateOpening", openingId: o.id, changes: { style: style === "casement" ? null : style, shutters: (shutters && !(o as Window).bay) || null } }));
     });
     if (run(commands, "The windows")) matched.push(`${words(style)} windows${shutters ? " with shutters" : ""}`);
   }
+
+  reading.bays.slice(0, 3).forEach((bay) => {
+    const where = `at the ${bay.at === "centre" ? "middle" : bay.at} of the front`;
+    const front = side("front");
+    const overDoor = reading.porch?.size === "door";
+    // Nothing stands out under a veranda.
+    const { low, high } = reading.porch?.size === "wide" ? { low: null, high: null } : bayFits(doc.levels, front, bay.at, bay.floors === "both", overDoor);
+    if (!low) return void skipped.push(`a bay window ${where} (no window there has the room)`);
+    if (!run([low.command], `A bay window ${where}`)) return;
+    const both = !!high && run([high.command], `The top of the bay window ${where}`);
+    matched.push(`a ${both ? "two-storey " : ""}bay window ${where}`);
+    if (bay.floors === "both" && !both) skipped.push(`the upper half of the bay window ${where}`);
+  });
 
   const apply = (outcome: ReturnType<typeof addOn>, what: string) => {
     if (!outcome.ok) skipped.push(`${what}: ${outcome.message}`);
@@ -190,7 +247,18 @@ export function matchPhoto(document: PlanDocument, appearance: Appearance | unde
       `a ${reading.porch.size === "wide" ? "veranda-style" : roof} porch`,
     );
   }
-  reading.chimneys.slice(0, 2).forEach((c, i) => {
+  if (reading.garage.cars > 0) {
+    const what = `a ${reading.garage.cars > 1 ? "double" : "single"} garage on the ${reading.garage.side}`;
+    if (hasGarageDoor(doc.levels[0])) matched.push("the garage it already has");
+    else {
+      const made = addGarageOn(doc, `${idPrefix}garage-`, reading.garage.side, reading.garage.cars > 1 ? 2 : 1, look.roofForm);
+      if (made.ok) {
+        doc = made.document;
+        matched.push(what);
+      } else skipped.push(`${what}: ${made.message}`);
+    }
+  }
+  reading.chimneys.slice(0, 4).forEach((c, i) => {
     const width = ELEMENT_LIMITS.chimney.width.default;
     apply(
       addOn(doc, `${idPrefix}chimney${i}-`, 0, "chimney", side(c.side), (wallId, offset) => ({ kind: "chimney", wallId, offset, width, depth: ELEMENT_LIMITS.chimney.depth.default }), width, false),
@@ -206,7 +274,17 @@ export function matchPhoto(document: PlanDocument, appearance: Appearance | unde
     const gableHere = look.roofForm === "gabled" && top.ok && (facing === "east" || facing === "west") === alongX;
     if (look.roofForm !== "hipped" && look.roofForm !== "gabled") skipped.push("dormers (they need a pitched roof)");
     else if (gableHere) skipped.push(`dormers on ${where} (that's a gable end, with no roof slope to hold them)`);
-    else apply(addDormersOn(doc, `${idPrefix}dormers-`, facing, n, ELEMENT_LIMITS.dormer.width.default, reading.dormers.roof), `${n} dormer${n > 1 ? "s" : ""} on ${where}`);
+    else {
+      // Narrower dormers, then fewer, rather than none on a short roof.
+      const top = doc.levels[doc.levels.length - 1];
+      const length = deriveLevelGeometry(top).axes.get(wallsFacing(top, facing).find((id) => !extensionWallIds(top).has(id)) ?? "")?.length ?? 0;
+      const { min } = ELEMENT_LIMITS.dormer.width;
+      const widthFor = (k: number) => Math.min(PHOTO_DORMER, Math.floor(((length - 0.65 * (k + 1)) / k) * 10) / 10);
+      let fits = n;
+      while (fits > 1 && widthFor(fits) < min) fits--;
+      apply(addDormersOn(doc, `${idPrefix}dormers-`, facing, fits, Math.max(min, widthFor(fits)), reading.dormers.roof), `${fits} dormer${fits > 1 ? "s" : ""} on ${where}`);
+      if (fits < n) skipped.push(`all ${n} dormers on ${where} (${fits} fit${fits === 1 ? "s" : ""} this roof)`);
+    }
   }
 
   if (reading.storeys !== null && reading.storeys !== doc.levels.length) {

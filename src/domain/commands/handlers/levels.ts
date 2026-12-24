@@ -102,7 +102,7 @@ function lineUp(below: Level, above: Level, ids: IdSource): [Level, Level] {
     if (o.kind === "window") {
       const height = Math.min(o.height, room - 0.3);
       const sillHeight = Math.max(0, Math.min(o.sillHeight, room - height - 0.2));
-      openings[id] = { id, kind: "window", wallId, offset: o.offset, width: o.width, height, sillHeight, ...(o.style ? { style: o.style } : {}), ...(o.shutters ? { shutters: true } : {}) };
+      openings[id] = { id, kind: "window", wallId, offset: o.offset, width: o.width, height, sillHeight, ...(o.style ? { style: o.style } : {}), ...(o.shutters ? { shutters: true } : {}), ...(o.bay ? { bay: true } : {}) };
     } else {
       const width = Math.min(o.width, OVER_DOOR.width);
       const height = Math.min(OVER_DOOR.height, room - 0.3);

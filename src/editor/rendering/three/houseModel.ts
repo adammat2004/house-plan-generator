@@ -1,3 +1,4 @@
+import { bayBoxes } from "./bayWindow";
 import { roomAtPoint } from "@/domain/design/analysis";
 import { itemRoomStyles } from "@/domain/interior/itemStyles";
 import { deriveLevelGeometry, deriveRoomRegions, roomFaceIndices } from "@/domain/geometry/derive";
@@ -43,6 +44,9 @@ export interface Box {
     /** Porch floors. */
     | "deck"
     /** Posts and beams, in the frames' colour. */
+    /** A garage door's panels, and the shadowed lines between them. */
+    | "garage"
+    | "seam"
     | "trim"
     /** Chimney stacks and dormer walls: faced all round, in `finish` or the house's. */
     | "cladding"
@@ -55,6 +59,8 @@ export interface Box {
   depth: number;
   height: number;
   angle: number;
+  /** How much shorter each end is on the outer (+z) face, m: a bay window's angled sides. */
+  taper?: number;
   wallId?: Id;
   /** For external wall pieces: the outward unit normal in plan, so the outside face can take the exterior finish. */
   outward?: Point2;
@@ -364,7 +370,9 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
     const top = Math.min(bottom + o.height, full);
     if (o.kind === "window") {
       piece("sill", s0 - LAP, s1 + LAP, 0, Math.min(bottom, height));
-      if (bottom < height) {
+      if (o.bay && outward) {
+        out.push(...bayBoxes(axis, o, full, height < full ? height : undefined));
+      } else if (bottom < height) {
         const paneTop = Math.min(top, height);
         piece("glass", s0 + FRAME, s1 - FRAME, bottom + FRAME, paneTop - (paneTop === top ? FRAME : 0), GLASS, 0, o.id);
         piece("frame", s0, s1, bottom, bottom + FRAME, t * 0.6, 0, o.id);
@@ -382,17 +390,27 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
           piece("shutter", s1 + 0.06, s1 + 0.06 + w, bottom, top, 0.04, d, o.id);
         }
       }
+    } else if (o.garage) {
+      // A garage door, shut: a panel across the opening, in four sections standing a little proud.
+      const shutTop = Math.min(top, height);
+      piece("seam", s0, s1, 0, shutTop, 0.04, 0, o.id);
+      const section = top / 4;
+      for (let k = 0; k < 4 && k * section < shutTop - 0.05; k++) piece("garage", s0 + 0.02, s1 - 0.02, k * section + 0.015, Math.min((k + 1) * section - 0.015, shutTop), 0.02, -0.03, o.id);
     } else {
-      // The door leaf, a little open, hinged at its jamb and swinging to its side.
+      // The door leaf, a little open, hinged at its jamb and swinging to its side. With the whole
+      // house up, outside doors are shut: ajar, a front door shows the room behind and not its own colour.
+      const shut = external && !options.cutaway;
+      const ajar = shut ? 0 : DOOR_OPEN;
       const hingeAtStart = o.hinge !== "end";
       const hinge = pointAtParam(axis, hingeAtStart ? s0 : s1);
       const side = o.swingSide === "right" ? -1 : 1;
       const along = hingeAtStart ? 1 : -1;
       const toward = { x: axis.dir.x * along, y: axis.dir.y * along };
       const n = { x: axis.normal.x * side, y: axis.normal.y * side };
-      const d = { x: toward.x * Math.cos(DOOR_OPEN) + n.x * Math.sin(DOOR_OPEN), y: toward.y * Math.cos(DOOR_OPEN) + n.y * Math.sin(DOOR_OPEN) };
+      const d = { x: toward.x * Math.cos(ajar) + n.x * Math.sin(ajar), y: toward.y * Math.cos(ajar) + n.y * Math.sin(ajar) };
       const w = s1 - s0;
-      const base = { x: hinge.x + n.x * (t / 2), y: hinge.y + n.y * (t / 2) };
+      const inset = shut ? 0 : t / 2;
+      const base = { x: hinge.x + n.x * inset, y: hinge.y + n.y * inset };
       out.push({
         kind: "door",
         center: { x: base.x + (d.x * w) / 2, y: base.y + (d.y * w) / 2 },
