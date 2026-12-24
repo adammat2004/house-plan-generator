@@ -24,18 +24,25 @@ The garden in 3D was worked out from the house: a terrace by the garden doors, a
 
 ### Where a new one goes
 
-- `placeGround` decides, for the bar and the chat alike: a patio by the garden doors, a garage beside the house facing the street, a driveway from the street to a garage door that has none, else beside the house. It keeps to the plot when the project has one.
+- `placeGround` decides, for the bar and the chat alike: a patio by the garden doors, a garage beside the house facing the street, a driveway from the street to a garage door that has none, else beside the house. It keeps to the plot when the project has one. A garage stands clear of side windows where it can, and says so when it can't.
 
 ### Editing in 3D
 
 - They use the extension's handles, sizes and buttons, less the ones for height, plus one on the back edge. Edges settle on the house, the street and each other, and a driveway on the middle of a garage door.
+- When one is added, or the view is changed with one picked, the camera steps back and across until every handle is clear of the bars and panels.
 - Trees are hidden while one is picked, as with extensions.
 
 ### Balconies
 
 - A balcony is an exterior element like a porch, hosted on an upper floor's wall, so it moves, undoes and draws like one. It shares wall space only with other balconies.
-- `balconyCommands` adds glass doors with it, in the same undo step: in place of the nearest window, else where there's room.
+- `placeBalcony` puts a new one against one room at the back: a bedroom first, then a living space or landing, and a bathroom only when it's asked for by name or side.
+- It gets glass doors in the same undo step, in place of a window where there's one. `balcony.door` remembers the door and that window, so removing the balcony takes the door out and puts the window back, and moving it off its door makes one where it goes. A door that was there already is left alone.
 - It can't stand over a lower part's roof.
+
+### When the chat lays the house out again
+
+- `carryGarden` puts each one round the new house on the same side, as far out as it was, once extensions and garages are on. What has no room goes where one usually would, or is named as not kept.
+- A detached garage counts when garages are asked for: it's made a double or a single where it stands, or taken away.
 
 ## Not done (next)
 
