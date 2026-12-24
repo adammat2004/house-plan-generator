@@ -191,7 +191,7 @@ function Opening() {
   if (!opening || opening.projectId !== id) return null;
   return (
     <div className="assistant-unavailable" data-testid="chat-opening">
-      <p>{opening.text}</p>
+      <p>{opening.text} You can change the rooms under Plan.</p>
     </div>
   );
 }

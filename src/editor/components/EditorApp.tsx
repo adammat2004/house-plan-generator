@@ -119,7 +119,7 @@ async function sendStartMessage(projectId: string) {
   if (note) assistant.store.setState({ opening: { projectId, text: note } });
   if (editorStores.session.getState().readOnly) {
     // No chat on a phone, so the look someone described has to wait.
-    editor.notify("info", `${note ? `${note} ` : ""}The design chat works on a computer; here you can pick a look for the outside.`);
+    editor.notify("info", `${note ? `${note} ` : ""}The chat and room changes need a computer; here you can pick a look for the outside.`);
     return;
   }
   const available = assistant.store.getState().available === "yes" || (await assistant.checkAvailable());

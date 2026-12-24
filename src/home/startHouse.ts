@@ -61,8 +61,8 @@ async function briefFromText(text: string): Promise<HouseBrief | "not-set-up" | 
 export function roomsWithoutAi(text: string, why: "not-set-up" | "failed"): { brief: HouseBrief; note: string } {
   const read = briefFromWords(text);
   const reason = why === "not-set-up" ? "The AI isn't set up here" : "The AI couldn't read your description this time";
-  if (!read) return { brief: STARTING_BRIEF, note: `${reason}, so this is our usual house with ${STARTING_BRIEF.bedrooms} bedrooms and ${STARTING_BRIEF.bathrooms} bathrooms. You can change the rooms under Plan.` };
-  return { brief: read.brief, note: `${reason}, so I only took the basics from your words: ${inWords(read.understood)}. You can change the rooms under Plan.` };
+  if (!read) return { brief: STARTING_BRIEF, note: `${reason}, so this is our usual house with ${STARTING_BRIEF.bedrooms} bedrooms and ${STARTING_BRIEF.bathrooms} bathrooms.` };
+  return { brief: read.brief, note: `${reason}, so I only took the basics from your words: ${inWords(read.understood)}.` };
 }
 
 /** The photo read into the exterior model, "room" when it shows the inside of one, or null when the AI isn't set up, can't read it, or it's neither. */

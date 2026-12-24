@@ -27,7 +27,7 @@ describe("houses started on Home", () => {
     expect(project.plans.find((p) => p.id === project.activePlanId)!.document.levels).toHaveLength(2);
     expect(project.brief.bedrooms).toBe(6);
     expect(project.name).toBe("6-bed two-storey house");
-    expect(note).toBe("The AI couldn't read your description this time, so I only took the basics from your words: 6 bedrooms, two storeys and a garage. You can change the rooms under Plan.");
+    expect(note).toBe("The AI couldn't read your description this time, so I only took the basics from your words: 6 bedrooms, two storeys and a garage.");
     const plain = roomsWithoutAi("White render and slate", "not-set-up");
     expect(plain.brief).toBe(STARTING_BRIEF);
     expect(plain.note).toMatch(/isn't set up here.*usual house with 3 bedrooms/);
