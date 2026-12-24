@@ -1,9 +1,7 @@
 import { applyCommand } from "../commands/apply";
 import type { PlanCommand, PlanIssue } from "../commands/types";
 import { validateDocument } from "../commands/validate";
-import { furnishPlanCommand, furnishRoom } from "../furniture/furnish";
-import { furnitureInRoom } from "../furniture/layout";
-import { furnitureIssues } from "../furniture/issues";
+import { furnishPlanCommand } from "../furniture/furnish";
 import { deriveLevelGeometry, openingHostIntervals } from "../geometry/derive";
 import { analyzeEnvelope } from "../geometry/envelope";
 import { EPS, roundToPrecision } from "../geometry/numeric";
@@ -16,6 +14,7 @@ import { roomAtPoint, roomRegion, roomWalls } from "./analysis";
 import { assessHouseSense } from "./houseSense";
 import { planLanding } from "./landingPlanner";
 import { emitLayout, fitOpening, WINDOW_WIDTH } from "./layoutEmitter";
+import { displacedText, makeWay, makeWayCommand, NOTHING_DISPLACED, type Displaced } from "./makeWay";
 import { ROOM_RULES } from "./roomRules";
 import { hardCount } from "./sense";
 import { rectInRing, stairSpots } from "./stairSpots";
@@ -25,7 +24,7 @@ import type { LabeledRoom, LayoutPlan } from "./wingLayout";
  * A new floor that arrives ready to use: stairs up from the house as it is,
  * a landing round the top of them, and bedrooms, bathrooms and a study off
  * it, with doors, windows and furniture. The floor below keeps its rooms;
- * only furniture in the way of the stairs moves.
+ * only furniture in the way of the stairs moves, or goes if there's no space.
  *
  * Stairs that already reach the floor below carry on up where they can.
  * Otherwise every sensible spot for new ones is tried with the layouts it
@@ -41,6 +40,8 @@ export interface FilledFloor {
   rooms: string[];
   /** Where the stairs go up from, when they're new. */
   stairsIn?: string;
+  /** Furniture below that made way for new stairs. */
+  displaced: Displaced;
 }
 
 /** Most layouts built and judged. */
@@ -81,12 +82,21 @@ function climbsTo(doc: PlanDocument): Climb[] {
       return applyCommand(doc, command).ok ? [{ plan, cost: CARRY_ON, command: () => command }] : [];
     });
   if (carried.length) return carried;
-  return stairSpots(doc, doc.levels.length - 2).map((spot) => ({
-    plan: spot.plan,
-    cost: spot.cost,
-    roomId: spot.roomId,
-    command: (toLevelId, id) => ({ type: "addStairs", staircase: { ...spot.staircase, id, toLevelId } as Staircase }),
-  }));
+  return stairSpots(doc, doc.levels.length - 2)
+    .map((spot) => ({
+      plan: spot.plan,
+      // Losing a dining table costs more than a worse place for the stairs.
+      cost: spot.cost + wayFor(doc, below, spot.roomId, spot.plan, "way").loss,
+      roomId: spot.roomId,
+      command: (toLevelId: Id, id: Id): PlanCommand => ({ type: "addStairs", staircase: { ...spot.staircase, id, toLevelId } as Staircase }),
+    }))
+    .sort((a, b) => a.cost - b.cost);
+}
+
+/** How the room below makes way for new stairs. */
+function wayFor(doc: PlanDocument, below: Level, roomId: Id, plan: StairPlan, prefix: string) {
+  const { bodies, zones } = levelKeepOut(doc, below.id);
+  return makeWay(below, roomId, [...plan.footprint, plan.departure], { bodies: [...bodies, ...plan.footprint], zones: [...zones, plan.departure] }, prefix);
 }
 
 /** Rooms named on from the rest of the house: "Master bedroom" once, then "Bedroom 2", "Bathroom 2" and so on. */
@@ -187,24 +197,6 @@ function opensInto(level: Level, o: Opening, roomId: Id): boolean {
   return [1, -1].some((k) => roomAtPoint(level, { x: p.x + axis.normal.x * reach * k, y: p.y + axis.normal.y * reach * k }) === roomId);
 }
 
-/** Furniture the stairs now stand on or block moves elsewhere in its room, or goes if there's nowhere. */
-function clearStairs(doc: PlanDocument, levelId: Id, roomId: Id, prefix: string): PlanDocument {
-  const level = doc.levels.find((l) => l.id === levelId)!;
-  const keepOut = levelKeepOut(doc, levelId);
-  const before = furnitureIssues(level);
-  const blocked = [...furnitureIssues(level, keepOut)].filter(([id, problem]) => problem === "stairs" && before.get(id) !== "stairs").map(([id]) => id);
-  if (!blocked.length) return doc;
-  const remove: PlanCommand = { type: "replaceFurniture", levelId, remove: blocked, add: [] };
-  const cleared = applyCommand(doc, remove);
-  if (!cleared.ok) return doc;
-  // Where most of the room has to move, the whole room is laid out again.
-  const room = level.rooms[roomId];
-  const layout = room && furnishRoom(cleared.document.levels.find((l) => l.id === levelId)!, roomId, prefix, { keepOut });
-  if (!layout || !layout.items.length || blocked.length < furnitureInRoom(level, roomId).length / 3) return cleared.document;
-  const again = applyCommand(cleared.document, { type: "replaceFurniture", levelId, remove: layout.remove, add: layout.items });
-  return again.ok ? again.document : cleared.document;
-}
-
 /** The biggest bedroom is the master, once any bays and notches have been shared out between the rooms beside them. */
 function crownMaster(doc: PlanDocument, levelId: Id): PlanDocument {
   const level = doc.levels.find((l) => l.id === levelId)!;
@@ -259,7 +251,7 @@ function build(doc: PlanDocument, climb: Climb, plan: LayoutPlan, prefix: string
 /** The document with rooms, stairs and furniture on its bare top floor, or as it was (`filled: false`) if none fit. */
 export function fillTopFloor(document: PlanDocument, idPrefix: string, want: { bedrooms?: number } = {}): FilledFloor {
   const top = document.levels[document.levels.length - 1];
-  const none: FilledFloor = { document, levelId: top.id, filled: false, rooms: [] };
+  const none: FilledFloor = { document, levelId: top.id, filled: false, rooms: [], displaced: NOTHING_DISPLACED };
   const env = analyzeEnvelope(top);
   if (document.levels.length < 2 || !env.ok) return none;
   const lower = document.levels.slice(0, -1).flatMap((l) => Object.values(l.rooms));
@@ -300,12 +292,20 @@ export function fillTopFloor(document: PlanDocument, idPrefix: string, want: { b
   const { climb } = best;
   let next = best.document;
   const below = next.levels[next.levels.length - 2];
-  if (climb.roomId) next = clearStairs(next, below.id, climb.roomId, `${idPrefix}-m`);
+  let displaced: Displaced = NOTHING_DISPLACED;
+  if (climb.roomId) {
+    const way = wayFor(document, below, climb.roomId, climb.plan, `${idPrefix}-m`);
+    const cleared = way.remove.length ? applyCommand(next, makeWayCommand(below.id, way)) : null;
+    if (cleared && cleared.ok) {
+      next = cleared.document;
+      displaced = { moved: way.moved, smaller: way.smaller, removed: way.removed };
+    }
+  }
   const furnish = furnishPlanCommand(next, `${idPrefix}-f`, false, top.id);
   const furnished = furnish && applyCommand(next, furnish);
   if (furnished && furnished.ok) next = furnished.document;
   const rooms = Object.values(next.levels[next.levels.length - 1].rooms).filter((r) => r.type !== "hall").map((r) => r.name);
-  return { document: next, levelId: top.id, filled: true, rooms, ...(climb.roomId ? { stairsIn: below.rooms[climb.roomId]?.name } : {}) };
+  return { document: next, levelId: top.id, filled: true, rooms, displaced, ...(climb.roomId ? { stairsIn: below.rooms[climb.roomId]?.name } : {}) };
 }
 
 /** Whether a floor has nothing inside yet: one room, no inside walls. */
@@ -320,9 +320,9 @@ export function addFilledFloor(document: PlanDocument, idPrefix: string, want: {
   return { ok: true, ...fillTopFloor(added.document, idPrefix, want) };
 }
 
-/** What a filled floor holds, in words: "Bedroom 2, Bathroom and Study. The stairs go up from the living room." */
-export const filledText = (floor: Pick<FilledFloor, "rooms" | "stairsIn">): string =>
-  `${roomList(floor.rooms)}.${floor.stairsIn ? ` The stairs go up from ${floor.stairsIn}.` : " The stairs carry on up to it."}`;
+/** What a filled floor holds, and what the stairs displaced: "Bedroom 2, Bathroom and Study. The stairs go up from Living room. To make way for them, the armchair was moved." */
+export const filledText = (floor: Pick<FilledFloor, "rooms" | "stairsIn" | "displaced">): string =>
+  [`${roomList(floor.rooms)}.`, floor.stairsIn ? `The stairs go up from ${floor.stairsIn}.` : "The stairs carry on up to it.", displacedText(floor.displaced)].filter(Boolean).join(" ");
 
 /** "Bedroom 2, Bathroom and Study". */
 export const roomList = (names: readonly string[]): string => (names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);

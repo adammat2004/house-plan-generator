@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { validateDocument } from "@/domain/commands";
 import { roomConnections } from "@/domain/design/analysis";
-import { addFilledFloor, type FilledFloor } from "@/domain/design/fillFloor";
+import { addFilledFloor, filledText, type FilledFloor } from "@/domain/design/fillFloor";
 import { assessHouseSense } from "@/domain/design/houseSense";
+import { displacedText, makeWay } from "@/domain/design/makeWay";
 import { ROOM_RULES } from "@/domain/design/roomRules";
+import { FURNITURE_CATALOG } from "@/domain/furniture/catalog";
 import { furnitureIssues } from "@/domain/furniture/issues";
 import { levelKeepOut } from "@/domain/geometry/stairs";
-import type { PlanDocument } from "@/domain/plan/types";
+import type { FurnitureKind, Level, PlanDocument } from "@/domain/plan/types";
 import { projectFromRooms } from "@/domain/project/fromRooms";
 import { buildTemplatePlan, PROJECT_TEMPLATES } from "@/domain/project/templates";
 import { STARTING_BRIEF } from "@/home/drafts";
@@ -44,11 +46,27 @@ const fill = (doc: PlanDocument, want?: { bedrooms?: number }): FilledFloor => {
 };
 const bedrooms = (doc: PlanDocument, i: number) => Object.values(doc.levels[i].rooms).filter((r) => r.type === "bedroom" || r.type === "primary_bedroom").length;
 
+/** What really became of the furniture below, by kind. */
+function furnitureChanges(before: PlanDocument, after: PlanDocument) {
+  const all = (doc: PlanDocument) => new Map(doc.levels.slice(0, before.levels.length).flatMap((l) => Object.entries(l.furniture)));
+  const [was, now] = [all(before), all(after)];
+  const label = (kind: FurnitureKind) => FURNITURE_CATALOG[kind].label.toLowerCase();
+  const changed = [...was].filter(([id, f]) => now.has(id) && JSON.stringify(now.get(id)) !== JSON.stringify(f));
+  return {
+    added: [...now.keys()].filter((id) => !was.has(id)),
+    moved: changed.filter(([id, f]) => now.get(id)!.kind === f.kind).map(([, f]) => label(f.kind)).sort(),
+    smaller: changed.filter(([id, f]) => now.get(id)!.kind !== f.kind).map(([, f]) => label(f.kind)).sort(),
+    removed: [...was].filter(([id]) => !now.has(id)).map(([, f]) => label(f.kind)).sort(),
+  };
+}
+
 describe("a new floor comes with rooms", () => {
   it.each(HOUSES)("over %s: reachable, lit, furnished rooms, and the floor below left as it was", (_name, make) => {
     const before = make();
-    const { document, filled } = fill(before);
+    const { document, filled, displaced } = fill(before);
     expect(filled).toBe(true);
+    const lower = (names: string[]) => names.map((n) => n.toLowerCase()).sort();
+    expect(furnitureChanges(before, document)).toEqual({ added: [], moved: lower(displaced.moved), smaller: lower(displaced.smaller.map((x) => x.from)), removed: lower(displaced.removed) });
     expect(validateDocument(document)).toEqual([]);
     const top = document.levels.at(-1)!;
     const rooms = Object.values(top.rooms);
@@ -71,6 +89,42 @@ describe("a new floor comes with rooms", () => {
     });
     expect(furnitureIssues(top, levelKeepOut(document, top.id)).size).toBe(0);
     expect(Object.keys(top.furniture).length).toBeGreaterThan(0);
+  });
+
+  it("keeps the dining table and says what moved for the stairs", () => {
+    for (const make of [() => generated(1, "rectangle"), () => generated(1, "L"), () => template("bungalow-3"), () => template("detached-4")]) {
+      const before = make();
+      const floor = fill(before, { bedrooms: 2 });
+      expect([...floor.displaced.removed, ...floor.displaced.smaller.map((x) => x.from)].filter((n) => /dining|kitchen|sofa/.test(n))).toEqual([]);
+      for (const name of floor.displaced.moved) expect(filledText(floor)).toContain(name);
+    }
+    expect(displacedText({ moved: ["plant", "TV unit"], smaller: [{ from: "dining table for 6", to: "dining table for 4" }], removed: ["armchair", "armchair"] })).toBe(
+      "To make way for them, the plant and the TV unit were moved, the dining table for 6 was swapped for a dining table for 4 and 2 of the armchairs were taken out.",
+    );
+    expect(displacedText({ moved: [], smaller: [], removed: [] })).toBe("");
+  });
+
+  it("takes a piece out only when the room has nowhere left for it, and a table for six becomes one for four first", () => {
+    // A small living room with a big table: the stairs leave less floor than it needs.
+    const table = { id: "table", kind: "dining_set_6", position: { x: 2, y: 2 }, rotation: 0, width: 1.9, depth: 1.8, height: 0.75 } as const;
+    const doc = apply(newHouse(4.3, 4.3), { type: "replaceFurniture", remove: [], add: [table] });
+    const level = doc.levels[0];
+    const room = Object.keys(level.rooms)[0];
+    const strip = (maxY: number) => [{ minX: 0.15, maxX: 4.15, minY: 0.15, maxY }];
+    const way = (maxY: number) => makeWay(level, room, strip(maxY), { bodies: strip(maxY), zones: [] }, "m");
+    expect(way(1.2)).toMatchObject({ moved: [], smaller: [{ from: "dining table for 6", to: "dining table for 4" }], removed: [] });
+    expect(way(3)).toMatchObject({ moved: [], smaller: [], removed: ["dining table for 6"] });
+  });
+
+  it("carries each wall's facing up", () => {
+    const bare = newHouse(10, 8);
+    const [front, side] = bare.levels[0].envelope.wallIds;
+    const faced = apply(bare, { type: "setWallFinish", wallIds: [front], finish: "stone" });
+    const doc = apply(faced, { type: "setWallFinish", wallIds: [side], finish: "painted_brick", colour: "sage" });
+    const top = fill(doc).document.levels[1];
+    const facings = (level: Level) => level.envelope.wallIds.map((id) => [level.walls[id].finish, level.walls[id].finishColour]);
+    expect(facings(top)).toEqual(facings(doc.levels[0]));
+    expect(facings(top)[0][0]).toBe("stone");
   });
 
   it("carries the stairs on up in a house that has them", () => {
