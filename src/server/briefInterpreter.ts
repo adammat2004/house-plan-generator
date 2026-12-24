@@ -24,6 +24,7 @@ const SYSTEM = `You turn a person's description of the home they want into a str
 Fill every field:
 - bedrooms, bathrooms: totals (a "2.5 bath" is 3; an ensuite counts as a bathroom). null if not said.
 - spaces: any of kitchen, living, dining, office, utility, garage. Include kitchen and living unless the text clearly says otherwise. A home office or study is "office".
+- garageCars: how many cars the garage takes: 2 for a double garage, 1 for a single one; null when there is no garage or its size isn't said.
 - preferences (closed list, include only what was asked or clearly implied):
 ${preferences}
 - roomSizes: living, kitchen or bedrooms as compact, standard or generous; null when not said.

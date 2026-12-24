@@ -75,7 +75,7 @@ describe("the photo renderer", () => {
     const asked: string[] = [];
     const ok: ImageClient = { generate: async ({ prompt }) => (asked.push(prompt), { data: "abc", mimeType: "image/jpeg" }) };
     expect(await renderPhoto(request(), ok)).toMatchObject({ ok: true, image: "abc" });
-    expect(asked[0]).toMatch(/house seen from its garden/);
+    expect(asked[0]).toMatch(/house seen from the street/);
     const blocked: ImageClient = { generate: async () => ({ blocked: "IMAGE_SAFETY" }) };
     expect(await renderPhoto(request(), blocked)).toMatchObject({ ok: false, status: 422, message: expect.stringMatching(/didn't come out/) });
     vi.stubEnv("GEMINI_API_KEY", "");

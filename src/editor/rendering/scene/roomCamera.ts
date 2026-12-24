@@ -4,7 +4,7 @@ import { backDirection, furnitureRect, rectOverlapArea } from "@/domain/furnitur
 import { furnitureInRoom, roomContext, type RoomEdge } from "@/domain/furniture/layout";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
 import { pointInPolygon, type MultiPolygon } from "@/domain/geometry/polygons";
-import type { FurnitureKind, Id, Level, Point2 } from "@/domain/plan/types";
+import type { Furniture, FurnitureKind, Id, Level, Point2 } from "@/domain/plan/types";
 
 /**
  * Where a camera stands to show a room the way an interior photo would: in
@@ -99,7 +99,23 @@ const windowsOf = (ctx: NonNullable<ReturnType<typeof roomContext>>) =>
 
 /** Rooms narrower than this, with no bed or sofa to look at, are seen along their length or across a corner. */
 const SMALL = 2.7;
+/** Across the picture in those, degrees. */
+const SMALL_LENS = 88;
 const SEATED: ReadonlySet<FurnitureKind> = new Set(["bed_king", "bed_double", "bed_single", "sofa_3", "sofa_2"]);
+
+/** How much of the picture a piece's front fills, in radians of a {@link SMALL_LENS} view; none from behind or edge on. */
+function frontInView(item: Furniture, eye: Point2, angle: number): number {
+  const back = backDirection(item.rotation);
+  const front = { x: item.position.x - (back.x * item.depth) / 2, y: item.position.y - (back.y * item.depth) / 2 };
+  if ((front.x - eye.x) * back.x + (front.y - eye.y) * back.y < 0.2) return 0;
+  const half = (SMALL_LENS * Math.PI) / 360;
+  const [a, b] = [-1, 1].map((side) => {
+    const to = Math.atan2(front.y + (side * back.x * item.width) / 2 - eye.y, front.x - (side * back.y * item.width) / 2 - eye.x) - angle;
+    return Math.atan2(Math.sin(to), Math.cos(to));
+  });
+  if (Math.abs(a - b) > Math.PI) return 0;
+  return Math.max(0, Math.min(half, Math.max(a, b)) - Math.max(-half, Math.min(a, b)));
+}
 
 /**
  * Where to stand in a hall, bathroom, utility or cupboard: square on to a wall
@@ -110,7 +126,8 @@ function smallRoomPose(level: Level, roomId: Id, ctx: NonNullable<ReturnType<typ
   const items = furnitureInRoom(level, roomId);
   const rects = items.map((item) => ({ item, r: furnitureRect(item), tall: item.height > 1.3 }));
   const within = (r: { minX: number; minY: number; maxX: number; maxY: number }, p: Point2, by = 0) => p.x > r.minX - by && p.x < r.maxX + by && p.y > r.minY - by && p.y < r.maxY + by;
-  const longest = level.rooms[roomId]?.type === "hall" ? 7 : 3;
+  const shelved = rects.length > 0 && rects.every((r) => r.tall);
+  const longest = level.rooms[roomId]?.type === "hall" ? 7 : shelved ? 1 : 3;
   const { bounds: b } = ctx;
   const windows = windowsOf(ctx);
   let best: { eye: Point2; dir: Point2; far: number } | null = null;
@@ -135,7 +152,8 @@ function smallRoomPose(level: Level, roomId: Id, ctx: NonNullable<ReturnType<typ
           const d = Math.hypot(to.x, to.y);
           const facing = (to.x * dir.x + to.y * dir.y) / (d || 1);
           if (facing < 0.72) continue;
-          if (tall && d < 0.9) total -= 1.5;
+          if (shelved) total += 3 * frontInView(item, eye, angle);
+          if (tall && d < (shelved ? 1.2 : 0.9)) total -= shelved ? 4 : 1.5;
           else if (d > 0.7) total += (d > 1.1 ? 1 : 0.5) + 0.1 * (FEATURE[item.kind] ?? 1);
         }
         // Daylight ahead makes the picture.
@@ -150,7 +168,7 @@ function smallRoomPose(level: Level, roomId: Id, ctx: NonNullable<ReturnType<typ
   }
   if (!best) return null;
   const reach = Math.max(1, Math.min(best.far, 3.5));
-  const hfov = best.far > 5 ? 72 : 88;
+  const hfov = best.far > 5 ? 72 : SMALL_LENS;
   return {
     eye: { ...best.eye, z: EYE_HEIGHT },
     target: { x: best.eye.x + best.dir.x * reach, y: best.eye.y + best.dir.y * reach, z: best.far > 4 ? TARGET_HEIGHT + 0.15 : 0.95 },
@@ -269,14 +287,15 @@ export function roomCameraPose(level: Level, roomId: Id, aspect: number): Camera
   return { eye: { ...eye, z: EYE_HEIGHT }, target: { ...mid, z: TARGET_HEIGHT }, vfov };
 }
 
-/** The house from the garden, across the rear corner. */
+/** The house from the street, across a front corner. */
 export function exteriorCameraPose(level: Level, aspect: number): CameraPose {
   const env = analyzeEnvelope(level);
   const o = env.ok ? env.info.outsideRect : { minX: -5, minY: -5, maxX: 5, maxY: 5 };
   const c = { x: (o.minX + o.maxX) / 2, y: (o.minY + o.maxY) / 2 };
   const size = Math.max(o.maxX - o.minX, o.maxY - o.minY, 4);
   const rear = env.ok && level.rearWallId ? env.info.sideOfWall[level.rearWallId] : "north";
-  const dir = { north: [0.45, 1], south: [-0.45, -1], east: [1, -0.45], west: [-1, 0.45] }[rear ?? "north"];
+  // Away from the garden side, and a little to one side of straight on.
+  const dir = { north: [-0.45, -1], south: [0.45, 1], east: [-1, 0.45], west: [1, -0.45] }[rear ?? "north"];
   const hfov = 50;
   return {
     eye: { x: c.x + dir[0] * size * 1.45, y: c.y + dir[1] * size * 1.45, z: 3 },

@@ -20,6 +20,8 @@ export const promptReplySchema = z.object({
   bedrooms: z.number().int().nullable(),
   bathrooms: z.number().int().nullable(),
   spaces: z.array(z.enum(BRIEF_SPACES)),
+  /** Cars the garage takes; null without a garage, or when not said. */
+  garageCars: z.number().int().nullable(),
   preferences: z.array(z.enum(PREFERENCE_IDS)),
   roomSizes: z.object({ living: z.enum(ROOM_SIZES).nullable(), kitchen: z.enum(ROOM_SIZES).nullable(), bedrooms: z.enum(ROOM_SIZES).nullable() }),
   houseShape: z.enum(HOUSE_SHAPES).nullable(),
@@ -47,7 +49,10 @@ export function briefFromPromptReply(reply: PromptReply): PromptBrief {
   const bedrooms = clamp(reply.bedrooms ?? DEFAULT_BRIEF.bedrooms, 0, BRIEF_LIMITS.maxBedrooms);
   const bathrooms = clamp(reply.bathrooms ?? DEFAULT_BRIEF.bathrooms, 0, BRIEF_LIMITS.maxBathrooms);
   if (reply.bedrooms !== null && reply.bedrooms > BRIEF_LIMITS.maxBedrooms) notes.push(`The brief holds up to ${BRIEF_LIMITS.maxBedrooms} bedrooms, so that's what it has.`);
-  const spaces = reply.spaces.length ? reply.spaces : DEFAULT_BRIEF.requiredSpaces;
+  const listed = reply.spaces.length ? reply.spaces : DEFAULT_BRIEF.requiredSpaces;
+  const cars = reply.garageCars ?? 0;
+  const spaces = cars > 0 && !listed.includes("garage") ? [...listed, "garage" as const] : listed;
+  if (cars > 2) notes.push(`A garage here takes two cars at most, so that's what it has, not ${cars}.`);
   const preferences = reply.preferences;
   const roomSizes = Object.fromEntries(SIZED_ROOMS.flatMap((g) => (reply.roomSizes[g] ? [[g, reply.roomSizes[g]]] : [])));
   let storeys: 1 | 2 | undefined;
@@ -61,7 +66,7 @@ export function briefFromPromptReply(reply: PromptReply): PromptBrief {
     if (rounded >= BRIEF_LIMITS.minTargetArea && rounded <= BRIEF_LIMITS.maxTargetArea) targetArea = rounded;
     else notes.push(`A target of ${rounded} m² isn't something the planner can size a house to (${BRIEF_LIMITS.minTargetArea} to ${BRIEF_LIMITS.maxTargetArea} m²), so it was left out.`);
   }
-  const brief = briefFromFields({ bedrooms, bathrooms, spaces, preferences, roomSizes, houseShape: reply.houseShape ?? "any", storeys, targetArea });
+  const brief = briefFromFields({ bedrooms, bathrooms, spaces, ...(cars > 1 ? { doubleGarage: true } : {}), preferences, roomSizes, houseShape: reply.houseShape ?? "any", storeys, targetArea });
   const fit = targetAreaFit(brief);
   if (fit && !fit.met) notes.push(fit.message);
   return { brief, reply: reply.reply, notes };
@@ -72,6 +77,8 @@ export interface BriefFields {
   bedrooms: number;
   bathrooms: number;
   spaces: readonly BriefSpace[];
+  /** The garage, when there is one, takes two cars. */
+  doubleGarage?: boolean;
   preferences: readonly PreferenceId[];
   roomSizes?: HouseBrief["roomSizes"];
   houseShape: HouseShape;
@@ -94,7 +101,12 @@ export function briefFromFields(f: BriefFields): HouseBrief {
     ...(f.storeys ? { storeys: f.storeys } : {}),
     ...(f.targetArea ? { targetArea: f.targetArea } : {}),
   };
-  return normaliseBrief(withPicks(base, picksFromCounts(f.bedrooms, f.bathrooms, spaces, wantsOpenPlan)));
+  const picks = picksFromCounts(f.bedrooms, f.bathrooms, spaces, wantsOpenPlan);
+  if (f.doubleGarage && picks.garage) {
+    delete picks.garage;
+    picks.double_garage = 1;
+  }
+  return normaliseBrief(withPicks(base, picks));
 }
 
 /** The fields a brief holds, for showing and editing. */
@@ -103,6 +115,7 @@ export function fieldsOfBrief(brief: HouseBrief): BriefFields {
     bedrooms: brief.bedrooms,
     bathrooms: brief.bathrooms,
     spaces: brief.requiredSpaces,
+    ...(brief.rooms?.double_garage ? { doubleGarage: true } : {}),
     preferences: brief.preferences,
     ...(brief.roomSizes ? { roomSizes: brief.roomSizes } : {}),
     houseShape: brief.houseShape ?? "rectangle",

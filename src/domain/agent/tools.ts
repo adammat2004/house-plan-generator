@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { applyCommand, validateDocument, type PlanCommand } from "../commands";
 import { compareRoom, neighbourAcross, roomAtPoint, roomBounds, roomRegion, roomResizeCommand, roomWalls, type RoomWall } from "../design/analysis";
+import { addFilledFloor, filledText, fillTopFloor, isBareFloor, type FilledFloor } from "../design/fillFloor";
 import { ROOM_GOAL_LABEL, ROOM_GOALS, SUPPORTED_ROOM_GOALS, type RoomGoal } from "../design/intent";
 import { planRoomChange } from "../design/roomPlanner";
 import { deriveLevelGeometry, openingHostIntervals } from "../geometry/derive";
@@ -11,7 +12,10 @@ import { levelIndex, levelOf, levelView, spliceLevel, storeyName } from "../plan
 import { suggestRoomName } from "../plan/rooms";
 import { ROOM_TYPES } from "../plan/schema";
 import type { Id, Level, PlanDocument, Point2, Room } from "../plan/types";
+import type { HouseBrief } from "../brief/schema";
+import { briefForChange, picksOfHouse } from "./houseRooms";
 import type { AgentTool, ToolContext, ToolOutcome } from "./types";
+import { PRIVATE_ROOMS, PRIVATE_WINDOW } from "./windowRooms";
 
 /**
  * The built-in tools: room edits, doors and windows, and floors. Each one
@@ -311,19 +315,27 @@ const addRoom = tool({
 
 const addWindow = tool({
   name: "add_window",
-  description: "Add a window to an outside wall of a room, centred in the widest free stretch of that side. Fails if the side isn't an outside wall or has no free stretch.",
-  input: z.object({ roomId: roomIdSchema, side: sideSchema, widthM: z.number().min(0.4).max(3).optional() }),
-  run({ document, idPrefix }, { roomId, side, widthM }) {
+  description: "Add a window to an outside wall of a room, centred in the widest free stretch of that side. Fails if the side isn't an outside wall or has no free stretch. A bathroom, ensuite or WC gets a small, high window; for bigger windows on a side of the house use resize_windows.",
+  input: z.object({
+    roomId: roomIdSchema,
+    side: sideSchema,
+    widthM: z.number().min(0.4).max(3).optional(),
+    bathroomAskedFor: z.boolean().optional().describe("True only when the user asked for a large window in this bathroom by name."),
+  }),
+  run({ document, idPrefix }, { roomId, side, widthM, bathroomAskedFor }) {
     const found = roomOf(document, roomId);
     if (isFailure(found)) return found;
     const { level, room } = found;
+    const small = PRIVATE_ROOMS.has(room.type) && !bathroomAskedFor;
+    if (small && widthM !== undefined && widthM > PRIVATE_WINDOW.max) return fail("private-room", `${room.name} is a ${room.type === "wc" ? "WC" : "bathroom"}, so its windows stay small (up to ${m(PRIVATE_WINDOW.max)} m). Put the large window in a living space, kitchen or bedroom.`);
     const outside = roomWalls(level, roomId).filter((w) => w.side === side && w.external);
     if (!outside.length) return fail("no-outside-wall", `The ${side} side of ${lower(room.name)} isn't an outside wall, so it can't have a window.`);
-    const width = widthM ?? WINDOW_PRESET.width;
+    const width = widthM ?? (small ? PRIVATE_WINDOW.width : WINDOW_PRESET.width);
+    const { height, sillHeight } = small ? PRIVATE_WINDOW : WINDOW_PRESET;
     for (const wall of outside.sort((p, q) => q.to - q.from - (p.to - p.from))) {
       const spot = placeOpening(level, wall.wallId, wall.from, wall.to, width, null);
       if (!spot) continue;
-      const result = runAll(document, [{ type: "addOpening", opening: { id: `${idPrefix}win`, wallId: wall.wallId, kind: "window", offset: spot.offset, width, height: WINDOW_PRESET.height, sillHeight: WINDOW_PRESET.sillHeight } }], idPrefix);
+      const result = runAll(document, [{ type: "addOpening", opening: { id: `${idPrefix}win`, wallId: wall.wallId, kind: "window", offset: spot.offset, width, height, sillHeight } }], idPrefix);
       if (failed(result)) return result;
       return { ok: true, kind: "change", document: result.document, summary: `Added a ${m(width)} m window to the ${side} wall of ${lower(room.name)}.`, roomIds: [roomId] };
     }
@@ -405,26 +417,61 @@ const mergeRooms = tool({
 
 const addFloor = tool({
   name: "add_floor",
-  description: "Add a new top floor with the same outline as the floor below and no rooms yet. Stairs and rooms for it are not made by this tool. A house has at most three floors.",
-  input: z.object({ name: z.string().trim().min(1).max(80).optional() }),
-  run({ document, idPrefix }, { name }) {
-    const result = runAll(document, [{ type: "addLevel", ...(name ? { name } : {}) }], idPrefix);
-    if (failed(result)) return result;
-    const index = result.document.levels.length - 1;
-    return { ok: true, kind: "change", document: result.document, summary: `Added a new empty ${lower(name ?? storeyName(index))} floor. It has no stairs or rooms yet.`, roomIds: [] };
+  description:
+    "Add a new top floor over the floor below, laid out with bedrooms, bathrooms and a landing, furnished, with stairs up to it and windows lined up over those below. The rooms downstairs keep their walls, but furniture in the way of new stairs is moved or taken out. For a total for the whole house (\"make it five bedrooms over two floors\") use replan_house, not this. When the user asks for a floor and also gives a total, pass `bedrooms` as that total less the bedrooms the house already has. `empty` leaves it bare, with no rooms or stairs, only when the user asks for that. A house has at most three floors. The result says exactly which rooms were made and what happened to the furniture: pass both on.",
+  input: z.object({
+    name: z.string().trim().min(1).max(80).optional(),
+    bedrooms: z.number().int().min(1).max(6).optional().describe("How many bedrooms the new floor should have. Leave out unless the user gave a number."),
+    empty: z.boolean().optional(),
+  }),
+  run({ document, brief, idPrefix }, { name, bedrooms, empty }) {
+    if (empty) {
+      const result = runAll(document, [{ type: "addLevel", ...(name ? { name } : {}) }], idPrefix);
+      if (failed(result)) return result;
+      return { ok: true, kind: "change", document: result.document, summary: `Added an empty ${lower(name ?? storeyName(result.document.levels.length - 1))}. It has no stairs or rooms yet.`, roomIds: [] };
+    }
+    const added = addFilledFloor(document, idPrefix, { name, bedrooms });
+    if (!added.ok) return fail(added.issues[0]?.code ?? "invalid", added.issues.map((issue) => issue.message).join(" "));
+    return floorOutcome(added, "Added", brief, bedrooms);
   },
 });
+
+const fillFloor = tool({
+  name: "fill_floor",
+  description: "Lay out rooms, stairs and furniture on the top floor when it is still empty (one room and no inside walls). To add a new floor use add_floor instead, which already comes with rooms.",
+  input: z.object({ bedrooms: z.number().int().min(1).max(6).optional().describe("How many bedrooms it should have. Leave out unless the user gave a number.") }),
+  run({ document, brief, idPrefix }, { bedrooms }) {
+    const top = document.levels[document.levels.length - 1];
+    if (document.levels.length < 2) return fail("invalid", "The house has only a ground floor. add_floor adds one with rooms.");
+    if (!isBareFloor(top)) return fail("invalid", `The ${lower(top.name)} already has rooms or furniture on it.`);
+    const filled = fillTopFloor(document, idPrefix, { bedrooms });
+    if (!filled.filled) return fail("does-not-fit", `There's no space for stairs up to the ${lower(top.name)} with rooms round them.`);
+    return floorOutcome(filled, "Filled", brief, bedrooms);
+  },
+});
+
+/** What a floor was given, with the bedroom count when someone asked for one. */
+function floorOutcome(floor: FilledFloor, did: string, brief: HouseBrief, asked?: number): ToolOutcome {
+  const level = floor.document.levels[levelIndex(floor.document, floor.levelId)];
+  const name = lower(level.name);
+  if (!floor.filled) return { ok: true, kind: "change", document: floor.document, summary: `Added an empty ${name}: there's no space for stairs up to it with rooms round them, so it has no rooms or stairs yet.`, roomIds: [] };
+  const bedroomsOf = (l: Level) => Object.values(l.rooms).filter((r) => r.type === "bedroom" || r.type === "primary_bedroom").length;
+  const made = bedroomsOf(level);
+  const total = floor.document.levels.reduce((sum, l) => sum + bedroomsOf(l), 0);
+  const short = asked && made !== asked ? ` ${asked} bedroom${asked === 1 ? " was" : "s were"} asked for on it, but ${made} is what fits its shape.` : "";
+  return { ok: true, kind: "change", document: floor.document, brief: briefForChange(brief, picksOfHouse(floor.document).picks, { storeys: 2 }), summary: `${did} the ${name}: ${filledText(floor)}${short} The house now has ${total} bedroom${total === 1 ? "" : "s"}.`, roomIds: Object.keys(level.rooms) };
+}
 
 const reportUnsupported = tool({
   name: "report_unsupported",
   description:
-    "Record a part of the user's request that none of your other tools can do, so the user is told plainly. Call it once for each part you can't do (adding or moving single pieces of furniture, exact positions, anything outside the tools), instead of pretending or guessing. Do not use it for a tool that failed in a way you can fix by retrying.",
+    "Record a part of the user's request that none of your other tools can do, so the user is told plainly. Call it once for each part you can't do (exact positions, a stair design, anything outside the tools), instead of pretending or guessing. Do not use it for a tool that failed in a way you can fix by retrying.",
   input: z.object({ request: z.string().min(1).max(200).describe("The part of the request, in the user's words."), reason: z.string().min(1).max(300).describe("Why it can't be done, in plain language.") }),
   run(_context, { request, reason }) {
     return { ok: true, kind: "unsupported", request, reason };
   },
 });
 
-export const builtinTools: AgentTool[] = [renameRoom, setRoomType, swapRooms, resizeRoom, improveRoom, addRoom, addWindow, addDoor, removeOpening, mergeRooms, addFloor, reportUnsupported];
+export const builtinTools: AgentTool[] = [renameRoom, setRoomType, swapRooms, resizeRoom, improveRoom, addRoom, addWindow, addDoor, removeOpening, mergeRooms, addFloor, fillFloor, reportUnsupported];
 
 export type { ToolContext };

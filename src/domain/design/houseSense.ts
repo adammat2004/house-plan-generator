@@ -123,6 +123,8 @@ export function assessHouseSense(doc: PlanDocument): HouseSense {
     irregularRooms: perFloor.reduce((acc, p) => acc + p.metrics.irregularRooms, 0),
     utilityByKitchen: perFloor.every((p) => p.metrics.utilityByKitchen),
     primaryPrivate: perFloor.every((p) => p.metrics.primaryPrivate),
+    masterShort: Math.max(...perFloor.map((p) => p.metrics.masterShort)),
+    streetFront: perFloor[0].metrics.streetFront,
     wetStacked: wetStacked(doc.levels),
     groundWc: Object.values(doc.levels[0].rooms).some((r) => WET.has(r.type)),
   };

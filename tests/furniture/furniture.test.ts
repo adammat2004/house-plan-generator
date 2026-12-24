@@ -40,6 +40,16 @@ function furnished(doc: PlanDocument): PlanDocument {
   return apply(doc, { type: "replaceFurniture", remove: result.remove, add: result.items });
 }
 
+describe("open-plan rooms", () => {
+  it("have somewhere to sit once they're big enough to be the living room too", () => {
+    const big = kinds(Object.values(level(furnished(singleRoom("kitchen_dining", 11, 6.3))).furniture));
+    expect(big.some((k) => k.startsWith("sofa"))).toBe(true);
+    expect(big.some((k) => k.startsWith("dining_set"))).toBe(true);
+    const small = kinds(Object.values(level(furnished(singleRoom("kitchen_dining"))).furniture));
+    expect(small.some((k) => k.startsWith("sofa"))).toBe(false);
+  });
+});
+
 describe("furniture geometry", () => {
   it("maps between the item's frame and the plan for every quarter turn", () => {
     for (const rotation of [0, 90, 180, 270] as const) {

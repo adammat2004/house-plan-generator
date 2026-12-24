@@ -158,8 +158,10 @@ function bedroom(l: Layout, primary: boolean) {
   if (!primary && area >= 13) l.add(l.wall("desk", (s) => (l.windowOn(s.edge) ? 2 : 0) + doorPenalty(s, 1)));
 }
 
-function living(l: Layout) {
-  const sofaScore = (s: WallSpot) => doorPenalty(s) - s.offCentre * 0.3 + length(s.edge) * 0.1 + (l.windowOn(s.edge) ? -0.5 : 0);
+/** A sofa, a table and a TV; in an open plan, `awayFrom` the kitchen units. */
+function living(l: Layout, awayFrom: Placement | null = null) {
+  const apart = (s: WallSpot) => (awayFrom ? dist(s.position, awayFrom.position) * 0.6 : 0);
+  const sofaScore = (s: WallSpot) => doorPenalty(s) - s.offCentre * 0.3 + length(s.edge) * 0.1 + (l.windowOn(s.edge) ? -0.5 : 0) + apart(s);
   const sofa = l.wall("sofa_3", sofaScore) ?? l.wall("sofa_2", sofaScore);
   l.add(sofa, "sofa_3");
   if (!sofa) return;
@@ -234,8 +236,13 @@ export function diningSet(l: Layout, awayFrom: Placement | null) {
   return l.add(set, "dining_set_4");
 }
 
+/** A kitchen and dining room this big is an open plan with a sitting area, m². */
+const OPEN_PLAN_FROM = 27;
+
 function kitchen(l: Layout, dining: boolean) {
   const run = kitchenRun(l);
+  // Big enough to be the living room as well: the far end is for sitting in, and the table goes between.
+  if (dining && l.ctx.area >= OPEN_PLAN_FROM) living(l, run);
   if (dining) diningSet(l, run);
   else if (l.ctx.area >= 15) l.add(islandSpot(l, run));
   if (dining && l.ctx.area >= 26) l.add(islandSpot(l, run));
@@ -286,7 +293,7 @@ function garage(l: Layout) {
 }
 
 const RECIPES: Partial<Record<RoomType, (l: Layout) => void>> = {
-  living,
+  living: (l) => living(l),
   kitchen: (l) => kitchen(l, false),
   kitchen_dining: (l) => kitchen(l, true),
   dining: diningRoom,

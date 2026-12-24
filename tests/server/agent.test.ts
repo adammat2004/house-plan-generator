@@ -1,11 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 import { createToolRegistry } from "@/domain/agent/registry";
+import { furnitureTools } from "@/domain/agent/furnitureTools";
+import { houseTools } from "@/domain/agent/houseTools";
 import { builtinTools } from "@/domain/agent/tools";
+import { projectFromRooms } from "@/domain/project/fromRooms";
 import { lookTools } from "@/domain/agent/lookTools";
 import { NEW_PROJECT_APPEARANCE } from "@/domain/project/schema";
 import { DEFAULT_BRIEF } from "@/domain/brief/schema";
 import { validateDocument } from "@/domain/commands";
 import type { PlanDocument } from "@/domain/plan/types";
+import { buildTemplatePlan, PROJECT_TEMPLATES } from "@/domain/project/templates";
 import { AGENT_PHOTO_MAX_CHARS, agentRequestSchema } from "@/domain/agent/request";
 import { runAgentTurn, type AgentClient, type AgentContentBlock, type AgentEvent, type AgentRequestParams, type AgentResponse } from "@/server/agent/loop";
 import { addWall, level, newHouse, rooms } from "../helpers";
@@ -67,6 +71,20 @@ describe("agent turn", () => {
     expect(calls[0].tools.map((t) => t.name)).toContain("add_room");
   });
 
+  it("makes a three bedroom bungalow five bedrooms over two floors, and is told the real count", async () => {
+    const doc = buildTemplatePlan(PROJECT_TEMPLATES.find((t) => t.id === "bungalow-3")!, "t")!;
+    const bedrooms = (d: PlanDocument) => d.levels.flatMap((l) => Object.values(l.rooms)).filter((r) => r.type === "bedroom" || r.type === "primary_bedroom").length;
+    expect(bedrooms(doc)).toBe(3);
+    const { client, calls } = scripted(toolTurn(use("a", "add_floor", { bedrooms: 2 })), say("Added a first floor with two bedrooms."));
+    const result = await run(client, doc, "Make it five bedrooms over two floors");
+    expect(result.document.levels).toHaveLength(2);
+    expect(bedrooms(result.document)).toBe(5);
+    expect(validateDocument(result.document)).toEqual([]);
+    // The model answers from the tool's own count.
+    expect(JSON.stringify(calls[1].messages.at(-1)!.content)).toContain("The house now has 5 bedrooms.");
+    expect(result.changes[0].summary).toMatch(/bathroom/i);
+  });
+
   it("gives a tool failure back to the model, which retries and succeeds", async () => {
     const doc = house();
     const south = rooms(doc)[0];
@@ -105,6 +123,30 @@ describe("agent turn", () => {
     expect(result.changes).toEqual([]);
     expect(result.unsupported).toEqual([{ request: "paint the kitchen blue", reason: "I can't change colours yet." }]);
     expect(result.document).toBe(doc);
+  });
+
+  it("lays the house out again, then works on the new house in the same turn", async () => {
+    const full = createToolRegistry([...builtinTools, ...houseTools, ...furnitureTools]);
+    const made = projectFromRooms(DEFAULT_BRIEF, { id: "p", idPrefix: "p", now: "", name: "Home", count: 1 });
+    if (!made.ok) throw new Error(made.message);
+    const doc = made.project.plans.find((p) => p.id === made.project.activePlanId)!.document;
+    const { client, calls } = scripted(
+      toolTurn(use("a", "replan_house", { bedrooms: 5, storeys: 2 })),
+      (params) => {
+        const [{ content }] = params.messages.at(-1)!.content as Array<{ content: string }>;
+        const floors = JSON.parse(content).houseNow as Array<{ rooms: Array<{ id: string; type: string }> }>;
+        const id = floors.flatMap((f) => f.rooms).find((r) => r.type === "primary_bedroom")!.id;
+        return toolTurn(use("b", "add_furniture", { roomId: id, kind: "plant" }));
+      },
+      say("Your house now has five bedrooms over two floors."),
+    );
+    const result = await run(client, doc, "make it five bedrooms over two floors, with a plant in the main bedroom", { registry: full, sizing: { footprint: "auto" } });
+    expect(result.failures).toEqual([]);
+    expect(result.changes.map((c) => c.tool)).toEqual(["replan_house", "add_furniture"]);
+    expect(result.brief).toMatchObject({ bedrooms: 5, storeys: 2 });
+    expect(result.document.levels).toHaveLength(2);
+    expect(validateDocument(result.document)).toEqual([]);
+    expect(String(calls[0].messages.at(-1)!.content)).toContain('"streetSide":"south"');
   });
 
   it("stops at the iteration cap and says so, keeping what was done", async () => {
