@@ -8,6 +8,7 @@ import { FURNITURE_CATALOG } from "@/domain/furniture/catalog";
 import { furnishPlanCommand, furnishRoom } from "@/domain/furniture/furnish";
 import { furnitureInRoom } from "@/domain/furniture/layout";
 import { furnishInStyleCommands } from "@/domain/interior/furnishInStyle";
+import { newlyHidden } from "@/domain/exterior/hidden";
 import { levelKeepOut } from "@/domain/geometry/stairs";
 import { turn } from "@/domain/furniture/geometry";
 import { changedLevelId, levelById, levelIndex, levelOf, storeyName } from "@/domain/plan/levels";
@@ -595,6 +596,12 @@ export function createEditorActions({ documents, session, project }: EditorStore
     if (!result.ok) notify("error", result.issues[0]?.message ?? "That edit isn't valid.", result.issues[0]?.entityIds ?? []);
   };
 
+  /** Says so when a change put a porch, chimney or dormer out of sight behind an extension. */
+  const tellHidden = (before: PlanDocument) => {
+    const hidden = newlyHidden(before, current());
+    if (hidden) notify("info", hidden);
+  };
+
   const activeLevel = () => activeLevelOf(current(), session.getState().activeLevelId);
 
   /** Drops the selection or hover if the entity is no longer on the floor being edited, and the floor if it's gone. */
@@ -768,8 +775,10 @@ export function createEditorActions({ documents, session, project }: EditorStore
         reportFailure(result);
         return result;
       }
+      const before = current();
       if (result.changed && !commit(result.document)) return staged() ? STAGED : READ_ONLY;
       if (documents.getState().notice?.tone === "error") documents.setState({ notice: null });
+      tellHidden(before);
       return result;
     },
 
@@ -826,7 +835,10 @@ export function createEditorActions({ documents, session, project }: EditorStore
         documents.setState({ preview: null });
         return false;
       }
-      return commit(preview.document);
+      const before = current();
+      const committed = commit(preview.document);
+      if (committed) tellHidden(before);
+      return committed;
     },
 
     cancelPreview() {

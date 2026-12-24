@@ -13,7 +13,7 @@ import { ChevronDownIcon } from "@/components/ui/icons";
 import { usePhoneLayout } from "../shell/phone";
 import { ExteriorLook } from "../present/ExteriorLook";
 import { OpeningInspector } from "../inspector/OpeningInspector";
-import { commitPart, dormerProblem, pickElement, pickExtension, pickWing } from "./outsideParts";
+import { commitPart, dormerProblem, dormerShowsAt, pickElement, pickExtension, pickWing } from "./outsideParts";
 import { ExtensionSettings, WingSettings } from "./SectionSettings";
 
 /** Picks an outside wall: its floor comes on show, and the wall is selected. */
@@ -105,7 +105,7 @@ export function ExteriorPanel() {
                               data-testid="outside-element"
                             >
                               <span>{elementName(e)}</span>
-                              <span className="tree-meta">{"roof" in e ? (e.roof === "gabled" ? "Gabled" : "Flat") : `${e.width.toFixed(1)} m`}</span>
+                              <span className="tree-meta">{e.kind === "dormer" && !dormerShowsAt(e) ? "Not showing" : "roof" in e ? (e.roof === "gabled" ? "Gabled" : "Flat") : `${e.width.toFixed(1)} m`}</span>
                             </button>
                           </li>
                         ))}
@@ -249,5 +249,6 @@ export function addToOutside(kind: ElementKind): string | null {
     // Added and picked, ready to drag where it's wanted.
     return commitPart({ kind: "add", element: kind, width, spot: { wallId: w.wallId, offset } });
   }
+  if (kind === "dormer") return "There's no clear roof slope left for a dormer. Move or remove one, or change the roof.";
   return `There's no wall with room for a ${kind} on the ${floor.label?.toLowerCase() ?? "house"}.`;
 }
