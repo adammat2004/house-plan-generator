@@ -71,7 +71,7 @@ const sameRect = (a: Rect, b: Rect) => Math.abs(a.minX - b.minX) < EPS && Math.a
 const SIDES: readonly EnvelopeSide[] = ["north", "south", "east", "west"];
 
 /** The other cores as wings, each hanging off the core or a wing already placed; null if one hangs off nothing. */
-function annexTree(cores: readonly Rect[], root: number): Annex[] | null {
+export function annexTree(cores: readonly Rect[], root: number): Annex[] | null {
   const placed = [root];
   const out: Annex[] = [];
   while (placed.length < cores.length) {

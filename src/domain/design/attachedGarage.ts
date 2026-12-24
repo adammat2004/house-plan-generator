@@ -29,6 +29,8 @@ export interface GarageWish {
   side?: "left" | "right";
 }
 
+type RoofForm = "flat" | "hipped" | "gabled";
+
 /** The garages a brief asks for, the bigger first. */
 export function garagesOf(brief: HouseBrief): GarageWish[] {
   const picks = brief.rooms ?? (brief.requiredSpaces.includes("garage") ? { garage: 1 } : {});
@@ -65,13 +67,13 @@ export function plotBeside(plot: PlotLimits | undefined, garages: readonly Garag
 }
 
 /** The roof garages are given; a project with another roof form changes them to match (`matchGarageRoofs`). */
-const ROOF = "hipped";
+const ROOF: RoofForm = "hipped";
 
 /** Covering a window costs a side this much; standing back from the front, this much a metre; no door through to the house, this much. */
 const COST = { window: 1, back: 0.6, apart: 2, otherSide: 100 } as const;
 
 /** One garage on whichever side suits the house better; null when neither side takes it. */
-function attachOne(document: PlanDocument, idPrefix: string, wish: GarageWish): { document: PlanDocument; side: "left" | "right" } | null {
+function attachOne(document: PlanDocument, idPrefix: string, wish: GarageWish, roof: RoofForm): { document: PlanDocument; side: "left" | "right" } | null {
   let best: { document: PlanDocument; side: "left" | "right"; cost: number } | null = null;
   const before = document.levels[0];
   const rear = rearSideOf(before);
@@ -80,7 +82,7 @@ function attachOne(document: PlanDocument, idPrefix: string, wish: GarageWish): 
   if (!env.ok) return null;
   const street = Math.max(...env.info.axisRing.map(toStreet));
   for (const side of ["left", "right"] as const) {
-    const made = addGarageOn(document, `${idPrefix}-`, side, wish.cars, ROOF);
+    const made = addGarageOn(document, `${idPrefix}-`, side, wish.cars, roof);
     if (!made.ok) continue;
     const level = made.document.levels[0];
     const parts = extensionParts(level).find((x) => x.extension.roomId === made.roomId)!;
@@ -96,23 +98,25 @@ function attachOne(document: PlanDocument, idPrefix: string, wish: GarageWish): 
   return best;
 }
 
-/** The candidates with their garages built on. One whose house has no side for them is left out. */
-export function attachGarages<T extends { document: PlanDocument; notes: string[] }>(candidates: readonly T[], garages: readonly GarageWish[] | undefined): T[] {
-  if (!garages?.length) return [...candidates];
+/** The candidates with their garages built on, under `roof` when it's given. One whose house has no side for them is left out. `sides` says where each went. */
+export function attachGarages<T extends { document: PlanDocument; notes: string[] }>(candidates: readonly T[], garages: readonly GarageWish[] | undefined, options: { idPrefix?: string; roof?: RoofForm } = {}): Array<T & { sides: Array<"left" | "right"> }> {
+  if (!garages?.length) return candidates.map((c) => ({ ...c, sides: [] }));
   return candidates.flatMap((c) => {
     let document = c.document;
     const notes = [...c.notes];
-    const prefix = document.id.replace(/-plan$/, "");
+    const sides: Array<"left" | "right"> = [];
+    const prefix = options.idPrefix ?? document.id.replace(/-plan$/, "");
     for (const [i, wish] of garages.entries()) {
-      const made = attachOne(document, `${prefix}-car${i + 1}`, wish);
+      const made = attachOne(document, `${prefix}-car${i + 1}`, wish, options.roof ?? ROOF);
       if (!made) return [];
       document = made.document;
+      sides.push(made.side);
       const area = ROOM_KINDS[wish.cars === 2 ? "double_garage" : "garage"].target;
       notes.push(`The ${wish.cars === 2 ? "double" : "single"} garage is built onto the ${made.side} of the house, about ${area} m² on top of its rooms.`);
     }
     // A house furnished already has its garage furnished to match; the rest are furnished once picked.
     if (Object.keys(c.document.levels[0].furniture).length) document = furnishPlan(document, `${prefix}-car`);
-    return [{ ...c, document, notes }];
+    return [{ ...c, document, notes, sides }];
   });
 }
 
@@ -133,7 +137,7 @@ export function detachGarages(document: PlanDocument): PlanDocument {
 }
 
 /** The house with its garages under the same kind of roof as the rest of it. */
-export function matchGarageRoofs(document: PlanDocument, form: "flat" | "hipped" | "gabled" | undefined): PlanDocument {
+export function matchGarageRoofs(document: PlanDocument, form: RoofForm | undefined): PlanDocument {
   let doc = document;
   const ground = document.levels[0];
   const roof: SectionRoof = { form: form ?? "flat" };

@@ -141,7 +141,7 @@ export function Turn({ turn }: { turn: AssistantTurn }) {
         )}
         {turn.status === "done" && (
           <>
-            <p data-testid="assistant-reply">{turn.reply}</p>
+            <p className="assistant-reply" data-testid="assistant-reply">{turn.reply}</p>
             {turn.changes.length > 0 ? (
               <div className={`assistant-changes is-${status}`} data-testid="assistant-changes">
                 <ul>
@@ -201,7 +201,7 @@ export function Turn({ turn }: { turn: AssistantTurn }) {
             )}
             {turn.failures.length > 0 && (
               <details className="assistant-notes" data-testid="assistant-failures">
-                <summary>{turn.failures.length === 1 ? "1 attempt didn't work" : `${turn.failures.length} attempts didn't work`}</summary>
+                <summary>{!turn.changes.length ? "Why nothing changed" : turn.failures.length === 1 ? "1 thing couldn't be done" : `${turn.failures.length} things couldn't be done`}</summary>
                 <ul>
                   {turn.failures.map((f, i) => (
                     <li key={i}>{f.message}</li>

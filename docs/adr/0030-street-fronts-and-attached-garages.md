@@ -1,4 +1,4 @@
-# ADR 0028 — Street fronts, attached garages and room sizes
+# ADR 0030 — Street fronts, attached garages and room sizes
 
 - Status: accepted. Implemented 2026-12-24.
 - Builds on: [ADR 0008](0008-zone-layouts-and-plan-sense.md), [ADR 0013](0013-generation-benchmark-and-picking-ideas.md), [ADR 0025](0025-extensions-and-section-roofs.md)

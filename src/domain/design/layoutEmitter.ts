@@ -44,6 +44,8 @@ export interface EmitOptions {
   upper?: boolean;
   /** Where doors mustn't go, nor swing: the stairs. */
   doorAvoid?: Rect[];
+  /** Where people arrive, which corner doors sit nearer to: the entrance by default, the top of the stairs on an upper floor. */
+  wayIn?: Point2;
 }
 
 export type EmitResult = { ok: true; document: PlanDocument; notes: string[] } | { ok: false; reason: string };
@@ -242,7 +244,7 @@ export function emitLayout(shell: PlanDocument, plan: LayoutPlan, opts: EmitOpti
   const rank = (o: Run) => (o.facing === front ? 0 : o.facing === rear ? 2 : 1);
   const entryOuts = [...(entry >= 0 ? (outside.get(entry) ?? []) : [])].sort((p, q) => rank(p) - rank(q) || q.hi - q.lo - (p.hi - p.lo));
   // With corner doors, each door sits at the end of its wall nearer the way in.
-  const wayIn = plan.cornerDoors && entryOuts[0] ? midpoint(entryOuts[0]) : undefined;
+  const wayIn = plan.cornerDoors ? (opts.wayIn ?? (entryOuts[0] && midpoint(entryOuts[0]))) : undefined;
   // The front door into the entrance room, before any window can take its wall: on the street side if it reaches it, else a side, else the garden side.
   const hallOuts = [...(hall >= 0 ? (outside.get(hall) ?? []) : [])];
   let entrance: Run | null = null;

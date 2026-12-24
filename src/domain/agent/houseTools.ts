@@ -1,0 +1,80 @@
+import { z } from "zod";
+import { ROOM_PICKS } from "../brief/rooms";
+import { BRIEF_LIMITS, HOUSE_SHAPES, PREFERENCE_IDS, ROOM_SIZES } from "../brief/schema";
+import { roomList } from "../design/fillFloor";
+import { countRooms, type RoomCounts } from "./houseRooms";
+import { groundArea, houseSize, replanHouse } from "./replanHouse";
+import { planSummary } from "./summary";
+import type { AgentTool, ToolOutcome } from "./types";
+
+/** The assistant's tool for the house itself: laying all of it out again from a changed list of rooms. */
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const rooms = (c: RoomCounts) => [plural(c.bedrooms, "bedroom"), ...(c.bathrooms > c.wcs || !c.wcs ? [plural(c.bathrooms - c.wcs, "bathroom")] : []), ...(c.wcs ? [plural(c.wcs, "WC")] : [])].join(", ");
+/** A change in the ground a house covers worth pointing out. */
+const NOTICEABLE = 1.1;
+const FLOORS = ["", "one floor", "two floors", "three floors"];
+
+// Strict: a misnamed field ("floors") goes back to the model as an error rather than being dropped, which would plan the wrong house.
+const input = z.strictObject({
+  bedrooms: z.number().int().min(0).max(BRIEF_LIMITS.maxBedrooms).optional().describe("Total bedrooms in the whole house."),
+  bathrooms: z.number().int().min(0).max(BRIEF_LIMITS.maxBathrooms).optional().describe("Total bathrooms, counting ensuites and WCs."),
+  storeys: z.number().int().min(1).max(3).optional().describe("How many floors the whole house has."),
+  rooms: z
+    .partialRecord(z.enum(ROOM_PICKS), z.number().int().min(0).max(8))
+    .optional()
+    .describe("How many of each kind of room, only for the kinds that should change: 1 to have one, 0 to take it out. open_plan is a kitchen, dining and living space in one. garage holds one car and double_garage two; asking for one replaces the other, and garage 0 takes either off."),
+  shape: z.enum(HOUSE_SHAPES).optional().describe("Only when the user asks for a shape."),
+  targetAreaM2: z.number().min(BRIEF_LIMITS.minTargetArea).max(BRIEF_LIMITS.maxTargetArea).optional().describe("Floor area of the whole house across all floors, only when the user gives one."),
+  roomSizes: z.object({ living: z.enum(ROOM_SIZES).optional(), kitchen: z.enum(ROOM_SIZES).optional(), bedrooms: z.enum(ROOM_SIZES).optional() }).optional(),
+  preferences: z.array(z.enum(PREFERENCE_IDS)).optional(),
+  differentLayout: z.boolean().optional().describe("True when the user wants the same rooms arranged another way."),
+});
+
+const replanTool: AgentTool<typeof input> = {
+  name: "replan_house",
+  description:
+    "Lay the whole house out again from a new list of rooms: a total number of bedrooms or bathrooms, one floor or two, open plan or separate rooms, an added study or utility room, another shape or size. Give only what should change; the other rooms stay on the list. The house's look stays, and wall finishes, window styles, porches, chimneys, dormers, bays, extensions, garages, paint and room names go onto the new layout where they fit. Every room, window and piece of furniture is laid out afresh and gets a new id, so changes to single rooms are lost: for one room use the room tools, and for a floor on top of a house that should otherwise stay as it is use add_floor. The result says what was made, what couldn't be kept and the new ids.",
+  input,
+  run({ document, brief, appearance, sizing, idPrefix }, { targetAreaM2, storeys, differentLayout, ...change }): ToolOutcome {
+    const asked = Object.values(change).some((v) => v !== undefined) || targetAreaM2 !== undefined || storeys !== undefined;
+    if (!asked && !differentLayout) return { ok: false, code: "invalid", message: "Say what should change about the house." };
+    const result = replanHouse({
+      document,
+      brief,
+      sizing,
+      roofForm: appearance.roofForm,
+      change: { ...change, ...(targetAreaM2 ? { targetArea: targetAreaM2 } : {}), ...(storeys ? { storeys: storeys as 1 | 2 | 3 } : {}) },
+      different: differentLayout,
+      idPrefix,
+    });
+    if (!result.ok) return result;
+    const before = countRooms(document);
+    const { made, kept, lost } = result;
+    const size = houseSize(result.document);
+    // The size and the areas are both of the house itself.
+    const apart = Object.keys(result.document.levels[0].extensions ?? {}).length ? " without what's built on" : "";
+    const short = change.bedrooms !== undefined && made.bedrooms !== change.bedrooms ? ` ${plural(change.bedrooms, "bedroom")} were asked for, but ${made.bedrooms} is what fits.` : "";
+    const [was, is] = [groundArea(document), groundArea(result.document)].map(Math.round);
+    const footprint = is > was * NOTICEABLE ? `The ground floor is bigger: ${is} m², from ${was} m².` : is < was / NOTICEABLE ? `The ground floor is smaller: ${is} m², from ${was} m².` : null;
+    const summary = [
+      `Laid the house out again: ${rooms(made)} on ${FLOORS[made.storeys]}${size ? `, ${size} outside${apart}` : ""} (it had ${rooms(before)} on ${FLOORS[document.levels.length] ?? `${document.levels.length} floors`}).${short}`,
+      ...(footprint ? [footprint] : []),
+      ...(kept.length ? [`Kept ${roomList(kept)}.`] : []),
+      ...(lost.length ? [`Couldn't keep ${roomList(lost)}.`] : []),
+      "The furniture is laid out afresh.",
+      ...result.notes.filter((n) => n.includes("is added downstairs")),
+    ].join(" ");
+    return {
+      ok: true,
+      kind: "change",
+      document: result.document,
+      brief: result.brief,
+      summary,
+      roomIds: [],
+      data: { ...(lost.length ? { notKept: lost } : {}), ...(result.notes.length ? { plannerNotes: result.notes } : {}), houseNow: planSummary(result.document, result.brief).floors },
+    };
+  },
+};
+
+export const houseTools: AgentTool[] = [replanTool as unknown as AgentTool];
