@@ -2,9 +2,11 @@
 
 import { describeEntity, type FurnitureChanges } from "@/domain/commands";
 import { roomAtPoint } from "@/domain/design/analysis";
-import { FURNITURE_CATALOG } from "@/domain/furniture/catalog";
+import { COLOURED_PART, FURNITURE_CATALOG, hasWorktop } from "@/domain/furniture/catalog";
 import { backDirection } from "@/domain/furniture/geometry";
 import { FURNITURE_PROBLEM_TEXT, furnitureIssues } from "@/domain/furniture/issues";
+import { FURNITURE_COLOUR_SWATCH, WORKTOP_SWATCH } from "@/domain/interior/furnitureColours";
+import { FURNITURE_COLOURS, WORKTOP_MATERIALS } from "@/domain/plan/schema";
 import { levelKeepOut } from "@/domain/geometry/stairs";
 import type { Furniture, Level } from "@/domain/plan/types";
 import { Button, MenuItem, NumberField } from "@/components/ui/controls";
@@ -12,6 +14,9 @@ import { CopyIcon, RefreshIcon, TrashIcon } from "@/components/ui/icons";
 import { editor, useDocumentState } from "../../state/editor";
 import { FurnitureArt } from "../furniture/FurnitureArt";
 import { InspectorFrame, MM_FIELD, mm, run, Section } from "./frame";
+import { SwatchDots } from "./SwatchDots";
+
+const PART_LABEL = { fabric: "Fabric", fronts: "Doors", wood: "Wood", body: "Colour" } as const;
 
 const FACING = ["south", "east", "north", "west"] as const;
 
@@ -35,6 +40,7 @@ export function FurnitureInspector({ level, item }: { level: Level; item: Furnit
   const roomId = roomAtPoint(level, item.position);
   const plan = useDocumentState((s) => s.history.present);
   const problem = furnitureIssues(level, levelKeepOut(plan, level.id)).get(id);
+  const part = COLOURED_PART[item.kind];
   return (
     <InspectorFrame
       title={describeEntity(level, id)}
@@ -66,6 +72,30 @@ export function FurnitureInspector({ level, item }: { level: Level; item: Furnit
         <p className="furniture-problem" role="status" data-testid="furniture-problem">
           {FURNITURE_PROBLEM_TEXT[problem]} Drag it clear, or use Furnish room to lay the room out again.
         </p>
+      )}
+      {(part || hasWorktop(item.kind)) && (
+        <Section title="Colour">
+          {part && (
+            <SwatchDots
+              label={PART_LABEL[part]}
+              testId="furniture-colour"
+              value={item.colour ?? null}
+              usual="The room's style"
+              options={FURNITURE_COLOURS.map((c) => ({ value: c, ...FURNITURE_COLOUR_SWATCH[c] }))}
+              onChange={(colour) => update({ colour })}
+            />
+          )}
+          {hasWorktop(item.kind) && (
+            <SwatchDots
+              label="Worktop"
+              testId="furniture-worktop"
+              value={item.top ?? null}
+              usual="The room's style"
+              options={WORKTOP_MATERIALS.map((m) => ({ value: m, ...WORKTOP_SWATCH[m] }))}
+              onChange={(top) => update({ top })}
+            />
+          )}
+        </Section>
       )}
       <Section title="Turn">
         <div className="button-row">

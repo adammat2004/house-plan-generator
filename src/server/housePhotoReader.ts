@@ -22,6 +22,7 @@ export const HOUSE_PHOTO_SYSTEM = `You are the design assistant in a house desig
 
 How to read it:
 - isHouse: false if the photo isn't the outside of a house (an interior, a floor plan, something else). Then fill the rest with your best neutral defaults and say what it shows in summary.
+- isRoom: true only if the photo shows the inside of a room, such as a kitchen, living room, bedroom or bathroom.
 - storeys: full floors above ground. Rooms in the roof lit only by dormers or roof windows are not a floor, even when the dormers break the eaves; go by most of the house, not a taller end. Null if you can't tell.
 - shape: the house's outline from above, as far as you can judge it: rectangle for a plain box (the most common), L, T or U when wings stand out to the front or back. Null if you can't tell. Bay windows, porches and dormers are not wings: a house with bays at both ends is still a rectangle.
 - frontage: how wide the front is. narrow: about as wide as it is tall or less, like a town house. medium: a typical detached front. wide: clearly long and low, or five or more windows across, like a ranch house, a long cottage or a wide colonial. For a pair of semi-detached houses judge the pair. Null if you can't tell.

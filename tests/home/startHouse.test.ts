@@ -30,6 +30,7 @@ describe("houses started on Home", () => {
 
   const farmhouse: PhotoReading = {
     isHouse: true,
+    isRoom: false,
     summary: "A white two-storey farmhouse with a red door.",
     storeys: 2,
     shape: "rectangle",

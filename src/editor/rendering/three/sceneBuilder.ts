@@ -12,6 +12,7 @@ import type { Appearance, InteriorStyle } from "@/domain/project/schema";
 import { MATERIAL_FILL, PLAN_THEME, SITE_THEME } from "../konva/theme";
 import { FINISH_TONE, finishTile, roomFinish, type FinishId, type OutdoorId } from "../scene/finishes";
 import { finishCanvas } from "../scene/paintFinish";
+import { FLOOR_TONE_SWATCH } from "@/domain/interior/furnitureColours";
 import type { FurnitureTone } from "./furnitureModel";
 import { modelFurnitureColour } from "../scene/style";
 import type { FurnitureModels } from "./furnitureAssets";
@@ -327,14 +328,14 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
   };
 
   const furniture = new Map<string, THREE.Material>();
-  const furnitureMaterial = (tone: FurnitureTone, roomStyle?: InteriorStyle) => {
+  const furnitureMaterial = (tone: FurnitureTone, roomStyle?: InteriorStyle, own?: Pick<Box, "colour" | "roughness">) => {
     const style = roomStyle ?? appearance.interiorStyle;
-    const key = `${style ?? ""}/${tone}`;
+    const key = `${style ?? ""}/${tone}/${own?.colour ?? ""}`;
     if (!furniture.has(key)) {
       const { color, roughness } = FURNITURE[tone];
       // Woods, fabrics and bedding follow the interior style, the room's own where it has one.
       const map = tone === "wood" ? textures.keep("inside:wood", woodTexture) : null;
-      furniture.set(key, tone === "glass" ? clearGlass : std(modelFurnitureColour(style, tone) ?? color, { roughness, ...(map ? { map } : {}) }));
+      furniture.set(key, tone === "glass" ? clearGlass : std(own?.colour ?? modelFurnitureColour(style, tone) ?? color, { roughness: own?.roughness ?? roughness, ...(map ? { map } : {}) }));
     }
     return furniture.get(key)!;
   };
@@ -443,6 +444,8 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
     const surface = finish ? textures.roomFloor(finish) : null;
     const color = finish ? FINISH_TONE[finish] : floor.material ? MATERIAL_FILL[floor.material] : "#e6d5bb";
     const material = std(surface?.tint ?? color, surface ? { map: surface.map, roughness: surface.roughness, ...(surface.bump ? { bumpMap: surface.bump, bumpScale: 1.2 } : {}) } : {});
+    // Wood stained darker, greyed or bleached: the same boards, tinted.
+    if (floor.tone && (finish === "herringbone" || finish === "boards" || finish === "vinyl")) material.color.multiply(new THREE.Color(FLOOR_TONE_SWATCH[floor.tone].tint));
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.y = floor.z ?? 0;
     mesh.receiveShadow = true;
@@ -681,7 +684,7 @@ function boxMesh(
     stair: THREE.Material;
     deck: THREE.Material;
     pot: THREE.Material;
-    furniture: (tone: FurnitureTone, style?: InteriorStyle) => THREE.Material;
+    furniture: (tone: FurnitureTone, style?: InteriorStyle, own?: Pick<Box, "colour" | "roughness">) => THREE.Material;
   },
 ): THREE.Mesh {
   const geometry = new THREE.BoxGeometry(box.length, box.height, box.depth);
@@ -715,7 +718,7 @@ function boxMesh(
     material = faces;
     // Ends buried in the wall they meet aren't drawn: they'd flicker against that wall's faces.
     if (box.buried) geometry.groups = geometry.groups.filter((g) => !((g.materialIndex === 1 && box.buried![0]) || (g.materialIndex === 0 && box.buried![1])));
-  } else if (box.kind === "furniture") material = m.furniture(box.tone ?? "white", box.style);
+  } else if (box.kind === "furniture") material = m.furniture(box.tone ?? "white", box.style, box);
   else if (box.kind === "cladding") {
     material = exterior;
     textured = m.exterior;

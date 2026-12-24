@@ -1,6 +1,6 @@
 import { roundToPrecision } from "../../geometry/numeric";
-import { FURNITURE_LIMITS } from "../../furniture/catalog";
-import { FURNITURE_KINDS, FURNITURE_ROTATIONS } from "../../plan/schema";
+import { COLOURED_PART, FURNITURE_LIMITS, hasWorktop } from "../../furniture/catalog";
+import { FURNITURE_COLOURS, FURNITURE_KINDS, FURNITURE_ROTATIONS, WORKTOP_MATERIALS } from "../../plan/schema";
 import type { Furniture, Id, Level } from "../../plan/types";
 import { fail, requireFinite, requireLength } from "../ops";
 import type { FurnitureChanges } from "../types";
@@ -15,6 +15,8 @@ function normalise(item: Furniture): Furniture {
   if (!(FURNITURE_ROTATIONS as readonly number[]).includes(item.rotation)) {
     fail("invalid-value", "Furniture turns in quarter turns: 0, 90, 180 or 270 degrees.", [item.id]);
   }
+  if (item.colour && !(FURNITURE_COLOURS as readonly string[]).includes(item.colour)) fail("invalid-value", "Unknown furniture colour.", [item.id]);
+  if (item.top && !(WORKTOP_MATERIALS as readonly string[]).includes(item.top)) fail("invalid-value", "Unknown worktop.", [item.id]);
   const { minSize, maxSize, minHeight, maxHeight } = FURNITURE_LIMITS;
   return {
     id: item.id,
@@ -27,6 +29,8 @@ function normalise(item: Furniture): Furniture {
     width: requireLength(item.width, "Width", minSize, maxSize),
     depth: requireLength(item.depth, "Depth", minSize, maxSize),
     height: requireLength(item.height, "Height", minHeight, maxHeight),
+    ...(item.colour && COLOURED_PART[item.kind] ? { colour: item.colour } : {}),
+    ...(item.top && hasWorktop(item.kind) ? { top: item.top } : {}),
   };
 }
 
@@ -50,6 +54,8 @@ export function updateFurniture(level: Level, furnitureId: Id, changes: Furnitur
     width: changes.width ?? current.width,
     depth: changes.depth ?? current.depth,
     height: changes.height ?? current.height,
+    colour: changes.colour === undefined ? current.colour : (changes.colour ?? undefined),
+    top: changes.top === undefined ? current.top : (changes.top ?? undefined),
   });
   if (JSON.stringify(item) === JSON.stringify(current)) return level;
   return { ...level, furniture: { ...level.furniture, [furnitureId]: item } };

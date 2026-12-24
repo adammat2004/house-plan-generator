@@ -43,6 +43,8 @@ const facingSchema = z.object({
 export const photoReadingSchema = z.object({
   /** False when the picture isn't the outside of a house; nothing else is used then. */
   isHouse: z.boolean(),
+  /** The photo is of the inside of a room (a kitchen, a living room) instead. */
+  isRoom: z.boolean(),
   /** One or two plain sentences describing the house, shown to the user. */
   summary: z.string(),
   /** Floors above ground, counting rooms in the roof (dormers) as a floor only when they have their own full-height walls. */

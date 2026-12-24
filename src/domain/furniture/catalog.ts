@@ -100,5 +100,34 @@ export const ROOM_FURNITURE: Partial<Record<RoomType, FurnitureKind[]>> = {
   hall: ["shelving", "plant"],
 };
 
+/** What a piece's own colour covers; kinds left out always look the same. */
+export const COLOURED_PART: Partial<Record<FurnitureKind, "fabric" | "fronts" | "wood" | "body">> = {
+  sofa_3: "fabric",
+  sofa_2: "fabric",
+  armchair: "fabric",
+  bed_single: "fabric",
+  bed_double: "fabric",
+  bed_king: "fabric",
+  kitchen_run: "fronts",
+  kitchen_island: "fronts",
+  worktop: "fronts",
+  wardrobe: "fronts",
+  coffee_table: "wood",
+  tv_unit: "wood",
+  bookcase: "wood",
+  dining_set_4: "wood",
+  dining_set_6: "wood",
+  sideboard: "wood",
+  bedside_table: "wood",
+  chest_of_drawers: "wood",
+  desk: "wood",
+  basin: "wood",
+  shelving: "wood",
+  fridge: "body",
+};
+
+/** Pieces with a worktop of their own. */
+export const hasWorktop = (kind: FurnitureKind) => kind === "kitchen_run" || kind === "kitchen_island" || kind === "worktop";
+
 /** Size limits for any piece, m. */
 export const FURNITURE_LIMITS = { minSize: 0.1, maxSize: 8, minHeight: 0.02, maxHeight: 3 } as const;

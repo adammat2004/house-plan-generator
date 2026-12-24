@@ -1,4 +1,4 @@
-import type { Circulation, Door, NewElement, WallColour, WallFinish, WindowStyle, ExternalWallPreference, FloorMaterial, Furniture, Id, Opening, PlanDocument, Point2, RoomInteriorStyle, SectionRoof, RoomType, Staircase, RoomPaint, Window } from "../plan/types";
+import type { Circulation, Door, NewElement, WallColour, WallFinish, WindowStyle, ExternalWallPreference, FloorMaterial, FloorTone, Furniture, FurnitureColour, Id, Opening, PlanDocument, Point2, RoomInteriorStyle, SectionRoof, RoomType, Staircase, RoomPaint, Window, WorktopMaterial } from "../plan/types";
 
 export type IssueCode =
   | "not-found"
@@ -99,6 +99,8 @@ export interface RoomChanges {
   minArea?: number | null;
   maxArea?: number | null;
   floorMaterial?: FloorMaterial | null;
+  /** The floor's shade; `null` goes back to the usual oak. */
+  floorTone?: FloorTone | null;
   /** Paint on the room's inside walls; `null` clears it. */
   wallColour?: RoomPaint | null;
   /** The room's own interior style; `null` goes back to the project's. */
@@ -110,7 +112,12 @@ export interface RoomChanges {
   circulation?: Circulation | null;
 }
 
-export type FurnitureChanges = Partial<Pick<Furniture, "position" | "rotation" | "width" | "depth" | "height">>;
+export type FurnitureChanges = Partial<Pick<Furniture, "position" | "rotation" | "width" | "depth" | "height">> & {
+  /** `null` goes back to the style's colour. */
+  colour?: FurnitureColour | null;
+  /** `null` goes back to the usual worktop. */
+  top?: WorktopMaterial | null;
+};
 
 /** Stairs edits. `turn: null` goes back to the default (right). */
 export type StairChanges = Partial<Pick<Staircase, "foot" | "rotation" | "shape" | "width" | "going" | "fromLevelId" | "toLevelId">> & {
