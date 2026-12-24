@@ -97,13 +97,14 @@ describe("houses started on Home", () => {
       expect(document.levels.length).toBe(3);
       expect(validateDocument(document)).toEqual([]);
       const top = document.levels[2];
+      expect(Object.keys(top.rooms).length).toBeGreaterThan(2);
       const windows = Object.values(top.openings).filter((o) => o.kind === "window");
       expect(windows.length).toBeGreaterThan(0);
       expect(windows.every((o) => o.kind === "window" && o.style === "grid")).toBe(true);
-      expect(Object.values(top.walls).every((w) => w.finish === "brick")).toBe(true);
+      expect(top.envelope.wallIds.map((id) => top.walls[id]).every((w) => w.finish === "brick")).toBe(true);
     }
     expect(photo?.matched[0]).toBe("three floors");
-    expect(photo?.skipped).toEqual(["rooms on the top floor (it's empty, ready to divide up)", "a garage door"]);
+    expect(photo?.skipped).toEqual(["a garage door"]);
   });
 
   it("open on a layout as wide or narrow as the photo's front, with every window it shows", () => {

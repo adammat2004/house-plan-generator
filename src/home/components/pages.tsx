@@ -284,7 +284,7 @@ const PLAN_STEPS: Array<[string, string]> = [
 const OUTSIDE_TOOLS: Array<[string, string]> = [
   ["Add a part", "Drag it from the bar onto the house. It shows green where it fits and red where it doesn’t, and says why. Or click it to put it in the best place."],
   ["Move a part", "Drag it along the house. Click it to change its size or remove it in the panel on the right."],
-  ["Storeys", "Plus adds a floor on top, with windows over the ones below. Minus takes it off."],
+  ["Storeys", "Plus adds a floor on top with its rooms, stairs and windows. Minus takes it off."],
   ["Extension", "Pull its handles to resize it, or drag it to another wall. It can have its own roof and walls. Whatever it hides comes back when you move or remove it."],
   ["Dormer", "Goes in a hipped or gabled roof, above a wall the roof slopes down to."],
   ["Draw", "Mark a box on a wall, then choose what goes there or ask for it in words."],

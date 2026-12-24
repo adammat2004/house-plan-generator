@@ -55,7 +55,7 @@ export function wallsFacing(level: Level, side: EnvelopeSide | undefined): Id[] 
 }
 
 /** Where something `width` wide fits on a wall, centred on `centre` or as near as it can be, clear of `taken`. */
-function fitOn(length: number, width: number, centre: number, taken: Array<readonly [number, number]>): number | null {
+export function fitOn(length: number, width: number, centre: number, taken: Array<readonly [number, number]>): number | null {
   for (let step = 0; step <= length; step += 0.1) {
     for (const raw of [centre - width / 2 + step, centre - width / 2 - step]) {
       const o = roundToPrecision(Math.min(Math.max(raw, 0), length - width));
