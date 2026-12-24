@@ -222,17 +222,28 @@ function chimney(ch: Chimney, f: WallFrame, c: ElementContext, out: ElementGeome
   }
 }
 
+/** The roof where a dormer's front stands, or null where it has nothing to stand on: only an eave will do, so the roof must rise going in. */
+function dormerBase(dm: { offset: number; width: number }, f: WallFrame, c: Pick<ElementContext, "z" | "roofs">): number | null {
+  const mid = dm.offset + dm.width / 2;
+  const base = roofAt(c.roofs, f.at(mid, -DORMER_SETBACK));
+  const further = roofAt(c.roofs, f.at(mid, -DORMER_SETBACK - 0.5));
+  if (base === null || further === null || further - base < 0.1 || base > c.z + f.axis.wall.height + 1.2) return null;
+  return base;
+}
+
+/** Whether a dormer here would be drawn: false on a gable end, under a flat roof, or where a wall above covers the eave. */
+export function dormerStands(level: Level, roofs: readonly RoofPiece[], at: { wallId: string; offset: number; width: number }): boolean {
+  const axis = deriveLevelGeometry(level).axes.get(at.wallId);
+  return !!axis && axis.wall.role === "external" && dormerBase(at, wallFrame(axis), { z: level.elevation, roofs }) !== null;
+}
+
 function dormer(dm: Dormer, f: WallFrame, c: ElementContext, out: ElementGeometry) {
-  if (!c.roofs.length) return;
   const s0 = dm.offset;
   const s1 = dm.offset + dm.width;
   const mid = (s0 + s1) / 2;
   const front = -DORMER_SETBACK;
-  const base = roofAt(c.roofs, f.at(mid, front));
-  const further = roofAt(c.roofs, f.at(mid, front - 0.5));
-  const wallTop = c.z + f.axis.wall.height;
-  // Only over an eave: the roof must rise going in. A gable end has nothing to stand on.
-  if (base === null || further === null || further - base < 0.1 || base > wallTop + 1.2) return;
+  const base = dormerBase(dm, f, c);
+  if (base === null) return;
   const top = base + DORMER_FACE;
   // The cheeks run back until the roof is above the dormer's top.
   let back = front - 0.2;

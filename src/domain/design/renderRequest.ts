@@ -136,7 +136,7 @@ const ORDER: Record<string, number> = { living: 0, kitchen_dining: 1, kitchen: 2
 
 /**
  * The views worth a photo, in the order they're rendered: the house from the
- * garden, then living spaces, bedrooms and bathrooms. Halls, storage and
+ * street, then living spaces, bedrooms and bathrooms. Halls, storage and
  * tiny rooms are left out.
  */
 export function photoTargets(source: Level | PlanDocument, limit = 10): StillTarget[] {
@@ -149,7 +149,7 @@ export function photoTargets(source: Level | PlanDocument, limit = 10): StillTar
 
 const spotKey = (spot: CameraSpot) => [spot.eye.x, spot.eye.y, spot.look.x, spot.look.y].map((v) => Math.round(v * 100) / 100).join(",");
 
-/** The exterior photo of one angle and light; front/day is the bare target, so photos taken before the gallery stay current. */
+/** The exterior photo of one angle and light; front/day is the bare target. */
 export function exteriorTarget(angle: ExteriorAngle = "front", light: ExteriorLight = "day"): Extract<StillTarget, { kind: "exterior" }> {
   return angle === "front" && light === "day" ? { kind: "exterior" } : { kind: "exterior", angle, light };
 }
@@ -243,7 +243,7 @@ const EXTERIOR_WORDS: Record<Extract<RenderView, { kind: "exterior" }>["exterior
 };
 
 const ANGLE_WORDS: Record<ExteriorAngle, string> = {
-  front: "seen from its garden",
+  front: "seen from the street, showing its front",
   rear: "seen from the back garden",
   aerial: "seen from above at an angle, as a drone would",
 };
@@ -425,9 +425,8 @@ const r2 = (v: number) => Math.round(v * 100) / 100;
  */
 export function renderKey(source: Level | PlanDocument, target: StillTarget, appearance: Appearance, style: InteriorStyle): string {
   const key = baseKey(source, target, appearance, style);
-  // Front/day keeps the key it always had; every other angle and light is its own picture.
-  const suffix = target.kind === "exterior" ? viewSuffix(target) : "";
-  return suffix ? hash(JSON.stringify([key, suffix])) : key;
+  // Every angle and light is its own picture. "street" marks the front as the street side: photos from when it was the garden side go out of date.
+  return target.kind === "exterior" ? hash(JSON.stringify([key, "street", viewSuffix(target)])) : key;
 }
 
 function baseKey(source: Level | PlanDocument, target: StillTarget, appearance: Appearance, style: InteriorStyle): string {

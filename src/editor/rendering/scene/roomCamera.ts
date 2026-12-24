@@ -269,14 +269,15 @@ export function roomCameraPose(level: Level, roomId: Id, aspect: number): Camera
   return { eye: { ...eye, z: EYE_HEIGHT }, target: { ...mid, z: TARGET_HEIGHT }, vfov };
 }
 
-/** The house from the garden, across the rear corner. */
+/** The house from the street, across a front corner. */
 export function exteriorCameraPose(level: Level, aspect: number): CameraPose {
   const env = analyzeEnvelope(level);
   const o = env.ok ? env.info.outsideRect : { minX: -5, minY: -5, maxX: 5, maxY: 5 };
   const c = { x: (o.minX + o.maxX) / 2, y: (o.minY + o.maxY) / 2 };
   const size = Math.max(o.maxX - o.minX, o.maxY - o.minY, 4);
   const rear = env.ok && level.rearWallId ? env.info.sideOfWall[level.rearWallId] : "north";
-  const dir = { north: [0.45, 1], south: [-0.45, -1], east: [1, -0.45], west: [-1, 0.45] }[rear ?? "north"];
+  // Away from the garden side, and a little to one side of straight on.
+  const dir = { north: [-0.45, -1], south: [0.45, 1], east: [-1, 0.45], west: [1, -0.45] }[rear ?? "north"];
   const hfov = 50;
   return {
     eye: { x: c.x + dir[0] * size * 1.45, y: c.y + dir[1] * size * 1.45, z: 3 },

@@ -12,6 +12,7 @@ import { overlapArea, polygonBounds, rectToPolygon } from "@/domain/geometry/pol
 import type { Rect } from "@/domain/geometry/vector";
 import { buildGarden } from "../../rendering/scene/garden";
 import { houseAxes, newExtensionWidth } from "../../rendering/three/extensionDrag";
+import { dormerShows } from "../../rendering/three/dormerFit";
 import type { PartChange } from "../../rendering/three/viewer";
 import { editor, editorStores } from "../../state/editor";
 import { newIdPrefix } from "../../state/ids";
@@ -200,6 +201,14 @@ export function dormerProblem(): string | null {
   return roofForm === "hipped" || roofForm === "gabled" ? null : "Dormers need a pitched roof. Pick a hipped or gabled roof under Whole house first.";
 }
 
+const NO_SLOPE = "A dormer needs a roof slope above the wall, and this is a gable end or has none. Try another side.";
+
+/** Whether a dormer here would show on the roof as it is now. */
+export function dormerShowsAt(at: { wallId: Id; offset: number; width: number }): boolean {
+  const look = editorStores.project.getState().appearance;
+  return !!look && dormerShows(editor.current(), look, at);
+}
+
 /** Picks a door or window: its floor comes on show, and it's selected. */
 export function pickOpening(plan: PlanDocument, openingId: Id) {
   const level = plan.levels.find((l) => l.openings[openingId]);
@@ -269,12 +278,14 @@ const BALCONY_UPSTAIRS = "A balcony goes on an upper floor. Add a storey first, 
 
 /** Null when the move or addition would be accepted, else why not, in words. */
 export function checkPart(change: PartChange): string | null {
-  if (change.kind === "add" && change.element === "dormer") {
-    const why = dormerProblem();
+  const plan = editor.current();
+  const moved = change.kind === "move" ? plan.levels.map((l) => l.elements?.[change.elementId]).find(Boolean) : undefined;
+  if ((change.kind === "add" && change.element === "dormer") || (change.kind === "move" && moved?.kind === "dormer")) {
+    const why = dormerProblem() ?? (dormerShowsAt({ ...change.spot, width: change.kind === "add" ? change.width : moved!.width }) ? null : NO_SLOPE);
     if (why) return why;
   }
-  if (change.kind === "add" && change.element === "balcony" && editor.current().levels[0].walls[change.spot.wallId]) return BALCONY_UPSTAIRS;
-  const result = applyCommand(editor.current(), commandFor(change));
+  if (change.kind === "add" && change.element === "balcony" && plan.levels[0].walls[change.spot.wallId]) return BALCONY_UPSTAIRS;
+  const result = applyCommand(plan, commandFor(change));
   return result.ok ? null : (result.issues[0]?.message ?? "That doesn't fit there.");
 }
 

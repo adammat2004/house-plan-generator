@@ -14,6 +14,7 @@ import { setPresentTab, usePresentTab, type PresentTab } from "../present/presen
 import type { CameraMode } from "../../state/stores";
 import { addToOutside } from "./ExteriorPanel";
 import { addExtensionOutside, addGroundOutside, addOpeningOutside, addStorey, commitPart, removeStorey } from "./outsideParts";
+import { UndoRedo } from "../shell/CanvasControls";
 import { setDrawing, setSketch, useDrawing, useSketch } from "./drawOnHouse";
 
 /** What the bar can put on the house: a door, window or feature, a whole extension, or something in the garden. */
@@ -40,6 +41,7 @@ export function ExteriorBar() {
   const camera = useSessionState((s) => s.view3d.camera);
   const lighting = useSessionState((s) => s.view3d.lighting);
   const tab = usePresentTab();
+  const readOnly = useSessionState((s) => s.readOnly);
   return (
     <div className="exterior-bar" data-chrome="top">
       {tab === "3d" ? (
@@ -50,8 +52,13 @@ export function ExteriorBar() {
             </button>
           ))}
         </div>
-      ) : (
+      ) : readOnly ? (
         <span />
+      ) : (
+        // Over the 3D model these are in the bar along the bottom.
+        <div className="pill-group floating" role="toolbar" aria-label="History">
+          <UndoRedo outside />
+        </div>
       )}
       <div className="exterior-bar-end">
         {tab === "3d" && (
@@ -155,9 +162,14 @@ export function AddToOutside() {
       : (problem ?? "Drag onto the house or garden, click to add, or draw where you want something");
   return (
     <div className="add-outside floating" data-chrome="bottom" data-testid="add-outside">
-      <p className="add-outside-text">
-        <strong>Build on the outside</strong> <span>{hint}</span>
-      </p>
+      <div className="add-outside-head">
+        <p className="add-outside-text">
+          <strong>Build on the outside</strong> <span>{hint}</span>
+        </p>
+        <div className="add-outside-history" role="toolbar" aria-label="History">
+          <UndoRedo outside />
+        </div>
+      </div>
       <div className="add-outside-row">
         <div className="storeys" role="group" aria-label="Storeys" data-testid="storeys">
           <span className="storeys-label">Storeys</span>
