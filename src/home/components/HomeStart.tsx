@@ -121,7 +121,7 @@ export function HomeHero() {
             <div className="start-chips">
               <button type="button" className="start-chip" onClick={() => file.current?.click()} data-testid="home-add-photo">
                 <ImageIcon width={16} height={16} />
-                {photo ? "Change the photo" : "Add a photo of a house or room"}
+                {photo ? "Change the photo" : "Add a house or room photo"}
               </button>
               <input
                 ref={file}
