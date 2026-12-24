@@ -16,7 +16,7 @@ import { buildBuildingModel } from "./buildingModel";
 import { alongWall, facePoint, isOpeningKind, nearestWall, offsetFor, OPENING_SIZE, outsideAxes, outwardOf, STEP, wallAngle, type OpeningSize, type PartKind, type Spot } from "./elementPlacement";
 import { extensionFrame, extensionPoint, houseAxes, movedTo, nearEdge, newExtensionWidth, resized, type Grip, type Travel } from "./extensionDrag";
 import { buildInteriors, roomAround, type RoomInterior } from "./interiorModel";
-import { clearGlass, InteriorLook } from "./interiorLook";
+import { clearGlass, InteriorLook, lightGarden, sealWalls } from "./interiorLook";
 import { buildInteriorScene, shutDoorsOf } from "./interiorScene";
 import { ExtensionOverlay, GRIP_AT } from "./extensionOverlay";
 import { roofAt } from "./exteriorElements";
@@ -25,7 +25,7 @@ export type { OpeningSize };
 import type { WallAxis } from "@/domain/geometry/walls";
 import { ensureFurnitureModels, furnitureModels, furnitureModelsReady, placedItems, placementStyles } from "./furnitureAssets";
 import type { HouseModel, HouseModelOptions } from "./houseModel";
-import { roomCameraPose } from "../scene/roomCamera";
+import { flightsOf, roomCameraPose } from "../scene/roomCamera";
 import { Picture } from "./picture";
 import { applyLighting, buildHouse, clearGroup, disposeEnvironments, softwareRenderer, TextureCache, type Ground, type Lighting, type Sky } from "./sceneBuilder";
 
@@ -511,7 +511,7 @@ export class HouseViewer {
     if (mode === "interior") {
       const room = this.interiorRoom(roomId);
       const level = room && this.state ? levelOf(this.state.plan, room.roomId) : undefined;
-      const view = room && level ? roomCameraPose(level, room.roomId, this.camera.aspect || 1.5) : null;
+      const view = room && level ? roomCameraPose(level, room.roomId, this.camera.aspect || 1.5, flightsOf(this.state!.plan, level.id)) : null;
       if (view) {
         const z = room!.z ?? 0;
         return { position: new THREE.Vector3(view.eye.x, view.eye.z + z, -view.eye.y), target: new THREE.Vector3(view.target.x, view.target.z + z, -view.target.y), fov: view.vfov };
@@ -1358,6 +1358,8 @@ export class HouseViewer {
     const inside = this.room !== undefined;
     if (this.overhead) this.overhead.visible = inside || (roof && !cutaway && this.textures.detail);
     clearGlass(this.house, inside);
+    sealWalls(this.house, inside);
+    if (this.model?.outside && this.textures.detail) lightGarden(this.house, this.scene, this.model.outside, inside ? this.scene.environmentIntensity : null);
     shutDoorsOf(this.house, this.mode === "interior" ? (this.room ?? null) : null);
     this.held.frames = 0;
     this.sun.shadow.intensity = this.shade();

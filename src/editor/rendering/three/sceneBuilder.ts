@@ -322,7 +322,9 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
   const roofFinish = covering(appearance.roof);
   /** What covers a piece of roof: a wing's or extension's own, where it has one. */
   const coveringOf = (r: Pick<RoofPiece, "form" | "roofFinish">) => (r.form ? covering(sectionRoofFinish(r.form, r.roofFinish, appearance.roof)) : roofFinish);
-  const stair = std("#c9ab84", { roughness: 0.8 });
+  const wood = textures.keep("inside:wood", woodTexture);
+  const stair = std("#c9ab84", { roughness: 0.6, ...(wood ? { map: wood } : {}) });
+  const riser = std("#f1eee7", { roughness: 0.7 });
   const deck = (textures.detail && surfaced("concrete", "#ffffff")?.material) || std(SITE_THEME.paving, { roughness: 0.9 });
   const pot = std("#a45f45", { roughness: 0.8 });
 
@@ -378,7 +380,7 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
     if (box.furnitureId && modelled.has(box.furnitureId)) continue;
     // Of the cladding, only a dormer's and a bay's may have no finish of its own.
     const own = box.finish ? facing(box.finish.exterior, box.finish.colour) : box.kind === "cladding" ? light : null;
-    const mesh = boxMesh(box, { interior, top, exterior: own ?? house, paint, frame, glass, outerGlass, door, garage, seam, frontDoor, outsideWalls: model.externalWallIds, roof: coveringOf(box), stair, deck, pot, furniture: furnitureMaterial });
+    const mesh = boxMesh(box, { interior, top, exterior: own ?? house, paint, frame, glass, outerGlass, door, garage, seam, frontDoor, outsideWalls: model.externalWallIds, roof: coveringOf(box), stair, riser, deck, pot, furniture: furnitureMaterial });
     // Outside doors have their own, with the rest of their detail.
     if (box.kind === "door" && !(textures.detail && box.wallId && model.externalWallIds?.has(box.wallId))) addHandles(mesh, box, model, handle);
     // What a click on it picks: a porch, chimney or dormer, a door or window, or the outside wall it's part of.
@@ -705,6 +707,22 @@ function addHandles(leaf: THREE.Mesh, box: Box, model: HouseModel, material: THR
   }
 }
 
+/** A rail round a stairwell: a handrail on thin uprights, with a post at each end. */
+function railGeometry(box: Box): THREE.BufferGeometry {
+  const along = box.length >= box.depth;
+  const run = along ? box.length : box.depth;
+  const part = (at: number, width: number, z0: number, z1: number, thick: number) =>
+    new THREE.BoxGeometry(along ? width : thick, z1 - z0, along ? thick : width).translate(along ? at : 0, (z0 + z1) / 2 - box.height / 2, along ? 0 : at);
+  const bays = Math.max(1, Math.round(run / 0.11));
+  const uprights = Array.from({ length: bays - 1 }, (_, i) => part(-run / 2 + ((i + 1) * run) / bays, 0.014, 0.08, box.height - 0.04, 0.014));
+  return mergeGeometries([
+    part(0, run, box.height - 0.04, box.height, 0.05),
+    part(0, run, 0.06, 0.08, 0.03),
+    ...[-1, 1].map((end) => part(end * (run / 2 - 0.02), 0.04, 0, box.height - 0.04, 0.04)),
+    ...uprights,
+  ]);
+}
+
 function boxMesh(
   box: Box,
   m: {
@@ -723,13 +741,15 @@ function boxMesh(
     seam: THREE.Material;
     outsideWalls?: ReadonlySet<string>;
     roof: Finish;
+    /** What's trodden on, and the painted wood under it. */
     stair: THREE.Material;
+    riser: THREE.Material;
     deck: THREE.Material;
     pot: THREE.Material;
     furniture: (tone: FurnitureTone, style?: InteriorStyle, own?: Pick<Box, "colour" | "roughness">) => THREE.Material;
   },
 ): THREE.Mesh {
-  const geometry = new THREE.BoxGeometry(box.length, box.height, box.depth);
+  const geometry = box.kind === "balustrade" ? railGeometry(box) : new THREE.BoxGeometry(box.length, box.height, box.depth);
   if (box.taper) {
     const at = geometry.attributes.position;
     for (let i = 0; i < at.count; i++) if (at.getZ(i) > 0) at.setX(i, at.getX(i) - Math.sign(at.getX(i)) * box.taper);
@@ -779,7 +799,7 @@ function boxMesh(
     material = [exterior, exterior, m.interior, m.interior, exterior, exterior];
     textured = m.exterior;
   }
-  else if (box.kind === "stair") material = m.stair;
+  else if (box.kind === "stair") material = [m.riser, m.riser, m.stair, m.riser, m.riser, m.riser];
   else if (box.kind === "balustrade") material = m.frame;
   else if (box.kind === "glass") material = glassFaces(box, m.glass, m.outerGlass);
   else if (box.kind === "frame") material = m.frame;
@@ -797,11 +817,12 @@ function boxMesh(
   }
   // Furniture's wood grain keeps its size, and runs along the piece.
   if (box.kind === "furniture" && box.tone === "wood") worldUVs(geometry, new THREE.Matrix4(), [1, 1]);
-  // Up it, for an upright board.
-  if (box.kind === "furniture" && box.tone === "wood" && box.height > 1 && Math.min(box.length, box.depth) < 0.05) {
+  // Up it, for an upright board or a tall cupboard.
+  if (box.kind === "furniture" && box.tone === "wood" && box.height > 1) {
     const uv = geometry.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i), uv.getX(i));
   }
+  if (box.kind === "wall" || box.kind === "lintel" || box.kind === "sill" || box.kind === "slab" || box.kind === "cladding") mesh.userData.shell = true;
   mesh.castShadow = box.kind !== "glass" && box.tone !== "glass" && !(box.kind === "door" && glazedDoor(box));
   mesh.receiveShadow = true;
   return mesh;

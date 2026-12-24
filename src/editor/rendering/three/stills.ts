@@ -6,14 +6,14 @@ import type { Level, PlanDocument } from "@/domain/plan/types";
 import { effectiveRoofPitch } from "@/domain/project/exterior";
 import type { Appearance } from "@/domain/project/schema";
 import { exteriorAnglePose } from "../scene/exteriorAngles";
-import { aerialCameraPose, exteriorCameraPose, roomCameraPose, spotCameraPose, type CameraPose } from "../scene/roomCamera";
+import { aerialCameraPose, exteriorCameraPose, flightsOf, roomCameraPose, spotCameraPose, type CameraPose } from "../scene/roomCamera";
 import type { StillTarget } from "@/domain/design/renderRequest";
 import { buildBuildingModel, planOf } from "./buildingModel";
 import { ensureFurnitureModels, furnitureModels, furnitureModelsGeneration } from "./furnitureAssets";
 import type { HouseModel } from "./houseModel";
 import { Picture } from "./picture";
 import { applyLighting, buildHouse, clearGroup, disposeEnvironments, disposeSky, softwareRenderer, TextureCache, type LightTarget } from "./sceneBuilder";
-import { clearGlass, InteriorLook } from "./interiorLook";
+import { clearGlass, InteriorLook, lightGarden, sealWalls } from "./interiorLook";
 import { buildInteriors, roomAround, type RoomInterior } from "./interiorModel";
 import { buildInteriorScene, shutDoorsOf } from "./interiorScene";
 
@@ -115,6 +115,7 @@ function prepare(plan: PlanDocument, appearance: Appearance, mode: StillView["ki
     const ceilings = model.ceilings ?? model.slabs.map((rect) => ({ rect, z: model.wallHeight }));
     group.add(buildInteriorScene(rooms, ceilings, { style: appearance.interiorStyle, furnished: true, detail: textures.detail }, textures).group);
     clearGlass(group, true);
+    sealWalls(group, true);
   }
   const entry: Prepared = { plan, model, key, group, scene, renderer: r, hemi, sun, nightLights, exposure: 1, rooms };
   applyLighting(entry, model, LIGHT, textures);
@@ -137,7 +138,7 @@ function poseFor(plan: PlanDocument, model: HouseModel, view: StillView, aspect:
     const level = levelOf(plan, view.roomId);
     const z = level?.elevation ?? 0;
     if (!level) return null;
-    return raise(view.spot ? spotCameraPose(view.spot, aspect) : roomCameraPose(level, view.roomId, aspect), z, z);
+    return raise(view.spot ? spotCameraPose(view.spot, aspect) : roomCameraPose(level, view.roomId, aspect, flightsOf(plan, level.id)), z, z);
   }
   const ground = groundLevel(plan);
   const extra = Math.max(0, model.wallHeight - 3);
@@ -202,6 +203,7 @@ function draw(source: Level | PlanDocument, view: StillView, opts: StillOptions)
     if (view.kind === "room") {
       // Each room by the light of its own windows.
       applyLighting(entry, model, LIGHT, textures);
+      if (model.outside && textures.detail) lightGarden(entry.group, scene, model.outside, scene.environmentIntensity);
       look ??= new InteriorLook(r);
       scene.add(look.group);
       const room = roomAround(entry.rooms, pose.eye, pose.eye.z);
