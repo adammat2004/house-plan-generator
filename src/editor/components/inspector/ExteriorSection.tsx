@@ -18,6 +18,7 @@ import type { ElementKind, ExteriorElement, Id, Level, WallFinish, Window } from
 import { Button, NumberField, Segmented, SelectField, Toggle } from "@/components/ui/controls";
 import { TrashIcon } from "@/components/ui/icons";
 import { editor, useProjectState } from "../../state/editor";
+import { outsideOf } from "../../state/outside";
 import { MM_FIELD, run, Section } from "./frame";
 import { commitPart, dormerShowsAt } from "../workspace/outsideParts";
 
@@ -47,6 +48,17 @@ export function elementSpot(level: Level, wallId: Id, kind: ElementKind, width: 
     }
   }
   return null;
+}
+
+/** Moves a dormer to the first wall, front first, whose roof can hold it. Null when done, else why not. */
+export function moveDormerIntoView(element: Pick<ExteriorElement, "id" | "width">): string | null {
+  const plan = editor.current();
+  const floor = outsideOf(plan).find((f) => f.level.elements?.[element.id]);
+  for (const w of floor?.walls ?? []) {
+    const offset = elementSpot(floor!.level, w.wallId, "dormer", element.width);
+    if (offset !== null) return commitPart({ kind: "move", elementId: element.id, spot: { wallId: w.wallId, offset } });
+  }
+  return "No side of this roof can hold it. Pick a hipped roof, or make the dormer narrower.";
 }
 
 /** An outside wall's own facing, and the porches, chimneys and dormers on it. */
@@ -135,7 +147,18 @@ function ElementRow({ element, picked, onPick }: { element: ExteriorElement; pic
           <TrashIcon width={16} height={16} /> Remove
         </Button>
       </div>
-      {hidden && <p className="field-hint">It doesn&apos;t show here: there&apos;s no roof slope above this wall to hold it. Move it to another side, or change the roof.</p>}
+      {hidden && <p className="field-hint">It doesn&apos;t show here: there&apos;s no roof slope above this wall to hold it. Move it, or change the roof.</p>}
+      {hidden && (
+        <Button
+          onClick={() => {
+            const why = moveDormerIntoView(element);
+            if (why) editor.notify("info", why);
+          }}
+          data-testid="dormer-into-view"
+        >
+          Move it where it shows
+        </Button>
+      )}
       <div className="field-row">
         <NumberField label="Width" value={element.width} {...MM_FIELD} onCommit={(width) => update({ width })} />
         {"depth" in element && <NumberField label="Depth" value={element.depth} {...MM_FIELD} onCommit={(depth) => update({ depth })} />}

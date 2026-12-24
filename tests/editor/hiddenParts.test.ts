@@ -3,6 +3,7 @@ import { analyzeEnvelope } from "@/domain/geometry/envelope";
 import { NEW_PROJECT_APPEARANCE, projectFromPlan } from "@/domain/project/schema";
 import { exteriorTools } from "@/domain/agent/exteriorTools";
 import { checkPart, commitPart, dormerShowsAt } from "@/editor/components/workspace/outsideParts";
+import { moveDormerIntoView } from "@/editor/components/inspector/ExteriorSection";
 import { editor, editorStores } from "@/editor/state/editor";
 import { newHouse } from "../helpers";
 
@@ -36,6 +37,17 @@ describe("dormers only go where they show", () => {
     expect(dormerShowsAt(at)).toBe(false);
     editor.setExterior({ roofForm: "hipped" });
     expect(dormerShowsAt(at)).toBe(true);
+  });
+
+  it("brings one that was already hidden back into view", () => {
+    const { east } = sides();
+    editor.dispatch({ type: "addElement", element: { kind: "dormer", wallId: east, offset: 3, width: 1.6, roof: "gabled" } });
+    const dormer = () => Object.values(editor.current().levels[0].elements!)[0];
+    expect(dormerShowsAt(dormer())).toBe(false);
+    expect(moveDormerIntoView(dormer())).toBeNull();
+    expect(dormerShowsAt(dormer())).toBe(true);
+    editor.setExterior({ roofForm: "flat" });
+    expect(moveDormerIntoView(dormer())).toMatch(/hipped roof/);
   });
 
   it("tells the assistant the same", () => {

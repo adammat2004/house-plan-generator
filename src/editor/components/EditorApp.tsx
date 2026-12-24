@@ -417,8 +417,8 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
         )}
         <ReadOnlyNote />
         <NoticeToast />
-        <BackupReminder />
       </main>
+      <BackupReminder />
       {refining && !phone && <VersionsBar />}
       </div>
       {mode === "exterior" && refining && <ExteriorPanel />}
