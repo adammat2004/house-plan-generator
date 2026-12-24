@@ -76,9 +76,9 @@ exports[`golden layouts > creates an empty house 1`] = `"3c4e45f7468e064b"`;
 
 exports[`golden layouts > creates an empty house 2`] = `"3c35f55bcc8ac390"`;
 
-exports[`golden layouts > draws the 3D model, dimensions and photo keys 1`] = `"ad11c9c4c726669d"`;
+exports[`golden layouts > draws the 3D model, dimensions and photo keys 1`] = `"0c2e4cd0437cf7de"`;
 
-exports[`golden layouts > draws the 3D model, dimensions and photo keys 2`] = `"99e5f8843d886633"`;
+exports[`golden layouts > draws the 3D model, dimensions and photo keys 2`] = `"b6fb9fd69e968ccb"`;
 
 exports[`golden layouts > draws the 3D model, dimensions and photo keys 3`] = `"d13137e0e842bde3"`;
 
@@ -92,9 +92,9 @@ exports[`golden layouts > draws the 3D model, dimensions and photo keys 7`] = `"
 
 exports[`golden layouts > draws the 3D model, dimensions and photo keys 8`] = `"11e9svt"`;
 
-exports[`golden layouts > draws the 3D model, dimensions and photo keys 9`] = `"775a77b0c107822d"`;
+exports[`golden layouts > draws the 3D model, dimensions and photo keys 9`] = `"3c90def771c3d57e"`;
 
-exports[`golden layouts > draws the 3D model, dimensions and photo keys 10`] = `"172da83b29e4f5bd"`;
+exports[`golden layouts > draws the 3D model, dimensions and photo keys 10`] = `"4610e474bdac944f"`;
 
 exports[`golden layouts > draws the 3D model, dimensions and photo keys 11`] = `"b8f718d8e6e3ee1b"`;
 
