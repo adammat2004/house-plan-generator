@@ -313,7 +313,7 @@ Hard placements are the item below; a bubble diagram is still open.
 
 **Why:** A user happy with one floor can only regenerate the whole house.
 
-**Context:** The stairs are fixed by the floor that's kept. Planning one floor means `storeyPlanner` with the stair position given, emitting into a `levelView` and splicing it back, as `buildStoreys` does.
+**Context:** The stairs are fixed by the floor that's kept. A new or bare top floor is already planned this way (`fillFloor.ts`, ADR 0027); this is about a floor that has rooms.
 
 **Effort:** M
 **Priority:** P3
