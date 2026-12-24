@@ -78,6 +78,8 @@ async function clearStretch(page: Page, wallId: string, length: number) {
 }
 
 test("storeys, doors and windows go on from outside, and a box drawn on a wall becomes a window", async ({ page }) => {
+  // The furnished storey is slow to draw without a graphics card: over two minutes in all on GitHub's slower machines.
+  test.setTimeout(240_000);
   await freshEditor(page);
   await createHouse(page, { width: "12", depth: "9" });
   await page.getByTestId("mode-exterior").click();
