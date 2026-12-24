@@ -15,7 +15,7 @@ import { Picture } from "./picture";
 import { applyLighting, buildHouse, clearGroup, disposeEnvironments, disposeSky, softwareRenderer, TextureCache, type LightTarget } from "./sceneBuilder";
 import { clearGlass, InteriorLook } from "./interiorLook";
 import { buildInteriors, roomAround, type RoomInterior } from "./interiorModel";
-import { buildInteriorScene } from "./interiorScene";
+import { buildInteriorScene, shutDoorsOf } from "./interiorScene";
 
 /**
  * Still images of any plan from 3D, without the interactive viewer on
@@ -32,6 +32,8 @@ export interface StillOptions {
   appearance: Appearance;
   /** JPEG quality, 0–1. */
   quality?: number;
+  /** How many samples of a room's light to gather: more is smoother and slower. */
+  samples?: number;
 }
 
 interface Prepared extends LightTarget {
@@ -44,6 +46,8 @@ interface Prepared extends LightTarget {
 }
 
 const CACHE_SIZE = 3;
+/** Enough for a small picture to look clean, and a page of them still quick. */
+const STILL_SAMPLES = 32;
 const LIGHT = { lighting: "midday", sky: "clear", shadows: true, sunAzimuth: 0 } as const;
 let look: InteriorLook | null = null;
 const textures = new TextureCache();
@@ -200,7 +204,10 @@ function draw(source: Level | PlanDocument, view: StillView, opts: StillOptions)
       applyLighting(entry, model, LIGHT, textures);
       look ??= new InteriorLook(r);
       scene.add(look.group);
-      look.enter(entry, roomAround(entry.rooms, pose.eye, pose.eye.z), LIGHT);
+      const room = roomAround(entry.rooms, pose.eye, pose.eye.z);
+      look.enter(entry, room, LIGHT);
+      shutDoorsOf(entry.group, room);
+      if (textures.detail && look.expose(scene, camera, opts.samples ?? STILL_SAMPLES, false)) return r.domElement;
       if (textures.detail && !look.failed && look.render(scene, camera)) return r.domElement;
     }
     if (textures.detail && view.kind === "exterior" && model.outside) clearView(entry.group, pose.eye, model.outside);
@@ -229,7 +236,7 @@ export function renderStill(plan: Level | PlanDocument, view: StillView, opts: S
 /** A still as a JPEG blob, for uploading. */
 export async function renderStillBlob(plan: Level | PlanDocument, view: StillView, opts: StillOptions): Promise<Blob | null> {
   await prepareStillModels(plan, opts.appearance);
-  const canvas = draw(plan, view, opts);
+  const canvas = draw(plan, view, { samples: 96, ...opts });
   if (!canvas) return null;
   return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), "image/jpeg", opts.quality ?? 0.88));
 }

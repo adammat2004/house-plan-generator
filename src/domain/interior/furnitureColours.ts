@@ -41,7 +41,7 @@ export const WORKTOP_SWATCH: Record<WorktopMaterial, { label: string; shade: str
 export const FLOOR_TONE_SWATCH: Record<FloorTone, { label: string; tint: string; dot: string }> = {
   pale: { label: "Pale", tint: "#fff3e4", dot: "#d9c3a0" },
   grey: { label: "Grey", tint: "#a9aeb8", dot: "#96897b" },
-  dark: { label: "Dark", tint: "#76563f", dot: "#5e4129" },
+  dark: { label: "Dark", tint: "#6f6259", dot: "#5e4129" },
 };
 
 /** The floors that show a tone. */

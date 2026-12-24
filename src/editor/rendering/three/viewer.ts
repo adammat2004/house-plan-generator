@@ -17,7 +17,7 @@ import { alongWall, facePoint, isOpeningKind, nearestWall, offsetFor, OPENING_SI
 import { extensionFrame, extensionPoint, houseAxes, movedTo, nearEdge, newExtensionWidth, resized, type Grip, type Travel } from "./extensionDrag";
 import { buildInteriors, roomAround, type RoomInterior } from "./interiorModel";
 import { clearGlass, InteriorLook } from "./interiorLook";
-import { buildInteriorScene } from "./interiorScene";
+import { buildInteriorScene, shutDoorsOf } from "./interiorScene";
 import { ExtensionOverlay, GRIP_AT } from "./extensionOverlay";
 import { roofAt } from "./exteriorElements";
 import { roofTop } from "./roofModel";
@@ -42,6 +42,9 @@ export type { Lighting };
  * "back" and "side" look square at the street side, the garden side and the
  * side between them, for the Exterior tab.
  */
+/** Frames a view in a room stays still before its light is gathered. */
+const HOLD = 10;
+
 export type CameraMode = "orbit" | "pan" | "walk" | "interior" | "aerial" | "exterior" | "front" | "back" | "side";
 
 export interface ViewerState {
@@ -286,6 +289,7 @@ export class HouseViewer {
     if (rebuilt || prev.lighting !== state.lighting || prev.shadows !== state.shadows || prev.sunAzimuth !== state.sunAzimuth || prev.north !== state.north || prev.sky !== state.sky) this.light();
     if (rebuilt || prev.selectedRoomId !== state.selectedRoomId) this.highlight();
     if (rebuilt || prev.selectedPart?.id !== state.selectedPart?.id || prev.selectedPart?.kind !== state.selectedPart?.kind || prev.editParts !== state.editParts) this.showOutline();
+    this.held.frames = 0;
     if (prev?.problem !== state.problem) this.overlay.problem(state.problem ?? null);
     if (this.extensionDrag && !(state.editParts && state.selectedPart?.kind === "extension")) this.endExtensionDrag(false);
     if (!state.editParts && this.partDrag) this.cancelPartDrag();
@@ -311,6 +315,7 @@ export class HouseViewer {
     const w = Math.max(this.container.clientWidth, 1);
     const h = Math.max(this.container.clientHeight, 1);
     this.renderer.setSize(w, h);
+    this.held.frames = 0;
     this.labelRenderer.setSize(w, h);
     this.camera.aspect = w / h;
     // Shift the picture left by half the covered width so the house sits in the visible part.
@@ -1353,6 +1358,8 @@ export class HouseViewer {
     const inside = this.room !== undefined;
     if (this.overhead) this.overhead.visible = inside || (roof && !cutaway && this.textures.detail);
     clearGlass(this.house, inside);
+    shutDoorsOf(this.house, this.mode === "interior" ? (this.room ?? null) : null);
+    this.held.frames = 0;
     this.sun.shadow.intensity = this.shade();
     if (!inside) return this.look?.leave();
     if (!this.look) {
@@ -1387,6 +1394,7 @@ export class HouseViewer {
     const dt = Math.min((now - this.last) / 1000, 0.1);
     this.last = now;
     if (!this.active) return;
+    if (this.held.frames > HOLD && this.look && !this.look.settled) this.batch = Math.max(1, Math.min(4, this.batch + (dt < 0.022 ? 1 : dt > 0.045 ? -1 : 0)));
     if (this.mode === "walk") {
       const forward = (this.keys.has("w") || this.keys.has("arrowup") ? 1 : 0) - (this.keys.has("s") || this.keys.has("arrowdown") ? 1 : 0);
       const strafe = (this.keys.has("d") ? 1 : 0) - (this.keys.has("a") ? 1 : 0);
@@ -1403,7 +1411,8 @@ export class HouseViewer {
       this.camera.rotation.set(this.walk.pitch, this.walk.yaw, 0, "YXZ");
     } else this.controls.update();
     this.overlay.face(this.camera);
-    if (this.picture?.shading) {
+    // Gathering a room's light takes longer by choice, and says nothing about how the outside will draw.
+    if (this.picture?.shading && this.held.frames < HOLD) {
       this.pace += (Math.min(dt * 1000, 100) - this.pace) * 0.04;
       if (this.pace > 38) this.picture.shading = false;
     }
@@ -1417,10 +1426,29 @@ export class HouseViewer {
   /** How long frames have been taking, ms, smoothed. */
   private pace = 16;
 
+  /** How many frames the view has stayed the same for, and what it was. */
+  private held = { frames: 0, view: "" };
+  /** Samples gathered per frame: as many as leave the page smooth on this machine. */
+  private batch = 2;
+
+  /** In a room, a view that's holding still gathers real light over the next second or so, then rests. True when that's the frame. */
+  private gather(): boolean {
+    if (!this.room || !this.look || this.look.failed || !this.textures.detail || this.stale.length) return false;
+    const c = this.camera;
+    const view = [...c.position.toArray(), ...c.quaternion.toArray(), c.fov].map((v) => v.toFixed(4)).join();
+    if (view !== this.held.view) this.held = { frames: 0, view };
+    if (this.held.frames === 0) this.look.unsettle();
+    this.held.frames++;
+    if (this.held.frames < HOLD) return false;
+    // Once it's finished the canvas keeps the picture: nothing to draw until something changes.
+    return this.look.settled || this.look.expose(this.scene, c, this.look.gathered + this.batch);
+  }
+
   /** Draws a frame; on a machine that can't keep up, without the finer shading. */
   private draw() {
     if (this.cameraRoom() !== this.room) this.light();
     // Without a graphics card the extra shading would cost too many frames.
+    if (this.gather()) return;
     const inside = this.room && this.look && !this.look.failed && this.textures.detail && this.look.render(this.scene, this.camera);
     if (inside) this.renderer.setRenderTarget(null);
     else if (this.picture) this.picture.render(this.scene, this.camera);
@@ -1437,6 +1465,8 @@ export class HouseViewer {
     this.overlay.group.visible = false;
     for (const t of trees) t.visible = true;
     this.draw();
+    // A room's picture is saved finished, however soon it's asked for.
+    if (this.room && this.look && !this.look.failed && this.textures.detail && !this.look.settled) this.look.expose(this.scene, this.camera, undefined, false);
     for (const t of trees) t.visible = false;
     this.overlay.group.visible = visible;
     return this.renderer.domElement.toDataURL("image/png");

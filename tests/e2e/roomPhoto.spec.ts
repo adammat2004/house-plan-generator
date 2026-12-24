@@ -80,7 +80,8 @@ test("the chat takes a photo, with or without words, and furniture takes a colou
   await page.getByTestId("chat-photo-input").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
   await expect(page.locator(".chat-footer [role=alert]")).toContainText("isn't a photo");
 
-  // Its colours can also be picked by hand.
+  // Its colours can also be picked by hand, back on the plan.
+  await page.keyboard.press("Shift+3");
   const rooms = Object.values(level(await getDoc(page)).rooms) as { name: string; type: string }[];
   await selectRoomFromList(page, rooms.find((r) => r.type.startsWith("kitchen"))!.name);
   const inspector = page.getByTestId("inspector");
@@ -90,4 +91,9 @@ test("the chat takes a photo, with or without words, and furniture takes a colou
   await inspector.getByTestId("furniture-worktop-marble").click();
   const furniture = Object.values(level(await getDoc(page)).furniture) as { kind: string; colour?: string; top?: string }[];
   expect(furniture.find((f) => f.kind === "kitchen_run")).toMatchObject({ colour: "navy", top: "marble" });
+
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Shift+2");
+  await page.waitForTimeout(3000);
+  await page.screenshot({ path: "test-results/room-photo/built-room.png" });
 });
