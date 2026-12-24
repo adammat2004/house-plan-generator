@@ -80,6 +80,8 @@ export interface Box {
   elementId?: Id;
   /** For the pieces of a detached garage: which one. */
   groundId?: Id;
+  /** For a door upstairs: glass however narrow it is, as it opens onto a balcony. */
+  glazed?: boolean;
   /** For a door's or window's glass, frame, leaf and shutters: which one. */
   openingId?: Id;
   /** For furniture in a room with its own interior style: that style. */

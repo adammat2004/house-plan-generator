@@ -3,7 +3,7 @@ import { roundToPrecision } from "../geometry/numeric";
 import { OPPOSITE_SIDE, SIDE_NORMAL } from "../geometry/outline";
 import { overlapArea, rectToPolygon } from "../geometry/polygons";
 import type { Rect } from "../geometry/vector";
-import type { Ground, GroundKind, Id, Level, NewGround, Opening, PlanDocument, Point2 } from "../plan/types";
+import type { Ground, GroundKind, Id, Level, NewGround, Opening, PlanDocument, Point2, Window } from "../plan/types";
 import { gardenPlot, sitePlot, type Site } from "../project/site";
 import { DRIVEWAY_SURFACES, GROUND_LIMITS, PATIO_SURFACES } from "./catalog";
 import { elementRect } from "./elementRect";
@@ -39,6 +39,8 @@ export const groundSurface = (g: Ground) => (g.kind === "patio" ? (g.surface ?? 
 
 /** Hedge, and a little lawn, left past what stands in a garden made up round the house. */
 const PAST = 1.2;
+/** Between the house and a garage beside it. */
+const GAP = 0.8;
 /** The hedge on the boundary, which only a drive goes through. */
 const HEDGE = 0.7;
 
@@ -86,7 +88,7 @@ export interface GroundAsk {
 }
 
 /** A side of the house in its own directions: `u` along it from left to right as seen from outside, `v` out from it. */
-function sideFrame(side: EnvelopeSide) {
+export function sideFrame(side: EnvelopeSide) {
   const out = SIDE_NORMAL[side];
   const along = { x: -out.y || 0, y: out.x || 0 };
   const span = (r: Rect) => {
@@ -103,12 +105,46 @@ function sideFrame(side: EnvelopeSide) {
   return { span, rect };
 }
 
-/** Where a door is along the side its wall faces. */
+/** Where a door or window is along the side its wall faces. */
 function doorSpan(level: Level, edge: EnvelopeEdge, o: Opening, frame: ReturnType<typeof sideFrame>): { u0: number; u1: number } {
   const { start, end, length } = edge.axis;
   const at = (s: number) => ({ x: start.x + ((end.x - start.x) * s) / length, y: start.y + ((end.y - start.y) * s) / length });
   const [a, b] = [at(o.offset), at(o.offset + o.width)];
   return frame.span({ minX: Math.min(a.x, b.x), maxX: Math.max(a.x, b.x), minY: Math.min(a.y, b.y), maxY: Math.max(a.y, b.y) });
+}
+
+/** Nearer than this in front of a window, a garage takes its light and view, m. */
+const CLOSE = 2;
+
+/** The windows something standing on the ground is right in front of, and how far off it is. */
+export function windowsFaced(level: Level, r: Rect): Array<{ window: Window; gap: number }> {
+  const env = analyzeEnvelope(level);
+  if (!env.ok) return [];
+  return env.info.edges.flatMap((edge) => {
+    const frame = sideFrame(edge.facing);
+    const [wall, it] = [frame.span(edgeRect(edge)), frame.span(r)];
+    const gap = it.v0 - wall.v1;
+    if (gap < -1e-6 || gap >= CLOSE) return [];
+    return Object.values(level.openings).flatMap((o) => {
+      if (o.kind !== "window" || o.wallId !== edge.wallId) return [];
+      const { u0, u1 } = doorSpan(level, edge, o, frame);
+      return Math.min(u1, it.u1) - Math.max(u0, it.u0) > 0.1 ? [{ window: o, gap: Math.max(0, gap) }] : [];
+    });
+  });
+}
+
+/** Where garages open onto the street: those standing on their own, then those built on. Along the front of the house from the left, and how far out. */
+export function garageFronts(level: Level, except?: Id): Array<{ u0: number; u1: number; v1: number }> {
+  const env = analyzeEnvelope(level);
+  if (!env.ok) return [];
+  const front = OPPOSITE_SIDE[rearSideOf(level)];
+  const frame = sideFrame(front);
+  return [
+    ...groundsOf(level).filter((g) => g.kind === "garage" && g.id !== except && g.facing === front).map((g) => frame.span(groundRect(g))),
+    ...env.info.edges
+      .filter((e) => e.facing === front)
+      .flatMap((e) => Object.values(level.openings).filter((o) => o.wallId === e.wallId && o.kind === "door" && o.garage).map((o) => ({ ...doorSpan(level, e, o, frame), v1: frame.span(edgeRect(e)).v1 }))),
+  ];
 }
 
 const clamp = (v: number, { min, max }: { min: number; max: number }) => Math.min(Math.max(v, min), max);
@@ -192,7 +228,6 @@ function placeGarage(level: Level, around: Around, ask: GroundAsk, width: number
     if (around.given && (s.u0 < p.u0 + HEDGE || s.u1 > p.u1 - HEDGE || s.v0 < p.v0 + HEDGE || s.v1 > p.v1 - HEDGE)) return false;
     return overlapArea(rectToPolygon(r), house) < 1e-3 && taken.every((t) => rectOverlap(t, r) < 1e-3);
   };
-  const GAP = 0.8;
   // Set back a little from the front of the house, or farther where something's in the way.
   const beside = (right: boolean) => [0.6, 2, 4, 6, 8].map((back) => (right ? [h.u1 + GAP, h.v1 - back] : [h.u0 - GAP - width, h.v1 - back]));
   const row = (v: number) => {
@@ -210,11 +245,14 @@ function placeGarage(level: Level, around: Around, ask: GroundAsk, width: number
     back: row(h.v0 - 3),
   };
   const sides: StreetSide[] = ask.side ? [ask.side] : [...(leftFirst ? (["left", "right"] as const) : (["right", "left"] as const)), "back", "front"];
-  for (const side of sides)
-    for (const [u, v] of spots[side]) {
-      const r = frame.rect(u, u + width, v - depth, v);
-      if (fits(r)) return groundOver(r, front);
-    }
+  // Beside the house, clear of its windows if it can be: at the end of the drive where there's one, else on either side.
+  const flanks = sides.filter((s) => s === "left" || s === "right").slice(0, drive ? 1 : 2);
+  for (const [among, clearOfWindows] of [[flanks, true], [sides, false]] as const)
+    for (const side of among)
+      for (const [u, v] of spots[side]) {
+        const r = frame.rect(u, u + width, v - depth, v);
+        if (fits(r) && !(clearOfWindows && windowsFaced(level, r).length)) return groundOver(r, front);
+      }
   return null;
 }
 
@@ -232,13 +270,7 @@ function placeDrive(level: Level, around: Around, ask: GroundAsk, width: number)
   const free = (u0: number, wide: number) => drives.every((d) => d.u1 < u0 + 0.05 || d.u0 > u0 + wide - 0.05);
   if (!ask.side && !ask.at) {
     // To a garage that has none yet: one standing on its own, then one built on.
-    const doors = [
-      ...around.others.filter((g) => g.kind === "garage" && g.facing === front).map((g) => frame.span(groundRect(g))),
-      ...around.env.edges
-        .filter((e) => e.facing === front)
-        .flatMap((e) => Object.values(level.openings).filter((o) => o.wallId === e.wallId && o.kind === "door" && o.garage).map((o) => ({ ...doorSpan(level, e, o, frame), v1: frame.span(edgeRect(e)).v1 }))),
-    ];
-    for (const d of doors) {
+    for (const d of garageFronts(level, ask.moving)) {
       const wide = clamp(Math.max(ask.width ?? 0, d.u1 - d.u0), GROUND_LIMITS.driveway.width);
       const u0 = (d.u0 + d.u1 - wide) / 2;
       const made = free(u0, wide) ? lane(u0, wide, d.v1) : null;
@@ -247,7 +279,13 @@ function placeDrive(level: Level, around: Around, ask: GroundAsk, width: number)
   }
   // Beside the house where there's a car's length to park clear of the windows, else across its front.
   const sideRoom = { left: h.u0 - frame.span(around.plot).u0 - HEDGE, right: frame.span(around.plot).u1 - HEDGE - h.u1 };
-  const beside = (s: "left" | "right") => (sideRoom[s] >= width + 0.2 || !around.given ? lane(s === "right" ? h.u1 + 0.3 : h.u0 - 0.3 - width, width, h.v1 - 5) : null);
+  const beside = (s: "left" | "right") => {
+    if (around.given && sideRoom[s] < width + 0.2) return null;
+    // In line with where a garage would stand, so one added later is at the end of it.
+    const inLine = GAP + GROUND_LIMITS.garage.width.default / 2 - width / 2;
+    const off = inLine > 0.3 && (!around.given || sideRoom[s] >= inLine + width) ? inLine : 0.3;
+    return lane(s === "right" ? h.u1 + off : h.u0 - off - width, width, h.v1 - 5);
+  };
   const across = (at: AlongSide) => lane(at === "left" ? h.u0 : at === "right" ? h.u1 - width : (h.u0 + h.u1 - width) / 2, width, h.v1);
   const sides = ask.side === "left" || ask.side === "right" ? [ask.side] : ask.side || ask.at ? [] : (["right", "left"] as const);
   const tries = [...sides.map((s) => () => beside(s)), ...(ask.at ? [ask.at] : ask.side === "left" || ask.side === "right" ? [ask.side] : (["right", "left", "centre"] as const)).map((a) => () => across(a))];

@@ -2880,6 +2880,11 @@
   gap: 6px;
 }
 
+/* Clear of the handle it stands over. */
+.extension-bar.is-above {
+  padding-bottom: 20px;
+}
+
 .extension-bar-row {
   display: flex;
   gap: 2px;

@@ -10,6 +10,9 @@ import type { EnvelopeSide } from "../geometry/envelope";
 import { roundToPrecision } from "../geometry/numeric";
 import { levelKeepOut } from "../geometry/stairs";
 import type { ExteriorElement, Id, Level, NewElement, PlanDocument, Room, RoomType, Window } from "../plan/types";
+import type { Site } from "../project/site";
+import { placeBalcony, roomTypeBehind } from "../exterior/balcony";
+import { carryGarden } from "./carryGarden";
 import { ACROSS, bayFit } from "./bays";
 import { fitOn, runAll, wallsFacing } from "./exteriorTools";
 import { frontDoorCommands } from "./frontDoor";
@@ -95,7 +98,7 @@ const windowsOn = (level: Level, side: EnvelopeSide): Window[] => {
 };
 
 /** The outside of `from` put onto `to`, a new layout of the same house with no extensions yet. */
-export function carryExterior(from: PlanDocument, to: PlanDocument, idPrefix: string, roofForm?: "flat" | "hipped" | "gabled"): CarriedOver & { rooms: Array<{ from: Id; to: Id }> } {
+export function carryExterior(from: PlanDocument, to: PlanDocument, idPrefix: string, roofForm?: "flat" | "hipped" | "gabled", site?: Site): CarriedOver & { rooms: Array<{ from: Id; to: Id }> } {
   const kept: string[] = [];
   const lost: string[] = [];
   const rooms: Array<{ from: Id; to: Id }> = [];
@@ -203,7 +206,7 @@ export function carryExterior(from: PlanDocument, to: PlanDocument, idPrefix: st
       const onTop = element.kind === "dormer";
       const target = onTop ? doc.levels.length - 1 : i;
       const why = side
-        ? placeElement(level, element, compassSide(side, was), doc, target, compassSide(side, now), run)
+        ? placeElement(level, element, compassSide(side, was), doc, target, compassSide(side, now), run, `${idPrefix}b${step++}-`)
         : "the extension it stood on has changed";
       if (why === null) entry.kept++;
       else {
@@ -217,6 +220,10 @@ export function carryExterior(from: PlanDocument, to: PlanDocument, idPrefix: st
     if (t.kept) kept.push(counted(t.label, t.kept));
     for (const [reason, n] of t.lost) lost.push(`${counted(t.label, n)} ${reason}`);
   }
+
+  const garden = carryGarden(from, () => doc, run, site);
+  kept.push(...garden.kept);
+  lost.push(...garden.lost);
 
   // Wings with a roof of their own.
   from.levels.forEach((level, i) => {
@@ -293,12 +300,18 @@ export function carryExterior(from: PlanDocument, to: PlanDocument, idPrefix: st
 }
 
 /** Puts one element on a side of the new house where it stood on the old; why not, or null when it's on. */
-function placeElement(old: Level, element: ExteriorElement, oldSide: EnvelopeSide, doc: PlanDocument, target: number, side: EnvelopeSide, run: (commands: PlanCommand[]) => boolean): string | null {
+function placeElement(old: Level, element: ExteriorElement, oldSide: EnvelopeSide, doc: PlanDocument, target: number, side: EnvelopeSide, run: (commands: PlanCommand[]) => boolean, doorPrefix: string): string | null {
   const level = doc.levels[target];
   if (!level) return "that floor is gone";
   const face = faceOf(level, side);
   const oldFace = faceOf(old, oldSide)!;
   if (!face) return "there's no wall there now";
+  if (element.kind === "balcony") {
+    // Off a room like the one it was off, with doors made for it there.
+    const like = roomTypeBehind(old, element.wallId, element.offset + element.width / 2);
+    const spot = placeBalcony(doc, level, { walls: [face.walls.map((w) => w.id)], ...(like ? { like } : {}), width: element.width, depth: element.depth, ...(element.balustrade ? { balustrade: element.balustrade } : {}) }, doorPrefix);
+    return typeof spot !== "string" && run(spot.commands) ? null : "no room there suits one";
+  }
   let width = element.width;
   let share = shareAlong(oldFace, element.wallId, element.offset + element.width / 2);
   if (element.kind === "porch") {

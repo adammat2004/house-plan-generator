@@ -50,6 +50,8 @@ export interface ElevationOpening extends ElevationRect {
   shutters: FaceRect[];
   /** A garage door: its sections are its bars. */
   garage?: boolean;
+  /** A glass door onto a balcony. */
+  glazed?: boolean;
 }
 
 /** What a piece of a porch, chimney or dormer is made of, which decides its fill. */
@@ -270,7 +272,7 @@ export function buildElevations(plan: PlanDocument, roofForm: RoofForm | undefin
           const rect = { u0: Math.min(p, q), u1: Math.max(p, q), z0: level.elevation + sill, z1: level.elevation + sill + o.height };
           if (o.kind === "door") {
             const seams = o.garage ? [1, 2, 3].map((k) => rect.z0 + (o.height * k) / 4) : [];
-            openings.push({ kind: "door", ...rect, depth: depth - 0.01, bars: seams.map((z) => ({ u0: rect.u0, u1: rect.u1, z0: z - 0.015, z1: z + 0.015 })), shutters: [], ...(o.garage ? { garage: true } : {}) });
+            openings.push({ kind: "door", ...rect, depth: depth - 0.01, bars: seams.map((z) => ({ u0: rect.u0, u1: rect.u1, z0: z - 0.015, z1: z + 0.015 })), shutters: [], ...(o.garage ? { garage: true } : {}), ...(level !== plan.levels[0] ? { glazed: true } : {}) });
             continue;
           }
           const style = o.style ?? "casement";

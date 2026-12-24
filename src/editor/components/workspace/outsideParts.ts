@@ -1,6 +1,7 @@
-import { applyCommand, type NewExtension, type PlanCommand } from "@/domain/commands";
-import { balconyCommands } from "@/domain/exterior/balcony";
+import { applyCommand, type ElementChanges, type NewExtension, type PlanCommand } from "@/domain/commands";
+import { balconyChange, balconyCommands, nameBehind, placeBalcony } from "@/domain/exterior/balcony";
 import { balconiesOf, groundOver, groundRect, placeGround, rectOverlap, sideOfGround } from "@/domain/exterior/grounds";
+import { closeWindowNote } from "@/domain/exterior/closeWindows";
 import { extensionById } from "@/domain/exterior/extensions";
 import { ELEMENT_LABEL, ELEMENT_LIMITS, GROUND_LIMITS } from "@/domain/exterior/catalog";
 import type { ElementKind, GroundKind, Id, Level, NewElement, NewGround, Opening, PlanDocument, SectionRoof } from "@/domain/plan/types";
@@ -137,7 +138,9 @@ function showGround(level: Level, ground: NewGround) {
   const camera = editorStores.session.getState().view3d.camera;
   if (facing === "back") aim("exterior");
   // Framed again, to take in a garage beside the house.
-  else aim(rear === "north" && (camera === "orbit" || camera === "aerial") ? camera : "front");
+  else if (camera === "aerial") aim("aerial");
+  // From above and to one side, where its handles stand apart; that view is from the south-east.
+  else aim(rear === "north" || rear === "west" ? "orbit" : "front");
 }
 
 /** Adds one and picks it. Null when done, else why not. */
@@ -157,8 +160,11 @@ export function addGroundOutside(kind: GroundKind): string | null {
   const ground = (kind === "patio" ? drawn.patio : kind === "driveway" ? drawn.driveways[0] : null) ?? placeGround(level, kind, { avoid: balconiesOf(editor.current()), site: editorStores.project.getState().site });
   if (typeof ground === "string") return ground;
   const why = addGround(ground);
-  if (!why) showGround(level, ground);
-  return why;
+  if (why) return why;
+  const close = ground.kind === "garage" ? closeWindowNote(level, ground) : "";
+  if (close) editor.notify("info", `Added a garage.${close}`);
+  showGround(level, ground);
+  return null;
 }
 
 /** Another like it, beside it: on whichever side is clear. Null when done, else why not. */
@@ -227,6 +233,38 @@ function commandFor(change: PartChange): PlanCommand {
   }
 }
 
+/** Changes a porch, chimney, dormer or balcony, a balcony's own doors going with it. Null when done, else why not. */
+export function changeElement(elementId: Id, changes: ElementChanges): string | null {
+  const commands = balconyChange(editor.current(), elementId, changes, `${newIdPrefix()}-`);
+  if (typeof commands === "string") return commands;
+  const result = editor.dispatchAll(commands);
+  return result && !result.ok ? (result.issues[0]?.message ?? "That doesn't fit there.") : null;
+}
+
+/** A new balcony off the room it suits best: on the picked upstairs wall if there is one, else at the back. Null when done, else why not. */
+export function addBalconyOutside(wallId: Id | null): string | null {
+  const plan = editor.current();
+  const floors = outsideOf(plan);
+  if (floors.length < 2) return "A balcony goes on an upper floor. Add a storey first.";
+  const floor = floors.slice(1).find((f) => f.walls.some((w) => w.wallId === wallId)) ?? floors[1];
+  const sides = (["back", "left", "right", "front"] as const).map((facing) => floor.walls.filter((w) => w.facing === facing).map((w) => w.wallId));
+  const picked = floor.walls.some((w) => w.wallId === wallId) ? [[wallId!]] : [];
+  const spot = placeBalcony(plan, floor.level, { walls: [...picked, ...sides] }, `${newIdPrefix()}-`);
+  if (typeof spot === "string") return spot;
+  const result = editor.dispatchAll(spot.commands);
+  if (!result?.ok) return result?.issues[0]?.message ?? "A balcony doesn't fit there.";
+  const room = nameBehind(floor.level, spot.roomId);
+  editor.notify("info", `Added a balcony${room ? ` off the ${room}` : ""}${spot.note}.`);
+  const now = editor.current();
+  const before = new Set(Object.keys(floor.level.elements ?? {}));
+  const id = Object.keys(now.levels.find((l) => l.id === floor.level.id)?.elements ?? {}).find((e) => !before.has(e));
+  if (id) pickElement(now, id);
+  // Round to the side it's on, unless that wall was the one being looked at.
+  const facing = floor.walls.find((w) => w.wallId === spot.balcony.wallId)?.facing;
+  if (spot.balcony.wallId !== wallId && facing) aim(facing === "back" ? "exterior" : facing === "front" ? "front" : "orbit");
+  return null;
+}
+
 const BALCONY_UPSTAIRS = "A balcony goes on an upper floor. Add a storey first, or pick a wall upstairs.";
 
 /** Null when the move or addition would be accepted, else why not, in words. */
@@ -264,6 +302,9 @@ export function commitPart(change: PartChange): string | null {
     const result = editor.dispatchAll(made.commands);
     if (!result?.ok) return result?.issues[0]?.message ?? "A balcony doesn't fit there.";
     if (made.note) editor.notify("info", `Added a balcony${made.note}.`);
+  } else if (change.kind === "move") {
+    const refused = changeElement(change.elementId, { wallId: change.spot.wallId, offset: change.spot.offset });
+    if (refused) return refused;
   } else {
     const result = editor.dispatch(commandFor(change));
     if (!result.ok) return result.issues[0]?.message ?? "That doesn't fit there.";

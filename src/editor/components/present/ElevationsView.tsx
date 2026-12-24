@@ -112,7 +112,7 @@ function ElevationDrawing({ elevation, palette }: { elevation: Elevation; palett
             {o.shutters.map((s, j) => (
               <rect key={j} {...rect(s)} fill={palette.door} className="elevation-shutter" />
             ))}
-            <rect {...rect(o)} fill={o.garage ? GARAGE : o.kind === "door" ? palette.door : GLASS} stroke={palette.frame} strokeWidth={0.06} className={`elevation-${o.kind}`} data-style={o.style} />
+            <rect {...rect(o)} fill={o.garage ? GARAGE : o.kind === "door" && !o.glazed ? palette.door : GLASS} stroke={palette.frame} strokeWidth={0.06} className={`elevation-${o.kind}`} data-style={o.style} />
             {o.bars.map((b, j) => (
               <rect key={`bar${j}`} {...rect(b)} fill={o.garage ? GARAGE_SEAM : palette.frame} className="elevation-bar" />
             ))}

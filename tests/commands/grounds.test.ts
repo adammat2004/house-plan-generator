@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { validateDocument } from "@/domain/commands";
-import { balconyCommands } from "@/domain/exterior/balcony";
-import { balconiesOf, groundOver, groundRect, placeGround, rectOverlap } from "@/domain/exterior/grounds";
+import { balconyChange, balconyCommands, placeBalcony } from "@/domain/exterior/balcony";
+import { balconiesOf, groundOver, groundRect, placeGround, rectOverlap, windowsFaced } from "@/domain/exterior/grounds";
+import { closeWindowNote } from "@/domain/exterior/closeWindows";
+import { roomAtPoint } from "@/domain/design/analysis";
+import { deriveLevelGeometry } from "@/domain/geometry/derive";
 import { quarterTurn } from "@/domain/geometry/quarterTurn";
 import { migrateToCurrent } from "@/domain/plan/migrations";
 import { CURRENT_SCHEMA_VERSION } from "@/domain/plan/schema";
@@ -146,5 +149,88 @@ describe("balconies", () => {
     expect(Object.values(swapped.commands.reduce(apply, windowed).levels[1].openings).map((o) => o.kind)).toEqual(["door"]);
     // One with a door already is left as it is.
     expect(balconyCommands(doc, balcony(north(doc), 6.5), "y-")).not.toBeNull();
+  });
+
+  /** Upstairs from left to right along the back: an ensuite 3 m wide with a window, and a bedroom with one. */
+  const upstairs = () => {
+    let doc = two();
+    const rear = north(doc);
+    const id = doc.levels[1].id;
+    const t = doc.levels[1].walls[rear].thickness;
+    const outer = envelope({ ...doc, levels: [doc.levels[1]] }).outsideRect;
+    doc = apply(doc, { type: "addWall", levelId: id, start: { x: 5, y: outer.minY + t / 2 }, end: { x: 5, y: outer.maxY - t / 2 }, thickness: 0.1 });
+    const wall = deriveLevelGeometry(doc.levels[1]).axes.get(rear)!;
+    const along = (x: number) => (x - wall.start.x) * wall.dir.x;
+    for (const [w, x] of [["wet", 3], ["bed", 8.5]] as const) doc = apply(doc, { type: "addOpening", levelId: id, opening: { id: w, wallId: rear, kind: "window", offset: along(x) - 0.6, width: 1.2, height: 1.2, sillHeight: 0.9 } });
+    const roomAt = (x: number) => roomAtPoint(doc.levels[1], { x, y: 5 })!;
+    doc = apply(doc, { type: "updateRoom", roomId: roomAt(3), changes: { type: "ensuite", name: "Ensuite" } });
+    doc = apply(doc, { type: "updateRoom", roomId: roomAt(8.5), changes: { type: "primary_bedroom", name: "Master bedroom" } });
+    return { doc, rear, bedroom: roomAt(8.5) };
+  };
+
+  it("go against one bedroom, not a bathroom, and through a pair of glass doors", () => {
+    const { doc, rear, bedroom } = upstairs();
+    const spot = placeBalcony(doc, doc.levels[1], { walls: [[rear]] }, "x-");
+    if (typeof spot === "string") throw new Error(spot);
+    expect(spot.roomId).toBe(bedroom);
+    const after = spot.commands.reduce(apply, doc).levels[1];
+    expect(Object.keys(after.openings).sort()).toEqual(["wet", "x-door"]);
+    expect(after.openings["x-door"].width).toBe(1.8);
+    // Put across both rooms by hand, the way out is still the bedroom's.
+    const across = balconyCommands(doc, { kind: "balcony", wallId: rear, offset: 3, width: 5, depth: 1.4 }, "y-");
+    if (typeof across === "string") throw new Error(across);
+    expect(Object.keys(across.commands.reduce(apply, doc).levels[1].openings).sort()).toEqual(["wet", "y-door"]);
+  });
+
+  it("take their doors with them and put the window back, when removed or moved", () => {
+    const { doc, rear } = upstairs();
+    const spot = placeBalcony(doc, doc.levels[1], { walls: [[rear]] }, "x-");
+    if (typeof spot === "string") throw new Error(spot);
+    const on = spot.commands.reduce(apply, doc);
+    const id = Object.keys(on.levels[1].elements!)[0];
+    expect(apply(on, { type: "deleteElement", elementId: id }).levels[1].openings).toEqual(doc.levels[1].openings);
+
+    const south = envelope({ ...doc, levels: [doc.levels[1]] }).sides.south;
+    const moves = balconyChange(on, id, { wallId: south, offset: 2 }, "z-");
+    if (typeof moves === "string") throw new Error(moves);
+    const moved = moves.reduce(apply, on).levels[1];
+    expect(moved.elements![id]).toMatchObject({ wallId: south, offset: 2 });
+    expect(Object.values(moved.openings).filter((o) => o.wallId === rear)).toHaveLength(2);
+    expect(moved.openings["z-door"]).toMatchObject({ kind: "door", wallId: south });
+    // A nudge that keeps it over its door leaves the door alone.
+    const width = on.levels[1].elements![id].width + 0.4;
+    expect(balconyChange(on, id, { offset: on.levels[1].elements![id].offset - 0.2, width }, "z-")).toHaveLength(1);
+  });
+
+  it("leave a door that was there before them", () => {
+    const { doc, rear } = upstairs();
+    const door = { id: "own", wallId: rear, kind: "door", offset: 0.6, width: 1.8, height: 2.1, hinge: "start", swingSide: "left" } as const;
+    const own = apply(doc, { type: "addOpening", levelId: doc.levels[1].id, opening: door });
+    const made = balconyCommands(own, { kind: "balcony", wallId: rear, offset: 0.3, width: 2.4, depth: 1.4 }, "x-");
+    if (typeof made === "string") throw new Error(made);
+    expect(made.note).toBe("");
+    const on = made.commands.reduce(apply, own);
+    expect(apply(on, { type: "deleteElement", elementId: Object.keys(on.levels[1].elements!)[0] }).levels[1].openings).toHaveProperty("own");
+  });
+});
+
+describe("a garage beside the house", () => {
+  it("keeps clear of side windows where it can, and lines up with a drive put in first", () => {
+    const doc = house();
+    const east = envelope(doc).sides.east;
+    const garageOf = (d: PlanDocument) => {
+      const spot = placeGround(level(d), "garage");
+      if (typeof spot === "string") throw new Error(spot);
+      return spot;
+    };
+    const windowed = apply(doc, { type: "addOpening", opening: { id: "w", wallId: east, kind: "window", offset: 2, width: 1.5, height: 1.2, sillHeight: 0.9 } });
+    expect(windowsFaced(level(windowed), groundRect(garageOf(windowed)))).toEqual([]);
+    const drive = placeGround(level(doc), "driveway");
+    if (typeof drive === "string") throw new Error(drive);
+    const driven = apply(doc, { type: "addGround", ground: drive });
+    expect(garageOf(driven).position.x).toBeCloseTo(drive.position.x, 2);
+    // Asked for in front of the window, it goes there and says so.
+    const close = { ...garageOf(doc), position: { x: 14.6, y: 2.75 } };
+    expect(closeWindowNote(level(windowed), close)).toMatch(/m in front of a window of the .*less light/);
   });
 });

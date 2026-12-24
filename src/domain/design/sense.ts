@@ -3,7 +3,6 @@ import { analyzeEnvelope } from "../geometry/envelope";
 import { OPPOSITE_SIDE } from "../geometry/outline";
 import type { Id, Level, RoomType } from "../plan/types";
 import { roomBounds, roomConnections, roomRegion, roomWalls, type RoomConnection } from "./analysis";
-import { GLAZED_DOOR } from "../exterior/catalog";
 import { ROOM_RULES } from "./roomRules";
 
 /**
@@ -161,7 +160,7 @@ export function assessSense(level: Level): PlanSense {
   const balconies = Object.values(level.elements ?? {}).filter((e) => e.kind === "balcony");
   const ontoBalcony = (openingId: Id) => {
     const o = level.openings[openingId];
-    return o.width > GLAZED_DOOR && balconies.some((b) => b.wallId === o.wallId && b.offset < o.offset + o.width && b.offset + b.width > o.offset);
+    return balconies.some((b) => b.wallId === o.wallId && b.offset < o.offset + o.width && b.offset + b.width > o.offset);
   };
   for (const r of rooms) {
     if (ROOM_RULES[r.type].habitable && !r.connections.some((c) => (c.kind === "window" || ontoBalcony(c.openingId)) && c.target.kind !== "room")) find("daylight", [r.id], `${r.name} has no window.`);

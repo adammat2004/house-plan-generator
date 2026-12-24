@@ -1,11 +1,13 @@
 import { z } from "zod";
 import type { GroundChanges, PlanCommand } from "../commands";
 import { BALUSTRADES, DRIVEWAY_SURFACES, ELEMENT_LABEL, elementGroup, ELEMENT_LIMITS, ELEMENT_ROOFS, EXTERIOR_FINISHES, GARAGE_DOUBLE, GARAGE_ROOFS, GROUND_KINDS, GROUND_LABEL, GROUND_LIMITS, GROUND_SURFACE_LABEL, GROUND_SURFACES, PATIO_SURFACES } from "../exterior/catalog";
-import { balconyCommands, roomFronts } from "../exterior/balcony";
+import { balconyChange, balconyCommands, nameBehind, placeBalcony, roomFronts } from "../exterior/balcony";
+import { closeWindowNote } from "../exterior/closeWindows";
 import { compassSide, rearSideOf, streetSide } from "../exterior/facing";
 import { extensionWallIds } from "../exterior/extensions";
 import { balconiesOf, groundsOf, groundSurface, placeGround, resizeGround, sideOfGround } from "../exterior/grounds";
 import { deriveLevelGeometry } from "../geometry/derive";
+import { analyzeEnvelope } from "../geometry/envelope";
 import { roundToPrecision } from "../geometry/numeric";
 import { storeyName } from "../plan/levels";
 import type { Ground, Id, Level, PlanDocument } from "../plan/types";
@@ -34,7 +36,7 @@ interface Stretch {
 const addBalcony = tool({
   name: "add_balcony",
   description:
-    "Add a balcony to an upper floor, with glass doors onto it if there's no door there already (a window becomes the doors where there is one). Give roomId for a balcony off a certain room, or a side. The floor defaults to the first floor. It can't go over an extension's or a lower part's roof.",
+    "Add a balcony to an upper floor, with glass doors onto it if there's no door there already (a window becomes the doors where there is one). Give roomId for a balcony off a certain room, or a side; with neither it goes on the back, off a bedroom where there is one, and never off a bathroom. The floor defaults to the first floor. It can't go over an extension's or a lower part's roof.",
   input: z.object({
     roomId: z.string().min(1).optional().describe("An upstairs room it opens off."),
     side: sideSchema.optional().describe("Defaults to the back of the house, over the garden."),
@@ -56,6 +58,20 @@ const addBalcony = tool({
     const axes = deriveLevelGeometry(level).axes;
     const facing = side ?? (roomId ? undefined : rear);
     const sides = facing ? new Set(wallsFacing(level, facing)) : null;
+    if (!at) {
+      const own = Object.values(level.walls).filter((w) => w.role === "external" && (!sides || sides.has(w.id))).map((w) => w.id);
+      const walls = roomId || side ? [own] : (["back", "left", "right", "front"] as const).map((s) => wallsFacing(level, compassSide(s, rear)));
+      const spot = placeBalcony(document, level, { walls, ...(roomId ? { roomId } : {}), ...(widthM ? { width: widthM } : {}), ...(depthM ? { depth: depthM } : {}), ...(balustrade ? { balustrade } : {}) }, idPrefix);
+      const result = typeof spot === "string" ? null : runAll(document, spot.commands, idPrefix);
+      if (typeof spot !== "string" && result?.ok) {
+        const env = analyzeEnvelope(level);
+        const on = env.ok ? env.info.sideOfWall[spot.balcony.wallId] : undefined;
+        const room = nameBehind(level, spot.roomId);
+        return changed(result.document, `Added a ${m(spot.balcony.width)} m balcony${room ? ` off the ${room},` : ""}${on ? ` on the ${on} side of the ${storeyName(index).toLowerCase()}` : ""}${spot.note}.`);
+      }
+      // Off a bathroom only when that room or side was asked for, which the plain way of finding a place allows.
+      if (!roomId && !side) return fail("no-space", typeof spot === "string" ? spot : result && !result.ok ? result.message : "No room there suits a balcony.");
+    }
     const stretches: Stretch[] = roomId ? roomFronts(document, roomId).filter((s) => !sides || sides.has(s.wallId)) : wallsFacing(level, facing).map((wallId) => ({ wallId, from: 0, to: axes.get(wallId)!.length }));
     if (!stretches.length) return fail("not-found", roomId ? `That room has no outside wall${side ? ` facing ${side}` : ""}.` : `No outside wall faces ${facing}.`);
     let why = "";
@@ -117,7 +133,14 @@ const updateElement = tool({
       const centre = at === "left" ? width / 2 : at === "right" ? length - width / 2 : at === "centre" || wallId !== element.wallId ? length / 2 : element.offset + element.width / 2;
       const offset = length < width ? null : fitOn(length, width, centre, taken);
       if (offset === null) continue;
-      const result = runAll(document, [{ type: "updateElement", elementId, changes: { wallId, offset, width, ...(depthM !== undefined ? { depth: depthM } : {}), ...(roof ? { roof } : {}), ...(balustrade ? { balustrade } : {}), ...(finish ? { finish } : {}) } }], idPrefix);
+      const changes = { wallId, offset, width, ...(depthM !== undefined ? { depth: depthM } : {}), ...(roof ? { roof } : {}), ...(balustrade ? { balustrade } : {}), ...(finish ? { finish } : {}) };
+      // A balcony's own doors go with it.
+      const commands = balconyChange(document, elementId, changes, idPrefix);
+      if (typeof commands === "string") {
+        why ||= commands;
+        continue;
+      }
+      const result = runAll(document, commands, idPrefix);
       if (!result.ok) {
         why ||= result.message;
         continue;
@@ -167,7 +190,7 @@ const addToGarden = tool({
     const result = runAll(document, [{ type: "addGround", ground: made }], idPrefix);
     if (!result.ok) return result;
     const g = result.document.levels[0].grounds![id];
-    return changed(result.document, `Added a ${describe(g)} ${kind === "garage" ? "detached garage" : kind}${laidIn(g)}.`);
+    return changed(result.document, `Added a ${describe(g)} ${kind === "garage" ? "detached garage" : kind}${laidIn(g)}.${g.kind === "garage" ? closeWindowNote(ground, g) : ""}`);
   },
 });
 
@@ -200,7 +223,7 @@ const updateGardenItem = tool({
       }
       const now = result.document.levels[0].grounds![itemId];
       if (JSON.stringify(now) === JSON.stringify(g)) return fail("no-change", `The ${g.kind} is already like that.`);
-      return changed(result.document, `Changed the ${g.kind}: ${describe(now)}${laidIn(now)}.`);
+      return changed(result.document, `Changed the ${g.kind}: ${describe(now)}${laidIn(now)}.${g.kind === "garage" && (side || at || width > g.width || depth > g.depth) ? closeWindowNote(ground, now) : ""}`);
     }
     return fail("no-space", why);
   },
@@ -235,7 +258,7 @@ const removeGardenItem = tool({
 
 export const gardenTools: AgentTool[] = [addBalcony, updateElement, addToGarden, updateGardenItem, removeGardenItem];
 
-/** What the model sees of the garden: the street's side, and patios, driveways and detached garages with their ids. */
+/** What the model sees of the garden: patios, driveways and detached garages with their ids. */
 export function gardenSummary(level: Level) {
   const items = groundsOf(level).map((g) => ({
     id: g.id,
@@ -247,5 +270,5 @@ export function gardenSummary(level: Level) {
   }));
   const own = (kind: "patio" | "driveway") => !groundsOf(level).some((g) => g.kind === kind) && !level.bareGarden?.includes(kind);
   const garages = Object.values(level.openings).some((o) => o.kind === "door" && o.garage) || groundsOf(level).some((g) => g.kind === "garage");
-  return { streetSide: compassSide("front", rearSideOf(level)), ...(items.length ? { items } : {}), automaticTerrace: own("patio"), automaticDrive: garages && own("driveway") };
+  return { ...(items.length ? { items } : {}), automaticTerrace: own("patio"), automaticDrive: garages && own("driveway") };
 }

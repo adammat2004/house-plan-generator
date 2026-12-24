@@ -11,10 +11,10 @@ import { editor, editorStores, useDocumentState, useProjectState, useSessionStat
 import { elementName, extensionName, wingName, outsideOf, outsideWall, type OutsideWall } from "../../state/outside";
 import { activeLevelOf, workingDocument } from "../../state/stores";
 import { elementSpot, WallExterior } from "../inspector/ExteriorSection";
-import { aim } from "../present/actions";
 import { ExteriorLook } from "../present/ExteriorLook";
 import { OpeningInspector } from "../inspector/OpeningInspector";
-import { addGround, checkPart, commitPart, dormerProblem, drawnGrounds, pickElement, pickExtension, pickGround, pickWing } from "./outsideParts";
+import { addBalconyOutside, addGround, commitPart, dormerProblem, drawnGrounds, pickElement, pickExtension, pickGround, pickWing } from "./outsideParts";
+import { reveal3d } from "../../rendering/three/registry";
 import { GroundSettings } from "./GroundSettings";
 import { ExtensionSettings, WingSettings } from "./SectionSettings";
 
@@ -183,7 +183,10 @@ function GardenRows({ level, picked }: { level: Level; picked: Id | null }) {
           const surface = groundSurface(g);
           return (
             <li key={g.id}>
-              <button type="button" className={`tree-row${picked === g.id ? " is-current" : ""}`} aria-current={picked === g.id || undefined} onClick={() => pickGround(g.id)} data-testid="outside-ground">
+              <button type="button" className={`tree-row${picked === g.id ? " is-current" : ""}`} aria-current={picked === g.id || undefined} onClick={() => {
+                  pickGround(g.id);
+                  reveal3d();
+                }} data-testid="outside-ground">
                 <span>{describeEntity(level, g.id)}</span>
                 <span className="tree-meta">{surface ? GROUND_SURFACE_LABEL[surface] : `${g.width.toFixed(1)} × ${g.depth.toFixed(1)} m`}</span>
               </button>
@@ -261,36 +264,29 @@ function WallSettings({ wall, plan, picked }: { wall: OutsideWall & { floorLabel
   );
 }
 
-/** Where a new porch, chimney, dormer or balcony goes: the picked wall if it can take one, else the best wall for it. */
+/** Adds a porch, chimney, dormer or balcony to the picked wall if it can take one, else to the best wall for it. */
 export function addToOutside(kind: ElementKind): string | null {
   const plan = editor.current();
   const s = editorStores.session.getState();
   if (kind === "dormer" && dormerProblem()) return dormerProblem();
   const floors = outsideOf(plan);
   const top = floors.length - 1;
-  if (kind === "balcony" && top < 1) return "A balcony goes on an upper floor. Add a storey first.";
   const pickedId = s.selection?.kind === "wall" ? s.selection.id : s.selection?.kind === "element" ? plan.levels.flatMap((l) => Object.values(l.elements ?? {})).find((e) => e.id === s.selection!.id)?.wallId : undefined;
+  if (kind === "balcony") return addBalconyOutside(pickedId ?? null);
   const picked = pickedId ? outsideWall(plan, pickedId) : null;
-  const pickedFloor = picked ? floors.findIndex((f) => f.level.id === picked.levelId) : -1;
-  const floorIndex = kind === "dormer" ? top : kind === "balcony" ? Math.max(1, pickedFloor) : 0;
+  const floorIndex = kind === "dormer" ? top : 0;
   const floor = floors[floorIndex];
   if (!floor) return "There's no outside wall to put it on.";
   const order = (["front", "left", "right", "back"] as const).map((f) => floor.walls.filter((w) => w.facing === f)).flat();
   // A chimney reads best on a side wall.
   if (kind === "chimney") order.sort((a, b) => Number(b.facing === "left" || b.facing === "right") - Number(a.facing === "left" || a.facing === "right"));
-  // A balcony looks over the garden.
-  if (kind === "balcony") order.reverse();
   const candidates = picked && picked.levelId === floor.level.id ? [picked, ...order.filter((w) => w.wallId !== picked.wallId)] : order;
   const width = ELEMENT_LIMITS[kind].width.default;
   for (const w of candidates) {
     const offset = elementSpot(floor.level, w.wallId, kind, width);
     if (offset === null) continue;
-    const change = { kind: "add", element: kind, width, spot: { wallId: w.wallId, offset } } as const;
-    if (kind === "balcony" && checkPart(change)) continue;
     // Added and picked, ready to drag where it's wanted.
-    const why = commitPart(change);
-    if (!why && kind === "balcony" && w.facing === "back" && w.wallId !== picked?.wallId) aim("exterior");
-    return why;
+    return commitPart({ kind: "add", element: kind, width, spot: { wallId: w.wallId, offset } });
   }
   return `There's no wall with room for a ${kind} on the ${floor.label?.toLowerCase() ?? "house"}.`;
 }

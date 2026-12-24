@@ -8,7 +8,7 @@ import { deriveLevelGeometry } from "../geometry/derive";
 import { analyzeEnvelope, type EnvelopeSide } from "../geometry/envelope";
 import { roundToPrecision } from "../geometry/numeric";
 import { storeyName } from "../plan/levels";
-import type { ElementKind, Id, Level, NewElement, PlanDocument, SectionRoof } from "../plan/types";
+import type { Balcony, ElementKind, Id, Level, NewElement, PlanDocument, SectionRoof } from "../plan/types";
 import type { AgentTool, ToolOutcome } from "./types";
 
 /**
@@ -248,16 +248,24 @@ const fillMarkedArea = tool({
   },
 });
 
+/** What went or came back in the wall with a balcony that was removed. */
+function doorGone(before: Level, after: PlanDocument, { door }: Balcony): string {
+  const now = after.levels.find((l) => l.id === before.id)!.openings;
+  if (!door || !before.openings[door.id] || now[door.id]) return "";
+  return door.instead && now[door.instead.id] ? " and its door, and put the window back" : " and its door";
+}
+
 const removeElement = tool({
   name: "remove_exterior_element",
   description: "Remove a porch, chimney, dormer or balcony by its id (listed under each floor's exterior in the plan summary).",
   input: z.object({ elementId: z.string().min(1) }),
   run({ document, idPrefix }, { elementId }) {
-    const element = document.levels.map((l) => l.elements?.[elementId]).find(Boolean);
-    if (!element) return fail("not-found", `There is no porch, chimney, dormer or balcony with id "${elementId}".`);
+    const level = document.levels.find((l) => l.elements?.[elementId]);
+    const element = level?.elements?.[elementId];
+    if (!level || !element) return fail("not-found", `There is no porch, chimney, dormer or balcony with id "${elementId}".`);
     const result = runAll(document, [{ type: "deleteElement", elementId }], idPrefix);
     if (!result.ok) return result;
-    return { ok: true, kind: "change", document: result.document, summary: `Removed the ${ELEMENT_LABEL[element.kind].toLowerCase()}.`, roomIds: [] };
+    return { ok: true, kind: "change", document: result.document, summary: `Removed the ${ELEMENT_LABEL[element.kind].toLowerCase()}${element.kind === "balcony" ? doorGone(level, result.document, element) : ""}.`, roomIds: [] };
   },
 });
 

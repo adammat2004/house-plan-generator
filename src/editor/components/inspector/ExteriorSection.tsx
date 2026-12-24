@@ -17,12 +17,13 @@ import {
   WINDOW_STYLE_LABEL,
   WINDOW_STYLES,
 } from "@/domain/exterior/catalog";
+import type { ElementChanges } from "@/domain/commands";
 import type { ElementKind, ExteriorElement, Id, Level, WallFinish, Window } from "@/domain/plan/types";
 import { Button, NumberField, Segmented, SelectField, Toggle } from "@/components/ui/controls";
 import { TrashIcon } from "@/components/ui/icons";
 import { useProjectState } from "../../state/editor";
 import { MM_FIELD, run, Section } from "./frame";
-import { commitPart, newElement } from "../workspace/outsideParts";
+import { addBalconyOutside, changeElement, commitPart, newElement } from "../workspace/outsideParts";
 
 const HOUSE = "house";
 const NATURAL = "natural";
@@ -64,6 +65,7 @@ export function WallExterior({ level, wallId, ground, top, picked = null, onPick
   const setFinish = (value: string) => run({ type: "setWallFinish", wallIds: [wallId], finish: value === HOUSE ? null : (value as WallFinish) });
   const elements = Object.values(level.elements ?? {}).filter((e) => e.wallId === wallId);
   const add = (kind: ElementKind) => {
+    if (kind === "balcony") return addBalconyOutside(wallId) ?? true;
     const offset = elementSpot(level, wallId, kind, ELEMENT_LIMITS[kind].width.default);
     if (offset === null) return `There's no room for a ${ELEMENT_LABEL[kind].toLowerCase()} on this wall.`;
     const element = newElement(kind, wallId, offset);
@@ -117,7 +119,7 @@ export function WallExterior({ level, wallId, ground, top, picked = null, onPick
 }
 
 function ElementRow({ element, picked, onPick }: { element: ExteriorElement; picked: boolean; onPick?: (elementId: Id) => void }) {
-  const update = (changes: Record<string, unknown>) => run({ type: "updateElement", elementId: element.id, changes });
+  const update = (changes: ElementChanges) => changeElement(element.id, changes) ?? true;
   return (
     <div className={`element-row${picked ? " is-picked" : ""}`} data-testid={`element-${element.kind}`} aria-current={picked || undefined}>
       <div className="rear-row">

@@ -239,6 +239,8 @@ export const balconySchema = z.object({
   depth: z.number().min(ELEMENT_LIMITS.balcony.depth.min).max(ELEMENT_LIMITS.balcony.depth.max),
   /** Absent means metal. */
   balustrade: z.enum(BALUSTRADES).optional(),
+  /** The door made with it, and the window that door took the place of, its offset from the door's start: they go and come back with the balcony. */
+  door: z.object({ id: idSchema, instead: windowSchema.omit({ wallId: true }).extend({ offset: z.number() }).optional() }).optional(),
 });
 
 /**

@@ -33,7 +33,7 @@ describe("garden tools", () => {
     const garage = changed(patio.document, "add_to_garden", { kind: "garage", cars: 2, roof: "hipped", finish: "brick" });
     const drive = changed(garage.document, "add_to_garden", { kind: "driveway" });
     const seen = gardenSummary(level(drive.document));
-    expect(seen).toMatchObject({ streetSide: "south", automaticTerrace: false, automaticDrive: false });
+    expect(seen).toMatchObject({ automaticTerrace: false, automaticDrive: false });
     expect(seen.items!.map((i) => [i.kind, i.side])).toEqual([["patio", "north"], ["detached garage", "east"], ["driveway", "east"]].map((x) => expect.arrayContaining([x[0]])));
     const id = seen.items![1].id;
     const moved = changed(drive.document, "update_garden_item", { itemId: id, side: "west", cars: 1 });
@@ -56,7 +56,7 @@ describe("garden tools", () => {
     expect(call(house(), "add_balcony", {})).toMatchObject({ ok: false, message: expect.stringMatching(/upper floor/) });
     const two = apply(house(), { type: "addLevel" });
     const added = changed(two, "add_balcony", { balustrade: "glass" });
-    expect(added.summary).toMatch(/^Added a 2\.8 m balcony on the north side of the first floor, with doors/);
+    expect(added.summary).toBe("Added a 2.8 m balcony on the north side of the first floor, with glass doors onto it.");
     const [b] = Object.values(added.document.levels[1].elements!);
     const wider = changed(added.document, "update_exterior_element", { elementId: b.id, widthM: 4, balustrade: "timber" });
     expect(wider.document.levels[1].elements![b.id]).toMatchObject({ width: 4, balustrade: "timber" });

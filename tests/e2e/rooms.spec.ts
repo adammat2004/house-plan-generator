@@ -231,10 +231,10 @@ test("compares two layouts side by side, zoomed together, and works on the one p
   await page.keyboard.down("Control");
   await page.mouse.wheel(0, -200);
   await page.keyboard.up("Control");
-  const transforms = await page.locator(".plan-compare-stage").evaluateAll((els) => els.map((e) => (e as HTMLElement).style.transform));
-  expect(transforms).toHaveLength(2);
-  expect(transforms[0]).toBe(transforms[1]);
-  expect(transforms[0]).not.toContain("scale(1)");
+  const transforms = () => page.locator(".plan-compare-stage").evaluateAll((els) => els.map((e) => (e as HTMLElement).style.transform));
+  await expect.poll(async () => (await transforms())[0]).not.toContain("scale(1)");
+  expect(await transforms()).toHaveLength(2);
+  await expect.poll(async () => new Set(await transforms()).size).toBe(1);
 
   // Escape goes back to the plan, unchanged.
   await page.keyboard.press("Escape");

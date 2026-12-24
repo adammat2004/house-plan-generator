@@ -172,7 +172,7 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
     const cut = base.cutaway && isTop;
     const m = buildHouseModel(level, { ...base, cutaway: cut, roof: false, dimensions: false, landscape: base.landscape && i === 0, roomLabels: base.roomLabels && isTop, skipElements: true });
     if (i === 0) ground = m;
-    for (const b of m.boxes) boxes.push(z ? { ...b, z0: b.z0 + z } : b);
+    for (const b of m.boxes) boxes.push(z ? { ...b, z0: b.z0 + z, ...(b.kind === "door" && b.wallId && m.externalWallIds?.has(b.wallId) ? { glazed: true } : {}) } : b);
     for (const id of m.externalWallIds ?? []) externalWallIds.add(id);
     for (const f of m.furniture ?? []) furniture.push({ ...f, z: f.z + z });
     const holes = i > 0 ? openings(i) : [];

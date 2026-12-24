@@ -11,6 +11,7 @@ import { analyzeEnvelope } from "../geometry/envelope";
 import { describeOutline } from "../geometry/outlineDescription";
 import { polygonArea } from "../geometry/polygons";
 import type { PlanDocument } from "../plan/types";
+import type { Site } from "../project/site";
 import type { SiteFit } from "../site/fit";
 import { carryExterior, carryInterior } from "./carryOver";
 import { runAll } from "./exteriorTools";
@@ -38,6 +39,8 @@ export interface ReplanRequest {
   brief: HouseBrief;
   sizing?: HouseSizing;
   roofForm?: "flat" | "hipped" | "gabled";
+  /** The plot, so what's in the garden stays on it. */
+  site?: Site;
   change: Omit<RoomsChange, "storeys"> & { storeys?: 1 | 2 | 3 };
   /** Asked for another arrangement of the same rooms. */
   different?: boolean;
@@ -125,7 +128,7 @@ export function replanHouse(request: ReplanRequest): ReplanResult {
       }
       made = raised.document;
     }
-    const outside = carryExterior(document, seatOpenPlans(made, `${prefix}s`), `${prefix}o`, request.roofForm);
+    const outside = carryExterior(document, seatOpenPlans(made, `${prefix}s`), `${prefix}o`, request.roofForm, request.site);
     const inside = carryInterior(document, outside.document, `${prefix}i`, outside.rooms);
     const issues = validateDocument(inside.document);
     if (issues.length) {

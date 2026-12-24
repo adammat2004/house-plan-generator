@@ -95,7 +95,7 @@ export const BAY = { depth: 0.6, angled: 0.45, width: { min: 1.2, max: 2.4 }, si
 /** A garage door for one car, and for two, m. */
 export const GARAGE_DOOR = { single: 2.4, double: 4.8, height: 2.1 } as const;
 
-/** An outside door wider than this is a pair of glass doors, and lights the room behind it, m. */
+/** An outside door wider than this is a pair of glass doors, m. */
 export const GLAZED_DOOR = 1.3;
 
 /** The finishes whose colour can be chosen. */

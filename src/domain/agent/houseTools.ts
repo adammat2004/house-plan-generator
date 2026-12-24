@@ -34,15 +34,16 @@ const input = z.strictObject({
 const replanTool: AgentTool<typeof input> = {
   name: "replan_house",
   description:
-    "Lay the whole house out again from a new list of rooms: a total number of bedrooms or bathrooms, one floor or two, open plan or separate rooms, an added study or utility room, another shape or size. Give only what should change; the other rooms stay on the list. The house's look stays, and wall finishes, window styles, porches, chimneys, dormers, bays, extensions, garages, paint and room names go onto the new layout where they fit. Every room, window and piece of furniture is laid out afresh and gets a new id, so changes to single rooms are lost: for one room use the room tools, and for a floor on top of a house that should otherwise stay as it is use add_floor. The result says what was made, what couldn't be kept and the new ids.",
+    "Lay the whole house out again from a new list of rooms: a total number of bedrooms or bathrooms, one floor or two, open plan or separate rooms, an added study or utility room, another shape or size. Give only what should change; the other rooms stay on the list. The house's look stays, and wall finishes, window styles, porches, chimneys, dormers, balconies, bays, extensions, garages, patios, driveways, paint and room names go onto the new layout where they fit. Every room, window and piece of furniture is laid out afresh and gets a new id, so changes to single rooms are lost: for one room use the room tools, and for a floor on top of a house that should otherwise stay as it is use add_floor. The result says what was made, what couldn't be kept and the new ids.",
   input,
-  run({ document, brief, appearance, sizing, idPrefix }, { targetAreaM2, storeys, differentLayout, ...change }): ToolOutcome {
+  run({ document, brief, appearance, sizing, site, idPrefix }, { targetAreaM2, storeys, differentLayout, ...change }): ToolOutcome {
     const asked = Object.values(change).some((v) => v !== undefined) || targetAreaM2 !== undefined || storeys !== undefined;
     if (!asked && !differentLayout) return { ok: false, code: "invalid", message: "Say what should change about the house." };
     const result = replanHouse({
       document,
       brief,
       sizing,
+      ...(site ? { site } : {}),
       roofForm: appearance.roofForm,
       change: { ...change, ...(targetAreaM2 ? { targetArea: targetAreaM2 } : {}), ...(storeys ? { storeys: storeys as 1 | 2 | 3 } : {}) },
       different: differentLayout,

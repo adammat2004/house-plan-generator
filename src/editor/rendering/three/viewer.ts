@@ -608,10 +608,83 @@ export class HouseViewer {
       this.renderer.domElement.focus();
     }
     this.controls.update();
+    this.revealing = mode !== "walk" && !inside;
     if (this.state) {
       this.light();
       this.highlight();
     }
+  }
+
+  /** The next frame brings every handle of what's picked in the garden out from under the panels. */
+  private revealing = false;
+
+  /** Makes sure what's picked in the garden can be worked on: see `showHandles`. */
+  reveal() {
+    this.revealing = true;
+  }
+
+  /** The part of the view no bar or panel lies over, in its own pixels. */
+  private clearView(): { left: number; right: number; top: number; bottom: number } {
+    const box = this.container.getBoundingClientRect();
+    const view = { left: 0, right: box.width, top: 0, bottom: box.height };
+    for (const el of document.querySelectorAll<HTMLElement>("[data-chrome]")) {
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height || r.right <= box.left || r.left >= box.right || r.bottom <= box.top || r.top >= box.bottom) continue;
+      if (el.dataset.chrome === "left") view.left = Math.max(view.left, r.right - box.left);
+      else if (el.dataset.chrome === "right") view.right = Math.min(view.right, r.left - box.left);
+      else if (el.dataset.chrome === "top") view.top = Math.max(view.top, r.bottom - box.top);
+      else if (el.dataset.chrome === "bottom") view.bottom = Math.min(view.bottom, r.top - box.top);
+    }
+    return view;
+  }
+
+  /**
+   * Steps the camera back and across, looking the same way, until every handle
+   * of the patio, driveway or garage picked stands clear of the bars and panels.
+   * A view that shows them all already is left alone.
+   */
+  private showHandles() {
+    const x = this.overlay.showing;
+    if (x?.kind !== "ground" || this.extensionDrag) return;
+    const EDGE = 28;
+    const view = this.clearView();
+    const [w, h] = [Math.max(this.container.clientWidth, 1), Math.max(this.container.clientHeight, 1)];
+    // Its little bar stands above it, so more is kept clear at the top.
+    const room = { left: view.left + EDGE, right: view.right - EDGE, top: view.top + EDGE + 60, bottom: view.bottom - EDGE };
+    if (room.right - room.left < 80 || room.bottom - room.top < 80) return;
+    const points = Object.values(GRIP_AT).map(([along, out]) => extensionPoint(x, along, out)).map((p) => new THREE.Vector3(p.x, 0, -p.y));
+    if (x.height > 1) points.push(...points.map((p) => p.clone().setY(this.roofTopOf(x.id))));
+    const middle = new THREE.Box3().setFromPoints(points).getCenter(new THREE.Vector3());
+    const [across, up, ahead] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    const shift = (by: THREE.Vector3) => {
+      this.camera.position.add(by);
+      this.controls.target.add(by);
+    };
+    for (let i = 0; i < 30; i++) {
+      this.camera.updateMatrixWorld();
+      this.camera.matrixWorld.extractBasis(across, up, ahead);
+      ahead.negate();
+      const nearest = Math.min(...points.map((p) => p.clone().sub(this.camera.position).dot(ahead)));
+      if (nearest < 2) {
+        this.camera.position.addScaledVector(ahead, nearest - 4);
+        continue;
+      }
+      const seen = points.map((p) => p.clone().project(this.camera)).map((p) => ({ x: ((p.x + 1) / 2) * w, y: ((1 - p.y) / 2) * h }));
+      const [x0, x1] = [Math.min(...seen.map((p) => p.x)), Math.max(...seen.map((p) => p.x))];
+      const [y0, y1] = [Math.min(...seen.map((p) => p.y)), Math.max(...seen.map((p) => p.y))];
+      const depth = middle.clone().sub(this.camera.position).dot(ahead);
+      const over = Math.max((x1 - x0) / (room.right - room.left), (y1 - y0) / (room.bottom - room.top));
+      if (over > 1) {
+        this.camera.position.addScaledVector(ahead, -depth * Math.max(0.03, over - 1));
+        continue;
+      }
+      const dx = x0 < room.left ? room.left - x0 : x1 > room.right ? room.right - x1 : 0;
+      const dy = y0 < room.top ? room.top - y0 : y1 > room.bottom ? room.bottom - y1 : 0;
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) break;
+      const perPixel = (2 * depth * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / h;
+      shift(across.clone().multiplyScalar(-dx * perPixel).addScaledVector(up, dy * perPixel));
+    }
+    this.controls.update();
   }
 
   // ── Input ────────────────────────────────────────────────────────────
@@ -1500,6 +1573,10 @@ export class HouseViewer {
       p.y = EYE;
       this.camera.rotation.set(this.walk.pitch, this.walk.yaw, 0, "YXZ");
     } else this.controls.update();
+    if (this.revealing) {
+      this.revealing = false;
+      this.showHandles();
+    }
     this.overlay.face(this.camera);
     // Gathering a room's light takes longer by choice, and says nothing about how the outside will draw.
     if (this.picture?.shading && this.held.frames < HOLD) {

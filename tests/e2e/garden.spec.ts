@@ -14,6 +14,37 @@ async function pull(page: Page, from: { x: number; y: number }, by: { x: number;
   await page.mouse.up();
 }
 
+/** The handles that can't be grabbed: off the view, or with something over them. */
+const outOfReach = (page: Page) =>
+  page.evaluate(() =>
+    ["bottomLeft", "bottomRight", "left", "right", "front", "back"].filter((grip) => {
+      const at = window.__floorPlanEditor!.handleOnScreen(grip as "front");
+      const top = at && document.elementFromPoint(at.x, at.y);
+      return top?.getAttribute("data-testid") !== `extension-handle-${grip}`;
+    }),
+  );
+
+test("every handle of a driveway, patio and garage can be reached in the view each lands in, and from above", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await freshEditor(page);
+  await createHouse(page, { width: "12", depth: "9" });
+  await page.getByTestId("mode-exterior").click();
+  await expect(page.getByTestId("three-view")).toBeVisible();
+  for (const kind of ["driveway", "patio", "garage"]) {
+    await page.getByTestId(`add-outside-${kind}`).click();
+    await expect(page.getByTestId("ground-settings")).toBeVisible();
+    await expect.poll(() => outOfReach(page), { message: `${kind} as it lands` }).toEqual([]);
+    await page.screenshot({ path: `test-results/visual/handles-${kind}.png` });
+    await page.getByTestId("exterior-view-aerial").click();
+    await expect.poll(() => outOfReach(page), { message: `${kind} from above` }).toEqual([]);
+    await page.screenshot({ path: `test-results/visual/handles-${kind}-aerial.png` });
+    const id = (await one(page, kind)).id;
+    // The middle of a patio is under the eaves from up here; its bar moves it.
+    if (kind !== "patio") expect(await page.evaluate((g) => window.__floorPlanEditor!.partOnScreen(g), id), kind).not.toBeNull();
+    await page.getByTestId("exterior-view-front").click();
+  }
+});
+
 test("a patio, driveway, garage and balcony are added, moved, resized and removed in Exterior", async ({ page }) => {
   await freshEditor(page);
   await createHouse(page, { width: "12", depth: "9" });
@@ -59,14 +90,20 @@ test("a patio, driveway, garage and balcony are added, moved, resized and remove
   await expect(page.getByTestId("outside-terrace")).toHaveCount(0);
 
   // Upstairs, a balcony comes with doors onto it, and both go in one undo.
-  await page.getByTestId("add-outside-balcony").click();
   const upstairs = async () => (await getDoc(page)).levels[1] as unknown as { elements?: Record<string, Element>; openings: Record<string, { kind: string }> };
+  const openings = (await upstairs()).openings;
+  const added = async () => Object.entries((await upstairs()).openings).filter(([id]) => !openings[id]).map(([, o]) => o.kind);
+  await page.getByTestId("add-outside-balcony").click();
   await expect.poll(async () => Object.values((await upstairs()).elements ?? {}).map((e) => e.kind)).toEqual(["balcony"]);
-  expect(Object.values((await upstairs()).openings).map((o) => o.kind)).toEqual(["door"]);
+  expect(await added()).toEqual(["door"]);
   await page.getByTestId("element-balcony").getByText("Glass", { exact: true }).click();
   await expect.poll(async () => Object.values((await upstairs()).elements!)[0]).toMatchObject({ balustrade: "glass" });
   await page.keyboard.press("Control+z");
+  // Removed, its doors go too, and the window they took the place of comes back.
+  await page.getByTestId("delete-element").click();
+  await expect.poll(async () => (await upstairs()).openings).toEqual(openings);
+  await page.keyboard.press("Control+z");
   await page.keyboard.press("Control+z");
   await expect.poll(async () => Object.keys((await upstairs()).elements ?? {}).length).toBe(0);
-  expect(Object.values((await upstairs()).openings)).toEqual([]);
+  expect((await upstairs()).openings).toEqual(openings);
 });

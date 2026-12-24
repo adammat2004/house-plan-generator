@@ -67,6 +67,11 @@ export function lookFrom3d(eye: { x: number; y: number; z: number }, at: { x: nu
   return !!current;
 }
 
+/** Brings the handles of what's picked in the garden into the clear part of the view. */
+export function reveal3d() {
+  current?.reveal();
+}
+
 export function endPartPreview() {
   current?.endPreview();
 }

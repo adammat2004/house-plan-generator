@@ -137,6 +137,7 @@ export class ExtensionOverlay {
   show(x: Handled | null, top = 0) {
     this.shown = x ? { x, top } : null;
     this.group.visible = !!x;
+    this.bar.element.classList.toggle("is-above", x?.kind === "ground");
     if (!x) return;
     const words = { move: `Move the ${x.noun}: drag, or use the arrow keys`, copy: `Copy the ${x.noun}`, remove: `Remove the ${x.noun}` };
     this.row.setAttribute("aria-label", x.noun[0].toUpperCase() + x.noun.slice(1));
@@ -170,11 +171,21 @@ export class ExtensionOverlay {
   /** Keeps the measurements on the side the camera is on. */
   face(camera: THREE.Camera) {
     if (!this.shown) return;
+    if (this.shown.x.kind === "ground") this.liftBar(camera);
     const { along, back } = extensionFrame(this.shown.x);
     const right = (camera.position.x - back.x) * along.x + (-camera.position.z - back.y) * along.y >= 0;
     if (right === this.right) return;
     this.right = right;
     this.draw();
+  }
+
+  /** Over something in the garden the bar stands above its handles as they show from here, so it never lies on one: seen from high up they spread out all round it. */
+  private liftBar(camera: THREE.Camera) {
+    const { x, top } = this.shown!;
+    const middle = extensionPoint(x, 0.5, 0.5);
+    const spots = [new THREE.Vector3(middle.x, Math.max(top, x.height), -middle.y), ...[...this.handles.values()].filter((o) => o.visible).map((o) => o.position)];
+    const height = (p: THREE.Vector3) => p.clone().project(camera).y;
+    this.bar.position.copy(spots.reduce((a, b) => (height(b) > height(a) ? b : a)));
   }
 
   private set(key: string, material: LineMaterial, points: P3[], order: number) {
