@@ -13,6 +13,7 @@ import { suggestRoomName } from "../plan/rooms";
 import { ROOM_TYPES } from "../plan/schema";
 import type { Id, Level, PlanDocument, Point2, Room } from "../plan/types";
 import type { AgentTool, ToolContext, ToolOutcome } from "./types";
+import { PRIVATE_ROOMS, PRIVATE_WINDOW } from "./windowRooms";
 
 /**
  * The built-in tools: room edits, doors and windows, and floors. Each one
@@ -312,19 +313,27 @@ const addRoom = tool({
 
 const addWindow = tool({
   name: "add_window",
-  description: "Add a window to an outside wall of a room, centred in the widest free stretch of that side. Fails if the side isn't an outside wall or has no free stretch.",
-  input: z.object({ roomId: roomIdSchema, side: sideSchema, widthM: z.number().min(0.4).max(3).optional() }),
-  run({ document, idPrefix }, { roomId, side, widthM }) {
+  description: "Add a window to an outside wall of a room, centred in the widest free stretch of that side. Fails if the side isn't an outside wall or has no free stretch. A bathroom, ensuite or WC gets a small, high window; for bigger windows on a side of the house use resize_windows.",
+  input: z.object({
+    roomId: roomIdSchema,
+    side: sideSchema,
+    widthM: z.number().min(0.4).max(3).optional(),
+    bathroomAskedFor: z.boolean().optional().describe("True only when the user asked for a large window in this bathroom by name."),
+  }),
+  run({ document, idPrefix }, { roomId, side, widthM, bathroomAskedFor }) {
     const found = roomOf(document, roomId);
     if (isFailure(found)) return found;
     const { level, room } = found;
+    const small = PRIVATE_ROOMS.has(room.type) && !bathroomAskedFor;
+    if (small && widthM !== undefined && widthM > PRIVATE_WINDOW.max) return fail("private-room", `${room.name} is a ${room.type === "wc" ? "WC" : "bathroom"}, so its windows stay small (up to ${m(PRIVATE_WINDOW.max)} m). Put the large window in a living space, kitchen or bedroom.`);
     const outside = roomWalls(level, roomId).filter((w) => w.side === side && w.external);
     if (!outside.length) return fail("no-outside-wall", `The ${side} side of ${lower(room.name)} isn't an outside wall, so it can't have a window.`);
-    const width = widthM ?? WINDOW_PRESET.width;
+    const width = widthM ?? (small ? PRIVATE_WINDOW.width : WINDOW_PRESET.width);
+    const { height, sillHeight } = small ? PRIVATE_WINDOW : WINDOW_PRESET;
     for (const wall of outside.sort((p, q) => q.to - q.from - (p.to - p.from))) {
       const spot = placeOpening(level, wall.wallId, wall.from, wall.to, width, null);
       if (!spot) continue;
-      const result = runAll(document, [{ type: "addOpening", opening: { id: `${idPrefix}win`, wallId: wall.wallId, kind: "window", offset: spot.offset, width, height: WINDOW_PRESET.height, sillHeight: WINDOW_PRESET.sillHeight } }], idPrefix);
+      const result = runAll(document, [{ type: "addOpening", opening: { id: `${idPrefix}win`, wallId: wall.wallId, kind: "window", offset: spot.offset, width, height, sillHeight } }], idPrefix);
       if (failed(result)) return result;
       return { ok: true, kind: "change", document: result.document, summary: `Added a ${m(width)} m window to the ${side} wall of ${lower(room.name)}.`, roomIds: [roomId] };
     }
@@ -454,7 +463,7 @@ function floorOutcome(floor: FilledFloor, did: string, asked?: number): ToolOutc
 const reportUnsupported = tool({
   name: "report_unsupported",
   description:
-    "Record a part of the user's request that none of your other tools can do, so the user is told plainly. Call it once for each part you can't do (adding or moving single pieces of furniture, exact positions, anything outside the tools), instead of pretending or guessing. Do not use it for a tool that failed in a way you can fix by retrying.",
+    "Record a part of the user's request that none of your other tools can do, so the user is told plainly. Call it once for each part you can't do (exact positions, a stair design, anything outside the tools), instead of pretending or guessing. Do not use it for a tool that failed in a way you can fix by retrying.",
   input: z.object({ request: z.string().min(1).max(200).describe("The part of the request, in the user's words."), reason: z.string().min(1).max(300).describe("Why it can't be done, in plain language.") }),
   run(_context, { request, reason }) {
     return { ok: true, kind: "unsupported", request, reason };

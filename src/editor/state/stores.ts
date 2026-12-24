@@ -713,6 +713,13 @@ export function createEditorActions({ documents, session, project }: EditorStore
    * back and forth with the plan.
    */
   const restoredLooks = new WeakMap<PlanDocument, { before: Appearance; after: Appearance }>();
+  /** The same for the brief, when a new layout came with a new list of rooms. */
+  const changedBriefs = new WeakMap<PlanDocument, { before: HouseBrief; after: HouseBrief }>();
+  /** Puts the brief on the other side of an undone or redone step, unless it has been changed since. */
+  const stepBrief = (plan: PlanDocument, from: "before" | "after") => {
+    const changed = changedBriefs.get(plan);
+    if (changed && project.getState().brief === changed[from]) project.setState((p) => ({ brief: changed[from === "after" ? "before" : "after"], revision: p.revision + 1 }));
+  };
   /** Commits a floor with its new rooms, shows it and says what's on it. */
   const showFilled = (floor: FilledFloor, did: "Added" | "Filled"): CommandResult => {
     const changed = floor.document !== current();
@@ -825,6 +832,7 @@ export function createEditorActions({ documents, session, project }: EditorStore
       const history = undoHistory(state.history);
       const restored = restoredLooks.get(state.history.present);
       if (restored && sameAppearance(lookNow(), restored.after)) putLook(restored.before);
+      stepBrief(state.history.present, "after");
       documents.setState({ history, revision: state.revision + 1, notice: null });
       reconcileSelection(history.present);
       followChange(state.history.present, history.present, "Undone");
@@ -837,6 +845,7 @@ export function createEditorActions({ documents, session, project }: EditorStore
       const history = redoHistory(state.history);
       const restored = restoredLooks.get(history.present);
       if (restored && sameAppearance(lookNow(), restored.before)) putLook(restored.after);
+      stepBrief(history.present, "before");
       documents.setState({ history, revision: state.revision + 1, notice: null });
       reconcileSelection(history.present);
       followChange(state.history.present, history.present, "Redone");
@@ -1187,6 +1196,21 @@ export function createEditorActions({ documents, session, project }: EditorStore
         if (documents.getState().preview) documents.setState({ preview: null });
         session.setState({ show3d, tool: "select", hover: null, drag: null, wallDraft: null, openingDraft: null, furnitureDraft: null, stairsDraft: null, outlineDraft: null, snap: null });
       } else session.setState({ show3d });
+    },
+
+    /**
+     * Puts a whole new plan in place of this one and, when it was made for a
+     * different list of rooms, the brief with it: one step, which Undo and
+     * Redo take both ways together.
+     */
+    replaceDesign(document: PlanDocument, brief?: HouseBrief): CommandResult {
+      const result = this.dispatch({ type: "replaceDocument", document });
+      if (!result.ok || !brief) return result;
+      const before = project.getState().brief;
+      this.setBrief(brief);
+      const after = project.getState().brief;
+      if (after !== before) changedBriefs.set(current(), { before, after });
+      return result;
     },
 
     /** Switches between sizing houses from the rooms and using the user's own house. */
