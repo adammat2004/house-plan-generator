@@ -11,6 +11,9 @@ import type { StillTarget } from "@/domain/design/renderRequest";
 import { buildBuildingModel, planOf } from "./buildingModel";
 import { ensureFurnitureModels, furnitureModels, furnitureModelsGeneration } from "./furnitureAssets";
 import type { HouseModel } from "./houseModel";
+import { clearGlass, InteriorLook } from "./interiorLook";
+import { buildInteriors, roomAround, type RoomInterior } from "./interiorModel";
+import { buildInteriorScene } from "./interiorScene";
 import { applyLighting, buildHouse, clearGroup, disposeEnvironments, softwareRenderer, TextureCache, type LightTarget } from "./sceneBuilder";
 
 /**
@@ -36,9 +39,12 @@ interface Prepared extends LightTarget {
   key: string;
   group: THREE.Group;
   exposure: number;
+  rooms: RoomInterior[];
 }
 
 const CACHE_SIZE = 3;
+const LIGHT = { lighting: "midday", sky: "clear", shadows: true, sunAzimuth: 0 } as const;
+let look: InteriorLook | null = null;
 const textures = new TextureCache();
 let renderer: THREE.WebGLRenderer | null = null;
 let unavailable = false;
@@ -94,23 +100,16 @@ function prepare(plan: PlanDocument, appearance: Appearance, mode: StillView["ki
   // From above the roof comes off, to see into the rooms.
   const model = buildBuildingModel(plan, { cutaway: false, roof: mode !== "aerial", dimensions: false, landscape: true, furniture: true, roofForm: appearance.roofForm, roofPitch: effectiveRoofPitch(appearance), ...(appearance.gableFacing ? { gableFacing: appearance.gableFacing } : {}) });
   buildHouse(group, model, { appearance, ground: "lawn", landscape: true, labels: false }, textures, furnitureModels);
+  let rooms: RoomInterior[] = [];
   if (interior) {
-    // A plain white ceiling on every floor, as rooms have, and none over the garden.
-    const paint = new THREE.MeshStandardMaterial({ color: "#f4f2ee", roughness: 0.95 });
-    for (const { rect: o, z } of model.ceilings ?? model.slabs.map((rect) => ({ rect, z: model.wallHeight }))) {
-      const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(o.maxX - o.minX, o.maxY - o.minY), paint);
-      ceiling.rotation.x = Math.PI / 2;
-      ceiling.position.set((o.minX + o.maxX) / 2, z - 0.002, -(o.minY + o.maxY) / 2);
-      group.add(ceiling);
-    }
+    // Ceilings on every floor, trims, rugs, curtains and lamps, as in the live view.
+    rooms = buildInteriors(plan);
+    const ceilings = model.ceilings ?? model.slabs.map((rect) => ({ rect, z: model.wallHeight }));
+    group.add(buildInteriorScene(rooms, ceilings, { style: appearance.interiorStyle, furnished: true, detail: textures.detail }, textures).group);
+    clearGlass(group, true);
   }
-  const entry: Prepared = { plan, model, key, group, scene, renderer: r, hemi, sun, nightLights, exposure: 1 };
-  // Inside, the roof would shade every room from the sun; light rooms evenly instead.
-  applyLighting(entry, model, { lighting: "midday", sky: "clear", shadows: !interior, sunAzimuth: 0 }, textures);
-  if (interior) {
-    hemi.intensity *= 1.6;
-    r.toneMappingExposure = 1.15;
-  }
+  const entry: Prepared = { plan, model, key, group, scene, renderer: r, hemi, sun, nightLights, exposure: 1, rooms };
+  applyLighting(entry, model, LIGHT, textures);
   entry.exposure = r.toneMappingExposure;
   prepared.push(entry);
   while (prepared.length > CACHE_SIZE) {
@@ -163,7 +162,8 @@ function draw(source: Level | PlanDocument, view: StillView, opts: StillOptions)
   if (!r) return null;
   const plan = planOf(source);
   try {
-    const { scene, exposure, model } = prepare(plan, opts.appearance, view.kind, r);
+    const entry = prepare(plan, opts.appearance, view.kind, r);
+    const { scene, exposure, model } = entry;
     const pose = poseFor(plan, model, view, opts.width / opts.height);
     if (!pose) return null;
     r.toneMappingExposure = exposure;
@@ -171,6 +171,14 @@ function draw(source: Level | PlanDocument, view: StillView, opts: StillOptions)
     camera.position.set(pose.eye.x, pose.eye.z, -pose.eye.y);
     camera.lookAt(pose.target.x, pose.target.z, -pose.target.y);
     r.setSize(opts.width, opts.height, false);
+    if (view.kind === "room") {
+      // Each room by the light of its own windows.
+      applyLighting(entry, model, LIGHT, textures);
+      look ??= new InteriorLook(r);
+      scene.add(look.group);
+      look.enter(entry, roomAround(entry.rooms, pose.eye, pose.eye.z), LIGHT);
+      if (textures.detail && !look.failed && look.render(scene, camera)) return r.domElement;
+    }
     r.render(scene, camera);
     return r.domElement;
   } catch {
@@ -207,6 +215,8 @@ export function disposeStills() {
     clearGroup(p.nightLights, textures);
   }
   prepared = [];
+  look?.dispose();
+  look = null;
   if (renderer) disposeEnvironments(renderer);
   renderer?.dispose();
   renderer = null;

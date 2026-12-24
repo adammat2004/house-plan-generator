@@ -32,13 +32,14 @@ const PLAN_FIXED: Record<Exclude<FurnitureMaterial, Styled>, string> = {
   leaf: "#b7c99a",
 };
 
-const MODEL: Record<InteriorStyle, Record<Exclude<Styled, "rug">, string>> = {
-  warm_minimal: { wood: "#a9825a", fabric: "#b9b2a6", cushion: "#cec7ba", duvet: "#b9c6cf" },
-  modern: { wood: "#7d6a5a", fabric: "#8f9498", cushion: "#aeb2b5", duvet: "#c3c8cc" },
-  scandinavian: { wood: "#c9a97f", fabric: "#c4c3bc", cushion: "#d8d7d0", duvet: "#c8d3da" },
-  industrial: { wood: "#6f5238", fabric: "#6d6c68", cushion: "#8d8b85", duvet: "#a3a19b" },
-  farmhouse: { wood: "#94704b", fabric: "#c2b49c", cushion: "#d6ccb8", duvet: "#aebfcc" },
-  coastal: { wood: "#c2aa86", fabric: "#a9bac4", cushion: "#cbd6dc", duvet: "#a9c1d3" },
+/** 3D colours; "cabinet" is the fronts of kitchen units and wardrobes, and "curtain" the window dressings. */
+const MODEL: Record<InteriorStyle, Record<Styled | "cabinet" | "curtain", string>> = {
+  warm_minimal: { wood: "#a9825a", fabric: "#b9b2a6", cushion: "#cec7ba", duvet: "#b9c6cf", rug: "#d8cbb6", cabinet: "#c8bda9", curtain: "#e3dacb" },
+  modern: { wood: "#7d6a5a", fabric: "#8f9498", cushion: "#aeb2b5", duvet: "#c3c8cc", rug: "#b9b7b3", cabinet: "#5d646a", curtain: "#c9cbcc" },
+  scandinavian: { wood: "#c9a97f", fabric: "#c4c3bc", cushion: "#d8d7d0", duvet: "#c8d3da", rug: "#dcd9d0", cabinet: "#dfe0d9", curtain: "#ebe8e0" },
+  industrial: { wood: "#6f5238", fabric: "#6d6c68", cushion: "#8d8b85", duvet: "#a3a19b", rug: "#8f8272", cabinet: "#43484b", curtain: "#a8a49b" },
+  farmhouse: { wood: "#94704b", fabric: "#c2b49c", cushion: "#d6ccb8", duvet: "#aebfcc", rug: "#c4ad8c", cabinet: "#8f9c86", curtain: "#ddd2bd" },
+  coastal: { wood: "#c2aa86", fabric: "#a9bac4", cushion: "#cbd6dc", duvet: "#a9c1d3", rug: "#cfd3cd", cabinet: "#8ea5b2", curtain: "#dfe6e8" },
 };
 
 const planFills = new Map<InteriorStyle, Record<FurnitureMaterial, string>>();
