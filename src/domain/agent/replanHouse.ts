@@ -6,12 +6,15 @@ import type { PlotLimits } from "../design/footprint";
 import type { PlanCandidate, PlanningResult } from "../design/planner";
 import { repeats } from "../design/select/pick";
 import { planLayouts } from "../design/stripPlanner";
+import { houseOutline } from "../exterior/extensions";
 import { analyzeEnvelope } from "../geometry/envelope";
 import { describeOutline } from "../geometry/outlineDescription";
+import { polygonArea } from "../geometry/polygons";
 import type { PlanDocument } from "../plan/types";
 import type { SiteFit } from "../site/fit";
 import { carryExterior, carryInterior } from "./carryOver";
 import { runAll } from "./exteriorTools";
+import { missingFurniture, seatOpenPlans } from "./seating";
 import { briefForChange, countRooms, picksOfHouse, type RoomCounts, type RoomsChange } from "./houseRooms";
 
 /**
@@ -60,6 +63,11 @@ const LAYOUTS = 3;
 /** Rooms added downstairs when a two-storey house needs one more there to stand up, with how they're said. */
 const FILLERS: ReadonlyArray<[RoomPick, string]> = [["utility", "A utility room"], ["office", "An office"]];
 
+/** A house longer than this many times its width is mostly corridor. */
+const LONG = 1.8;
+/** How much smaller a house has to get for a room nobody asked for to be worth adding. */
+const WORTH_A_ROOM = 0.8;
+
 const fail = (code: string, message: string): ReplanResult => ({ ok: false, code, message });
 
 export function replanHouse(request: ReplanRequest): ReplanResult {
@@ -82,15 +90,19 @@ export function replanHouse(request: ReplanRequest): ReplanResult {
   const source = bare.ok ? bare.document : document;
   let attempt = planFor(source, planned, request, change.shape);
   let added: RoomPick | null = null;
-  if (!attempt.candidates.length && storeys > 1) {
-    // An open plan alone can be too little to stand a floor of bedrooms on; one more room downstairs often settles it.
+  if (storeys > 1 && (!attempt.candidates.length || sprawls(attempt.candidates[0].document))) {
+    // An open plan alone can be too little to stand a floor of bedrooms on, or only as one long, thin house;
+    // one more room downstairs often settles it.
+    const alone = attempt.candidates[0]?.document;
+    let smallest = alone ? groundArea(alone) * WORTH_A_ROOM : Infinity;
     for (const [room, name] of FILLERS) {
       if (planned.rooms?.[room]) continue;
       const fuller = planFor(source, withPicks(planned, { ...planned.rooms, [room]: 1 }), request, change.shape);
-      if (!fuller.candidates.length) continue;
-      attempt = { ...fuller, notes: [...fuller.notes, `${name} is added downstairs: without it the ground floor is too small to carry the bedrooms.`] };
+      if (!fuller.candidates.length || groundArea(fuller.candidates[0].document) >= smallest) continue;
+      smallest = groundArea(fuller.candidates[0].document);
+      const without = alone ? `the house would be ${houseSize(alone)}` : "the ground floor is too small to carry the bedrooms";
+      attempt = { ...fuller, notes: [...fuller.notes, `${name} is added downstairs: without it ${without}.`] };
       added = room;
-      break;
     }
   }
   if (!attempt.candidates.length) return fail("does-not-fit", attempt.message);
@@ -113,14 +125,14 @@ export function replanHouse(request: ReplanRequest): ReplanResult {
       }
       made = raised.document;
     }
-    const outside = carryExterior(document, made, `${prefix}o`, request.roofForm);
+    const outside = carryExterior(document, seatOpenPlans(made, `${prefix}s`), `${prefix}o`, request.roofForm);
     const inside = carryInterior(document, outside.document, `${prefix}i`, outside.rooms);
     const issues = validateDocument(inside.document);
     if (issues.length) {
       problem = issues[0].message;
       continue;
     }
-    const lost = [...house.unplanned.map((r) => `the ${r.name.toLowerCase()} (layouts can't include one)`), ...outside.lost, ...inside.lost];
+    const lost = [...house.unplanned.map((r) => `the ${r.name.toLowerCase()} (layouts can't include one)`), ...outside.lost, ...inside.lost, ...missingFurniture(document, inside.document)];
     if (best && best.lost <= lost.length) continue;
     best = {
       lost: lost.length,
@@ -165,6 +177,17 @@ function planFor(source: PlanDocument, brief: HouseBrief, request: ReplanRequest
     message = made.issues[0]?.message ?? message;
   }
   return { candidates: [], notes, message: message || "No layout fits these rooms." };
+}
+
+/** The ground a house's own ground floor covers, m². */
+export function groundArea(document: PlanDocument): number {
+  const outline = houseOutline(document.levels[0]);
+  return outline ? polygonArea({ outer: outline.ring, holes: [] }) : 0;
+}
+
+function sprawls(document: PlanDocument): boolean {
+  const env = analyzeEnvelope(document.levels[0]);
+  return env.ok && Math.max(env.info.width, env.info.depth) > LONG * Math.min(env.info.width, env.info.depth);
 }
 
 /** The outside size of a house's own ground floor, in words. */

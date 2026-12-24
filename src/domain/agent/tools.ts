@@ -12,6 +12,8 @@ import { levelIndex, levelOf, levelView, spliceLevel, storeyName } from "../plan
 import { suggestRoomName } from "../plan/rooms";
 import { ROOM_TYPES } from "../plan/schema";
 import type { Id, Level, PlanDocument, Point2, Room } from "../plan/types";
+import type { HouseBrief } from "../brief/schema";
+import { briefForChange, picksOfHouse } from "./houseRooms";
 import type { AgentTool, ToolContext, ToolOutcome } from "./types";
 import { PRIVATE_ROOMS, PRIVATE_WINDOW } from "./windowRooms";
 
@@ -416,13 +418,13 @@ const mergeRooms = tool({
 const addFloor = tool({
   name: "add_floor",
   description:
-    "Add a new top floor over the floor below, laid out with bedrooms, bathrooms and a landing, furnished, with stairs up to it and windows lined up over those below. The rooms downstairs stay as they are. When the user wants a total number of bedrooms, pass `bedrooms` as that total less the bedrooms the house already has. `empty` leaves it bare, with no rooms or stairs, only when the user asks for that. A house has at most three floors. The result says exactly which rooms were made.",
+    "Add a new top floor over the floor below, laid out with bedrooms, bathrooms and a landing, furnished, with stairs up to it and windows lined up over those below. The rooms downstairs stay as they are. For a total for the whole house (\"make it five bedrooms over two floors\") use replan_house, not this. When the user asks for a floor and also gives a total, pass `bedrooms` as that total less the bedrooms the house already has. `empty` leaves it bare, with no rooms or stairs, only when the user asks for that. A house has at most three floors. The result says exactly which rooms were made.",
   input: z.object({
     name: z.string().trim().min(1).max(80).optional(),
     bedrooms: z.number().int().min(1).max(6).optional().describe("How many bedrooms the new floor should have. Leave out unless the user gave a number."),
     empty: z.boolean().optional(),
   }),
-  run({ document, idPrefix }, { name, bedrooms, empty }) {
+  run({ document, brief, idPrefix }, { name, bedrooms, empty }) {
     if (empty) {
       const result = runAll(document, [{ type: "addLevel", ...(name ? { name } : {}) }], idPrefix);
       if (failed(result)) return result;
@@ -430,7 +432,7 @@ const addFloor = tool({
     }
     const added = addFilledFloor(document, idPrefix, { name, bedrooms });
     if (!added.ok) return fail(added.issues[0]?.code ?? "invalid", added.issues.map((issue) => issue.message).join(" "));
-    return floorOutcome(added, "Added", bedrooms);
+    return floorOutcome(added, "Added", brief, bedrooms);
   },
 });
 
@@ -438,18 +440,18 @@ const fillFloor = tool({
   name: "fill_floor",
   description: "Lay out rooms, stairs and furniture on the top floor when it is still empty (one room and no inside walls). To add a new floor use add_floor instead, which already comes with rooms.",
   input: z.object({ bedrooms: z.number().int().min(1).max(6).optional().describe("How many bedrooms it should have. Leave out unless the user gave a number.") }),
-  run({ document, idPrefix }, { bedrooms }) {
+  run({ document, brief, idPrefix }, { bedrooms }) {
     const top = document.levels[document.levels.length - 1];
     if (document.levels.length < 2) return fail("invalid", "The house has only a ground floor. add_floor adds one with rooms.");
     if (!isBareFloor(top)) return fail("invalid", `The ${lower(top.name)} already has rooms or furniture on it.`);
     const filled = fillTopFloor(document, idPrefix, { bedrooms });
     if (!filled.filled) return fail("does-not-fit", `There's no space for stairs up to the ${lower(top.name)} with rooms round them.`);
-    return floorOutcome(filled, "Filled", bedrooms);
+    return floorOutcome(filled, "Filled", brief, bedrooms);
   },
 });
 
 /** What a floor was given, with the bedroom count when someone asked for one. */
-function floorOutcome(floor: FilledFloor, did: string, asked?: number): ToolOutcome {
+function floorOutcome(floor: FilledFloor, did: string, brief: HouseBrief, asked?: number): ToolOutcome {
   const level = floor.document.levels[levelIndex(floor.document, floor.levelId)];
   const name = lower(level.name);
   if (!floor.filled) return { ok: true, kind: "change", document: floor.document, summary: `Added an empty ${name}: there's no space for stairs up to it with rooms round them, so it has no rooms or stairs yet.`, roomIds: [] };
@@ -457,7 +459,11 @@ function floorOutcome(floor: FilledFloor, did: string, asked?: number): ToolOutc
   const made = bedroomsOf(level);
   const total = floor.document.levels.reduce((sum, l) => sum + bedroomsOf(l), 0);
   const short = asked && made !== asked ? ` ${asked} bedroom${asked === 1 ? " was" : "s were"} asked for on it, but ${made} is what fits its shape.` : "";
-  return { ok: true, kind: "change", document: floor.document, summary: `${did} the ${name}: ${filledText(floor)}${short} The house now has ${total} bedroom${total === 1 ? "" : "s"}.`, roomIds: Object.keys(level.rooms) };
+  // The walls below may have facings of their own, which stay theirs.
+  const below = floor.document.levels[levelIndex(floor.document, floor.levelId) - 1];
+  const facings = (l: Level) => l.envelope.wallIds.some((id) => l.walls[id]?.finish);
+  const plain = below && facings(below) && !facings(level) ? " Its outside walls have the house's main finish, not the ones chosen for walls below." : "";
+  return { ok: true, kind: "change", document: floor.document, brief: briefForChange(brief, picksOfHouse(floor.document).picks, { storeys: 2 }), summary: `${did} the ${name}: ${filledText(floor)}${short} The house now has ${total} bedroom${total === 1 ? "" : "s"}.${plain}`, roomIds: Object.keys(level.rooms) };
 }
 
 const reportUnsupported = tool({

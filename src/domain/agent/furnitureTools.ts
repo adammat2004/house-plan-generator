@@ -4,7 +4,9 @@ import { COLOURED_PART, FURNITURE_CATALOG, FURNITURE_LIMITS, hasWorktop } from "
 import { toFurniture } from "../furniture/furnish";
 import { backDirection } from "../furniture/geometry";
 import { best, freeSpots, furnitureInRoom, occupy, roomContext, wallSpots, type Placement, type RoomContext } from "../furniture/layout";
+import { rearSideOf } from "../exterior/facing";
 import type { EnvelopeSide } from "../geometry/envelope";
+import { OPPOSITE_SIDE } from "../geometry/outline";
 import { levelKeepOut } from "../geometry/stairs";
 import { levelOf } from "../plan/levels";
 import { FURNITURE_COLOURS, FURNITURE_KINDS, WORKTOP_MATERIALS } from "../plan/schema";
@@ -26,6 +28,7 @@ const fail = (code: string, message: string): ToolOutcome => ({ ok: false, code,
 const roomIdSchema = z.string().min(1).describe("A room id exactly as it appears in the plan summary.");
 const kindSchema = z.enum(FURNITURE_KINDS).describe("sofa_3 is a three-seat sofa and sofa_2 a two-seat one; dining sets come with their chairs.");
 const sideSchema = z.enum(["north", "south", "east", "west"]).optional().describe("The side of the room to put it at, only when the user says where. North is the top of the plan.");
+const facingSchema = z.enum(["north", "south", "east", "west"]).optional().describe("Which way the front of a sofa, armchair or TV unit should look, only when the user says. 'Facing the garden' is the side away from the summary's streetSide.");
 
 const labelOf = (kind: FurnitureKind) => FURNITURE_CATALOG[kind].label.replace(/^(?!TV)./, (c) => c.toLowerCase());
 const counted = (kind: FurnitureKind, n: number) => (n === 1 ? `${/^[aeiou]/.test(labelOf(kind)) ? "an" : "a"} ${labelOf(kind)}` : `${n} × ${labelOf(kind)}`);
@@ -45,10 +48,33 @@ const FACING: Partial<Record<FurnitureKind, FurnitureKind[]>> = { sofa_3: ["tv_u
 /** Pieces usually against a wall that also stand well in the middle of a large room. */
 const STANDS_FREE: ReadonlySet<FurnitureKind> = new Set(["sofa_3", "sofa_2"]);
 const OUT: Record<EnvelopeSide, { x: number; y: number }> = { north: { x: 0, y: 1 }, south: { x: 0, y: -1 }, east: { x: 1, y: 0 }, west: { x: -1, y: 0 } };
+/** The side a piece's front looks to. */
+function frontOf(rotation: FurnitureRotation): EnvelopeSide {
+  const back = backDirection(rotation);
+  return back.y > 0.5 ? "south" : back.y < -0.5 ? "north" : back.x > 0.5 ? "west" : "east";
+}
+/** Pieces with a front worth telling the user about. */
+const HAS_FRONT: ReadonlySet<FurnitureKind> = new Set(["sofa_3", "sofa_2", "armchair", "tv_unit"]);
+/** "facing east, the garden side". */
+function facingText(level: Level, item: Furniture): string {
+  if (!HAS_FRONT.has(item.kind)) return "";
+  const front = frontOf(item.rotation);
+  const rear = rearSideOf(level);
+  return `, facing ${front}${front === rear ? ", the garden side" : front === OPPOSITE_SIDE[rear] ? ", the street side" : ""}`;
+}
 const TURNS: FurnitureRotation[] = [0, 90, 180, 270];
 
-/** The best place for one piece, or null when it doesn't fit anywhere (on that side). */
-function spotFor(ctx: RoomContext, standing: Furniture[], kind: FurnitureKind, side: EnvelopeSide | undefined, width?: number): Placement | null {
+interface Wish {
+  side?: EnvelopeSide;
+  /** The way its front looks. */
+  facing?: EnvelopeSide;
+  width?: number;
+  /** Pieces to keep well clear of. */
+  awayFrom?: Furniture[];
+}
+
+/** The best place for one piece, or null when it doesn't fit anywhere (on that side, facing that way). */
+export function spotFor(ctx: RoomContext, standing: Furniture[], kind: FurnitureKind, { side, facing, width, awayFrom: avoid = [] }: Wish): Placement | null {
   const find = (kinds: FurnitureKind[] | undefined) => kinds?.map((k) => standing.find((f) => f.kind === k)).find(Boolean);
   const near = find(NEAR[kind]);
   const opposite = find(FACING[kind]);
@@ -64,6 +90,7 @@ function spotFor(ctx: RoomContext, standing: Furniture[], kind: FurnitureKind, s
   const score = (p: Placement) => {
     const back = backDirection(p.rotation);
     let s = -awayFrom(p) * 2;
+    if (avoid.length) s += Math.min(...avoid.map((f) => dist(p, f.position)));
     if (near) s -= dist(p, near.position);
     if (opposite) {
       const theirs = backDirection(opposite.rotation);
@@ -75,14 +102,15 @@ function spotFor(ctx: RoomContext, standing: Furniture[], kind: FurnitureKind, s
     return s;
   };
   const size = width ? { width } : {};
+  const faces = (p: Placement) => !facing || frontOf(p.rotation) === facing;
   if (FURNITURE_CATALOG[kind].placement === "wall") {
-    const spots = wallSpots(ctx, kind, size).filter((s) => !side || against(s));
+    const spots = wallSpots(ctx, kind, size).filter((s) => (!side || against(s)) && faces(s));
     const spot = best(spots, (s) => score(s) - (s.edge.hasDoor ? 3 : 0) + (s.flush && !near && !opposite ? 0.5 : 0) - s.offCentre * (near || opposite ? 0 : 0.1));
     if (spot || side || !STANDS_FREE.has(kind)) return spot;
-    return best(freeSpots(ctx, kind, TURNS, size, 0.2), score);
+    return best(freeSpots(ctx, kind, TURNS, size, 0.2).filter(faces), score);
   }
   const half = { x: (b.maxX - b.minX) / 2, y: (b.maxY - b.minY) / 2 };
-  const spots = freeSpots(ctx, kind, kind === "armchair" ? TURNS : [0, 90], size).filter((p) => !side || awayFrom(p) <= (side === "north" || side === "south" ? half.y : half.x));
+  const spots = freeSpots(ctx, kind, kind === "armchair" ? TURNS : [0, 90], size).filter((p) => (kind !== "armchair" || faces(p)) && (!side || awayFrom(p) <= (side === "north" || side === "south" ? half.y : half.x)));
   // Plants belong in corners, the rest toward the middle.
   return best(spots, (p) => score(p) + (near ? 0 : (kind === "plant" ? 0.3 : -0.3) * dist(p, middle)));
 }
@@ -109,11 +137,12 @@ const addFurniture = tool({
     kind: kindSchema,
     count: z.number().int().min(1).max(6).optional(),
     side: sideSchema,
+    facing: facingSchema,
     widthM: z.number().min(FURNITURE_LIMITS.minSize).max(FURNITURE_LIMITS.maxSize).optional().describe("Only for a length the user gives, such as 3 m of kitchen units."),
     colour: z.enum(FURNITURE_COLOURS).optional(),
     worktop: z.enum(WORKTOP_MATERIALS).optional(),
   }),
-  run({ document, idPrefix }, { roomId, kind, count = 1, side, widthM, colour, worktop }) {
+  run({ document, idPrefix }, { roomId, kind, count = 1, side, facing, widthM, colour, worktop }) {
     const found = roomWith(document, roomId);
     if (!found) return missing(roomId);
     const { level, room, items } = found;
@@ -124,18 +153,18 @@ const addFurniture = tool({
     const standing = [...items];
     const made: Furniture[] = [];
     while (made.length < count) {
-      const spot = spotFor(ctx, standing, kind, side, widthM);
+      const spot = spotFor(ctx, standing, kind, { side, facing, width: widthM });
       if (!spot) break;
       occupy(ctx, spot);
       const item: Furniture = { ...toFurniture(spot, `${idPrefix}f${made.length}`), ...(colour ? { colour } : {}), ...(worktop ? { top: worktop } : {}) };
       made.push(item);
       standing.push(item);
     }
-    if (!made.length) return fail("no-space", `There's no free spot for a ${labelOf(kind)}${side ? ` on the ${side} side` : ""} in ${room.name} that keeps its doors and walkways clear. ${holds(items)}`);
+    if (!made.length) return fail("no-space", `There's no free spot for a ${labelOf(kind)}${side ? ` on the ${side} side` : ""}${facing ? ` facing ${facing}` : ""} in ${room.name} that keeps its doors and walkways clear. ${holds(items)}`);
     const result = runAll(document, made.map((item): PlanCommand => ({ type: "addFurniture", item, levelId: level.id })), idPrefix);
     if (!result.ok) return result;
     const short = made.length < count ? ` Only ${made.length} of ${count} fit.` : "";
-    return { ok: true, kind: "change", document: result.document, summary: `Put ${counted(kind, made.length)} in ${room.name}${side ? `, on the ${side} side` : ""}.${short}`, roomIds: [roomId] };
+    return { ok: true, kind: "change", document: result.document, summary: `Put ${counted(kind, made.length)} in ${room.name}${side ? `, on the ${side} side` : ""}${made.length === 1 ? facingText(level, made[0]) : ""}.${short}`, roomIds: [roomId] };
   },
 });
 
@@ -158,9 +187,9 @@ const removeFurniture = tool({
 const moveFurniture = tool({
   name: "move_furniture",
   description: "Move a piece of furniture to another side of its room, or into another room. It keeps its size and colour, and the tool finds the spot.",
-  input: z.object({ roomId: roomIdSchema, kind: kindSchema, side: sideSchema, toRoomId: roomIdSchema.optional() }),
-  run({ document, idPrefix }, { roomId, kind, side, toRoomId }) {
-    if (!side && !toRoomId) return fail("invalid", "Give the side to move it to, another room, or both.");
+  input: z.object({ roomId: roomIdSchema, kind: kindSchema, side: sideSchema, facing: facingSchema, toRoomId: roomIdSchema.optional() }),
+  run({ document, idPrefix }, { roomId, kind, side, facing, toRoomId }) {
+    if (!side && !facing && !toRoomId) return fail("invalid", "Give the side to move it to, the way it should face, another room, or more than one of those.");
     const found = roomWith(document, roomId);
     if (!found) return missing(roomId);
     const item = found.items.find((f) => f.kind === kind);
@@ -168,8 +197,8 @@ const moveFurniture = tool({
     const target = toRoomId ? roomWith(document, toRoomId) : found;
     if (!target) return missing(toRoomId!);
     const ctx = roomContext(target.level, target.room.id, new Set([item.id]), levelKeepOut(document, target.level.id));
-    const spot = ctx && spotFor(ctx, target.items.filter((f) => f.id !== item.id), kind, side, item.width);
-    if (!spot) return fail("no-space", `There's no free spot for it${side ? ` on the ${side} side` : ""} in ${target.room.name}. ${holds(target.items)}`);
+    const spot = ctx && spotFor(ctx, target.items.filter((f) => f.id !== item.id), kind, { side, facing, width: item.width });
+    if (!spot) return fail("no-space", `There's no free spot for it${side ? ` on the ${side} side` : ""}${facing ? ` facing ${facing}` : ""} in ${target.room.name}. ${holds(target.items)}`);
     const moved: Furniture = { ...item, id: `${idPrefix}moved`, position: spot.position, rotation: spot.rotation };
     const result = runAll(
       document,
@@ -180,7 +209,7 @@ const moveFurniture = tool({
       idPrefix,
     );
     if (!result.ok) return result;
-    return { ok: true, kind: "change", document: result.document, summary: `Moved the ${labelOf(kind)} ${toRoomId ? `from ${found.room.name} to ${target.room.name}` : `in ${found.room.name}`}${side ? `, to the ${side} side` : ""}.`, roomIds: [...new Set([roomId, target.room.id])] };
+    return { ok: true, kind: "change", document: result.document, summary: `Moved the ${labelOf(kind)} ${toRoomId ? `from ${found.room.name} to ${target.room.name}` : `in ${found.room.name}`}${side ? `, to the ${side} side` : ""}${facingText(target.level, moved)}.`, roomIds: [...new Set([roomId, target.room.id])] };
   },
 });
 

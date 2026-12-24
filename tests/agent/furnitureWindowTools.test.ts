@@ -58,7 +58,7 @@ describe("furniture tools", () => {
     expect(backDirection(s.rotation)).toEqual({ x: 1, y: 0 });
     expect(s.colour).toBe("sage");
     expect(Math.hypot(s.position.x - c.position.x, s.position.y - c.position.y)).toBeLessThan(1.6);
-    expect(sofa.summary).toBe("Put a three-seat sofa in Living Room.");
+    expect(sofa.summary).toBe("Put a three-seat sofa in Living Room, facing west.");
   });
 
   it("adds several, moves one to another side or room, and takes them out", () => {
@@ -79,6 +79,18 @@ describe("furniture tools", () => {
     expect(call(doc, "add_furniture", { roomId: bath, kind: "car" })).toMatchObject({ ok: false, code: "no-space" });
     expect(call(doc, "remove_furniture", { roomId: bath, kinds: ["bath"] })).toMatchObject({ ok: false, code: "no-furniture" });
     expect(call(doc, "add_furniture", { roomId: bath, kind: "toilet", colour: "red" })).toMatchObject({ ok: false, code: "invalid" });
+  });
+});
+
+describe("which way furniture faces", () => {
+  it("turns a sofa the way that was asked, and says so", () => {
+    const { doc, living } = house();
+    const out = changed(call(doc, "add_furniture", { roomId: living, kind: "sofa_3", facing: "north" }));
+    const [sofa] = furnitureInRoom(level(out.document), living);
+    expect(backDirection(sofa.rotation).y).toBeCloseTo(-1);
+    expect(out.summary).toContain("facing north, the garden side");
+    const turned = changed(call(out.document, "move_furniture", { roomId: living, kind: "sofa_3", facing: "east" }));
+    expect(turned.summary).toContain("facing east");
   });
 });
 

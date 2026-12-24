@@ -5,9 +5,12 @@ import { countRooms, picksOfHouse, setPicks } from "@/domain/agent/houseRooms";
 import { houseTools } from "@/domain/agent/houseTools";
 import { roomTools } from "@/domain/agent/roomTools";
 import { builtinTools } from "@/domain/agent/tools";
+import { missingFurniture } from "@/domain/agent/seating";
 import type { ToolContext, ToolOutcome } from "@/domain/agent/types";
 import { DEFAULT_BRIEF, normaliseBrief, type HouseBrief } from "@/domain/brief/schema";
 import { validateDocument } from "@/domain/commands";
+import { furnitureIssues } from "@/domain/furniture/issues";
+import { furnitureInRoom } from "@/domain/furniture/layout";
 import { describeOutline } from "@/domain/geometry/outlineDescription";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
 import type { PlanDocument, RoomType } from "@/domain/plan/types";
@@ -138,6 +141,38 @@ describe("replan_house", () => {
     const pinned = apply(doc, { type: "updateRoom", roomId: roomOf(doc, "primary_bedroom").id, changes: { locked: true } });
     expect(call(pinned, "replan_house", { bedrooms: 5 })).toMatchObject({ ok: false, code: "room-pinned" });
     expect(call(doc, "replan_house", {})).toMatchObject({ ok: false, code: "invalid" });
+  });
+
+  it("gives an open plan somewhere to sit, without stretching the house to carry the bedrooms", () => {
+    const doc = made();
+    const out = changed(call(doc, "replan_house", { bedrooms: 5, storeys: 2, rooms: { open_plan: 1 } }));
+    const ground = out.document.levels[0];
+    const open = Object.values(ground.rooms).find((r) => r.type === "kitchen_dining")!;
+    const kinds = furnitureInRoom(ground, open.id).map((f) => f.kind);
+    expect(kinds.some((k) => k === "sofa_3" || k === "sofa_2")).toBe(true);
+    expect(kinds).toEqual(expect.arrayContaining(["kitchen_run", "coffee_table", "tv_unit"]));
+    expect([...furnitureIssues(ground).values()]).toEqual([]);
+    const env = analyzeEnvelope(ground);
+    if (!env.ok) throw new Error("no outline");
+    expect(Math.max(env.info.width, env.info.depth) / Math.min(env.info.width, env.info.depth)).toBeLessThan(1.8);
+    expect(out.summary).toMatch(/The ground floor is smaller: \d+ m², from \d+ m²/);
+    expect(out.summary).toContain("The furniture is laid out afresh.");
+  });
+
+  it("says which main pieces of furniture a new layout has none of", () => {
+    const doc = made();
+    const bare = { ...doc, levels: doc.levels.map((l) => ({ ...l, furniture: {} })) };
+    expect(missingFurniture(doc, bare)).toEqual(expect.arrayContaining(["the sofa", "the dining table"]));
+    expect(missingFurniture(doc, doc)).toEqual([]);
+  });
+
+  it("add_floor moves the brief on, and says when the new walls don't match the ones below", () => {
+    let doc = made();
+    const plain = changed(call(doc, "add_floor", {}));
+    expect(plain.brief).toMatchObject({ storeys: 2, bedrooms: countRooms(plain.document).bedrooms });
+    expect(plain.summary).not.toContain("main finish");
+    doc = changed(call(doc, "set_wall_finish", { side: "south", finish: "stone" })).document;
+    expect(changed(call(doc, "add_floor", {})).summary).toContain("have the house's main finish");
   });
 
   it("turns away a misnamed field instead of planning without it", () => {

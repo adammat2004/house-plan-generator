@@ -26,6 +26,11 @@ the brief throws away everything the person has done to the outside.
   gains that isn't hosted on a wall needs adding to `carryExterior`.
 - The brief changes with the plan, as one step of history. Undo and redo put
   both back.
+- When the rooms asked for only make a house much longer than it is wide, or
+  none at all, one more room downstairs (a utility room or an office) is
+  tried, and the result says it was added and why.
+- An open plan with no sofa gets one after planning (`domain/agent/seating.ts`),
+  giving up the kitchen island if there's only space for one of them.
 - Pinned rooms stop a re-plan, with an answer that says so.
 - `add_floor` still means "another floor on top of this house".
 - `resize_windows` and `add_window` leave bathrooms, WCs and utility rooms

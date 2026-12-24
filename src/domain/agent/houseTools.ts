@@ -3,7 +3,7 @@ import { ROOM_PICKS } from "../brief/rooms";
 import { BRIEF_LIMITS, HOUSE_SHAPES, PREFERENCE_IDS, ROOM_SIZES } from "../brief/schema";
 import { roomList } from "../design/fillFloor";
 import { countRooms, type RoomCounts } from "./houseRooms";
-import { houseSize, replanHouse } from "./replanHouse";
+import { groundArea, houseSize, replanHouse } from "./replanHouse";
 import { planSummary } from "./summary";
 import type { AgentTool, ToolOutcome } from "./types";
 
@@ -11,6 +11,8 @@ import type { AgentTool, ToolOutcome } from "./types";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const rooms = (c: RoomCounts) => [plural(c.bedrooms, "bedroom"), ...(c.bathrooms > c.wcs || !c.wcs ? [plural(c.bathrooms - c.wcs, "bathroom")] : []), ...(c.wcs ? [plural(c.wcs, "WC")] : [])].join(", ");
+/** A change in the ground a house covers worth pointing out. */
+const NOTICEABLE = 1.1;
 const FLOORS = ["", "one floor", "two floors", "three floors"];
 
 // Strict: a misnamed field ("floors") goes back to the model as an error rather than being dropped, which would plan the wrong house.
@@ -51,10 +53,14 @@ const replanTool: AgentTool<typeof input> = {
     const { made, kept, lost } = result;
     const size = houseSize(result.document);
     const short = change.bedrooms !== undefined && made.bedrooms !== change.bedrooms ? ` ${plural(change.bedrooms, "bedroom")} were asked for, but ${made.bedrooms} is what fits.` : "";
+    const [was, is] = [groundArea(document), groundArea(result.document)].map(Math.round);
+    const footprint = is > was * NOTICEABLE ? `The ground floor is bigger: ${is} m², from ${was} m².` : is < was / NOTICEABLE ? `The ground floor is smaller: ${is} m², from ${was} m².` : null;
     const summary = [
       `Laid the house out again: ${rooms(made)} on ${FLOORS[made.storeys]}${size ? `, ${size} outside` : ""} (it had ${rooms(before)} on ${FLOORS[document.levels.length] ?? `${document.levels.length} floors`}).${short}`,
+      ...(footprint ? [footprint] : []),
       ...(kept.length ? [`Kept ${roomList(kept)}.`] : []),
       ...(lost.length ? [`Couldn't keep ${roomList(lost)}.`] : []),
+      "The furniture is laid out afresh.",
       ...result.notes.filter((n) => n.includes("is added downstairs")),
     ].join(" ");
     return {
