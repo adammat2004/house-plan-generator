@@ -21,6 +21,7 @@ import type { FurnitureModels } from "./furnitureAssets";
 import type { Box, HouseModel } from "./houseModel";
 import { Details, dressDoor, dressRoof, dressWall, glazedDoor, type Dressing } from "./exteriorDetail";
 import { makeSurface, weathered, worldUVs, type Surface, type SurfaceId } from "./materialTextures";
+import { fielded, fieldsRound } from "./countryside";
 import { Planting } from "./planting";
 import { SkyDome, type SkyLook } from "./skyDome";
 import { makeFloor, woodTexture, type FloorSurface } from "./interiorTextures";
@@ -571,6 +572,8 @@ function layOut(group: THREE.Group, model: HouseModel, opts: BuildOptions, textu
   const cover: Record<Ground, Finish> | null = opts.landscape ? { lawn: finish("lawn", GRASS), gravel: finish("gravel", GROUND.gravel), paving: { material: paved("#d8d2c6"), size: null } } : null;
   const under = cover?.[opts.ground] ?? { material: plain("#dcd8cf"), size: null };
   for (const [kind, f] of Object.entries(cover ?? {})) if (kind !== opts.ground) f.material.dispose();
+  const fields = model.site && fieldsRound(model.site);
+  if (fields && cover && opts.ground === "lawn" && under.size) fielded(under.material, fields);
   const ground = new THREE.Mesh(new THREE.CircleGeometry(FIELD_RADIUS, 96), under.material);
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(cx, -0.02, -cy);
@@ -613,8 +616,12 @@ function layOut(group: THREE.Group, model: HouseModel, opts: BuildOptions, textu
   slab(band(PAVEMENT + 0.14 + ROAD, PAVEMENT + 0.28 + ROAD), 0.056, kerb, -0.02);
   slab(band(PAVEMENT + 0.28 + ROAD, PAVEMENT * 2 + 0.28 + ROAD), 0.05, slabs, -0.02);
 
+  const inStreet = (x: number, y: number) => {
+    const from = ((along ? y : x) - edge) * out;
+    return from > -1.5 && from < PAVEMENT * 2 + ROAD + 2;
+  };
   const planting = textures.planting();
-  group.add(planting.hedges(site.hedges, 1.1, opts.moving), planting.beyond(site));
+  group.add(planting.hedges(site.hedges, 1.1, opts.moving), planting.beyond(site, fields ?? fieldsRound(site), inStreet));
   if (opts.ground === "lawn") {
     const beds = planting.beds(site, standing(model), opts.moving);
     group.add(planting.flowerbeds());

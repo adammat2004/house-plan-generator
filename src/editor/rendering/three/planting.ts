@@ -4,6 +4,7 @@ import { pointInPolygon, type MultiPolygon } from "@/domain/geometry/polygons";
 import type { Garden } from "../scene/garden";
 import type { Rect } from "@/domain/geometry/vector";
 import { flowerGeometry, gardenBeds, grassesGeometry, plantBeds, type BedSpot } from "./beds";
+import { fieldEdges, type Fields } from "./countryside";
 import { CUTOUT_LAYER } from "./picture";
 import { random } from "./materialTextures";
 
@@ -145,21 +146,44 @@ const onSphere = (rnd: () => number, out: THREE.Vector3) => {
   return out.set(Math.cos(a) * r, y, Math.sin(a) * r);
 };
 
+/** A kind of tree: its crown's half-width and half-height, the height of its middle, how many clumps of leaf make it, and its green. */
+interface TreeForm {
+  seed: number;
+  wide: number;
+  tall: number;
+  middle: number;
+  clumps: number;
+  /** Below 1 the crown is widest low down, above it high up. */
+  shoulder: number;
+  tint: RGB;
+}
+
+const TREES: TreeForm[] = [
+  // Broad and domed, like an oak; upright and light, like a birch; rounded, like a maple; low and spreading, like an apple.
+  { seed: 401, wide: 1.02, tall: 0.82, middle: 2.05, clumps: 22, shoulder: 0.85, tint: [1, 1, 0.96] },
+  { seed: 419, wide: 0.72, tall: 1.28, middle: 2.3, clumps: 24, shoulder: 0.7, tint: [1.12, 1.1, 0.82] },
+  { seed: 431, wide: 0.9, tall: 1, middle: 2.15, clumps: 20, shoulder: 1.05, tint: [0.9, 0.96, 0.9] },
+  { seed: 443, wide: 1.08, tall: 0.62, middle: 1.75, clumps: 19, shoulder: 1, tint: [1.02, 1.04, 1] },
+];
+
 /** A tree with a canopy about 1 across the radius, on a stem: leaves and wood apart. */
-function treeGeometry(seed: number, cards: number): { leaves: THREE.BufferGeometry; wood: THREE.BufferGeometry } {
-  const rnd = random(seed);
+function treeGeometry(form: TreeForm, cards: number): { leaves: THREE.BufferGeometry; wood: THREE.BufferGeometry } {
+  const rnd = random(form.seed);
   const out = new Cards();
-  const middle = new THREE.Vector3(0, 2.15, 0);
-  // Clumps of leaf round the middle, each on a branch of its own.
-  const clumps: Array<{ at: THREE.Vector3; r: number }> = [{ at: middle.clone().add(new THREE.Vector3(0, 0.12, 0)), r: 0.68 }];
-  const count = 13;
-  for (let i = 0; i < count; i++) {
-    const a = (i / count) * Math.PI * 2 * 1.62 + rnd() * 0.5;
-    const up = -0.5 + (i / (count - 1)) * 1.45;
-    const reach = Math.sqrt(Math.max(0.05, 1 - (up / 1.15) ** 2)) * (0.5 + rnd() * 0.32);
-    clumps.push({ at: new THREE.Vector3(Math.cos(a) * reach, middle.y + up * 0.92, Math.sin(a) * reach), r: 0.25 + rnd() * 0.2 });
+  const middle = new THREE.Vector3((rnd() - 0.5) * 0.16, form.middle, (rnd() - 0.5) * 0.16);
+  // Clumps of leaf all through the crown, each on a branch of its own, no two sides alike.
+  const clumps: Array<{ at: THREE.Vector3; r: number }> = [{ at: middle.clone(), r: 0.5 * form.wide }];
+  for (let i = 0; i < form.clumps; i++) {
+    const a = i * 2.4 + rnd() * 0.7;
+    const up = -0.92 + (i / (form.clumps - 1)) * 1.84;
+    const girth = Math.sqrt(1 - Math.abs(up) ** 2.3 * 0.94) * (up > 0 ? form.shoulder : 1);
+    const reach = girth * form.wide * (0.42 + rnd() * 0.42);
+    clumps.push({ at: new THREE.Vector3(middle.x + Math.cos(a) * reach, middle.y + up * form.tall * (0.86 + rnd() * 0.16), middle.z + Math.sin(a) * reach), r: 0.2 + rnd() * 0.17 });
   }
   const [dir, at, facing, light] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const reach3 = new THREE.Vector3(form.wide, form.tall, form.wide);
+  // Fewer cards, bigger ones: a far tree is as full as a near one.
+  const size = 0.36 * Math.min(1.5, Math.sqrt(1000 / cards));
   const area = clumps.reduce((sum, c) => sum + c.r * c.r, 0);
   for (const clump of clumps) {
     const n = Math.round((cards * clump.r * clump.r) / area);
@@ -169,13 +193,13 @@ function treeGeometry(seed: number, cards: number): { leaves: THREE.BufferGeomet
       const depth = 0.62 + 0.38 * Math.sqrt(rnd());
       at.copy(dir).multiplyScalar(clump.r * depth).add(clump.at);
       onSphere(rnd, facing).multiplyScalar(0.75).add(dir).normalize();
-      light.copy(at).sub(middle).normalize().multiplyScalar(0.55).addScaledVector(dir, 0.6);
+      // Leaves inside the crown and under it are in shade.
+      const outer = Math.min(1, light.copy(at).sub(middle).divide(reach3).length() / 0.92);
+      light.normalize().multiplyScalar(0.55).addScaledVector(dir, 0.6);
       light.y += 0.25;
       light.normalize();
-      // Leaves inside the crown and under it are in shade.
-      const outer = Math.min(1, at.distanceTo(middle) / 0.95);
       const k = (0.38 + 0.62 * outer * outer) * (0.8 + 0.2 * (dir.y * 0.5 + 0.5)) * (0.86 + rnd() * 0.28);
-      out.add(at, facing, light, 0.34 + rnd() * 0.16, rnd() * Math.PI * 2, [k * (1 + warm * 0.12), k, k * (0.92 - warm * 0.1)]);
+      out.add(at, facing, light, size * (0.8 + rnd() * 0.4), rnd() * Math.PI * 2, [k * (1 + warm * 0.12) * form.tint[0], k * form.tint[1], k * (0.92 - warm * 0.1) * form.tint[2]]);
     }
   }
   const limbs: THREE.BufferGeometry[] = [];
@@ -185,11 +209,35 @@ function treeGeometry(seed: number, cards: number): { leaves: THREE.BufferGeomet
     g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
     limbs.push(g);
   };
-  const fork = new THREE.Vector3((rnd() - 0.5) * 0.12, 1.15, (rnd() - 0.5) * 0.12);
-  limb(new THREE.Vector3(0, -0.05, 0), new THREE.Vector3(0, 0.16, 0), 0.115, 0.075);
-  limb(new THREE.Vector3(0, 0.15, 0), fork, 0.075, 0.055);
-  for (const clump of clumps) limb(fork, clump.at, 0.04, 0.012);
+  // A stem that leans a little and carries on up through the crown, with branches leaving it below their leaves.
+  const foot = new THREE.Vector3(0, 0.14, 0);
+  const knee = new THREE.Vector3((rnd() - 0.5) * 0.1, (middle.y - form.tall) * 0.75 + 0.1, (rnd() - 0.5) * 0.1);
+  const top = middle.clone().setY(middle.y + form.tall * 0.5);
+  limb(new THREE.Vector3(0, -0.05, 0), foot, 0.12, 0.078);
+  limb(foot, knee, 0.078, 0.062);
+  limb(knee, top, 0.062, 0.016);
+  const from = new THREE.Vector3();
+  for (const clump of clumps.slice(1)) {
+    const t = Math.min(0.9, Math.max(0, (clump.at.y - 0.55 * Math.hypot(clump.at.x, clump.at.z) - 0.25 - knee.y) / (top.y - knee.y)));
+    limb(from.copy(knee).lerp(top, t), clump.at, 0.034 - t * 0.016, 0.009);
+  }
   return { leaves: out.geometry(), wood: mergeGeometries(limbs)! };
+}
+
+/** Hedgerow: a rough, upright bush about 1 across and 1 high, light enough to draw by the hundred. */
+function bushGeometry(): THREE.BufferGeometry {
+  const rnd = random(919);
+  const out = new Cards();
+  const [dir, at, facing, light] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  for (let i = 0; i < 46; i++) {
+    onSphere(rnd, dir);
+    at.set(dir.x * 0.62, 0.5 + dir.y * 0.5, dir.z * 0.62).multiplyScalar(0.8 + rnd() * 0.3);
+    onSphere(rnd, facing).multiplyScalar(0.7).add(dir).normalize();
+    light.copy(dir).setY(dir.y + 0.4).normalize();
+    const k = (0.5 + 0.5 * Math.min(1, Math.max(0, at.y))) * (0.8 + rnd() * 0.3);
+    out.add(at, facing, light, 0.75 + rnd() * 0.3, rnd() * 6.3, [k, k, k * 0.9]);
+  }
+  return out.geometry();
 }
 
 /** A shrub 1 in radius, sitting on the ground: a loose dome of leaves. */
@@ -266,6 +314,7 @@ export class Planting {
   private readonly leaf: THREE.MeshStandardMaterial;
   private readonly hedgeLeaf: THREE.MeshStandardMaterial;
   private readonly hedgeCore: THREE.MeshStandardMaterial;
+  private readonly bush: THREE.BufferGeometry;
   private readonly shrubs = [907, 911].map(shrubGeometry);
   private readonly grasses = grassesGeometry();
   private readonly flower = flowerGeometry();
@@ -276,8 +325,9 @@ export class Planting {
 
   constructor() {
     this.leaves = leafTextures();
-    this.trees = [401, 419, 431].map((s) => treeGeometry(s, 900));
-    this.farTrees = [401, 419].map((s) => treeGeometry(s, 190));
+    this.trees = TREES.map((form) => treeGeometry(form, 1000));
+    this.farTrees = TREES.slice(0, 3).map((form) => treeGeometry(form, 220));
+    this.bush = bushGeometry();
     const cards = (color: string) =>
       evenSided(
         new THREE.MeshStandardMaterial({
@@ -497,38 +547,72 @@ export class Planting {
     return placed.length ? { matrices: mesh.instanceMatrix, colours: mesh.instanceColor! } : null;
   }
 
-  /** Trees out beyond the plot, so the garden sits in a neighbourhood and not on an empty field. */
-  beyond(garden: Garden): THREE.Object3D {
+  private yonder: { key: string; sets: Array<{ geometry: THREE.BufferGeometry; material: THREE.Material; matrices: THREE.InstancedBufferAttribute; colours: THREE.InstancedBufferAttribute | null }> } | null = null;
+
+  /** The fields' hedgerows and their trees, and stands of trees further off, so the garden sits in a countryside and not on an empty plain. */
+  beyond(garden: Garden, fields: Fields, inStreet: (x: number, y: number) => boolean): THREE.Object3D {
+    const key = JSON.stringify([garden.plot, garden.rear]);
+    if (this.yonder?.key !== key) this.yonder = { key, sets: this.sowFields(garden, fields, inStreet) };
+    const group = new THREE.Group();
+    for (const { geometry, material, matrices, colours } of this.yonder.sets) {
+      const mesh = new THREE.InstancedMesh(geometry, material, 0);
+      mesh.instanceMatrix = matrices;
+      mesh.instanceColor = colours;
+      mesh.count = matrices.count;
+      mesh.frustumCulled = false;
+      mesh.userData.noOcclusion = true;
+      group.add(this.plant(mesh));
+    }
+    return group;
+  }
+
+  private sowFields(garden: Garden, fields: Fields, inStreet: (x: number, y: number) => boolean) {
     const { plot, rear } = garden;
     const rnd = random(701);
-    const group = new THREE.Group();
+    const sets: NonNullable<Planting["yonder"]>["sets"] = [];
     const [cx, cy] = [(plot.minX + plot.maxX) / 2, (plot.minY + plot.maxY) / 2];
     const half = Math.max(plot.maxX - plot.minX, plot.maxY - plot.minY) / 2;
     const street = { north: { x: 0, y: -1 }, south: { x: 0, y: 1 }, east: { x: -1, y: 0 }, west: { x: 1, y: 0 } }[rear];
+    // Across the street they stand further off, clear of where the house is looked at from.
+    const inView = (x: number, y: number) => {
+      const facing = (x - cx) * street.x + (y - cy) * street.y;
+      return facing > 0.2 * Math.hypot(x - cx, y - cy) && facing < half + 44;
+    };
     const spots: THREE.Matrix4[][] = this.farTrees.map(() => []);
-    // In loose stands of a few, as trees along field edges are.
+    const tree = (i: number, x: number, y: number, s: number) => {
+      if (inView(x, y) || inStreet(x, y)) return;
+      const m = new THREE.Matrix4().makeRotationY(rnd() * 6.3).scale(new THREE.Vector3(s, s * (0.9 + rnd() * 0.3), s));
+      spots[i % spots.length].push(m.setPosition(x, -0.1 * s, -y));
+    };
+    const edges = fieldEdges(fields, inStreet);
+    edges.trees.forEach((t, i) => tree(i * 7 + Math.floor(rnd() * 3), t.x, t.y, t.s));
+    // Loose stands of a few in the fields' corners and beyond.
     let stand = { a: 0, d: 0 };
-    for (let i = 0; i < 170; i++) {
-      if (i % 6 === 0) stand = { a: rnd() * Math.PI * 2, d: half + 30 + rnd() ** 1.2 * 130 };
+    for (let i = 0; i < 70; i++) {
+      if (i % 7 === 0) stand = { a: rnd() * Math.PI * 2, d: half + 60 + rnd() * 110 };
       const a = stand.a + ((rnd() - 0.5) * 22) / stand.d;
-      const d = stand.d + (rnd() - 0.5) * 7;
-      const [dx, dy] = [Math.cos(a), Math.sin(a)];
-      // Across the street they stand further off, clear of where the house is looked at from.
-      const facing = dx * street.x + dy * street.y;
-      if (facing > 0.2 && d * facing < half + 44) continue;
-      const s = 2.1 + rnd() * 2.2;
-      const m = new THREE.Matrix4().makeRotationY(rnd() * 6.3).scale(new THREE.Vector3(s, s * (0.85 + rnd() * 0.35), s));
-      spots[i % spots.length].push(m.setPosition(cx + dx * d, -0.55 * s, -(cy + dy * d)));
+      const d = stand.d + (rnd() - 0.5) * 9;
+      tree(i, cx + Math.cos(a) * d, cy + Math.sin(a) * d, 2.2 + rnd() * 2.2);
+    }
+    const bushes = edges.bushes.filter((b) => !inView(b.x, b.y));
+    if (bushes.length) {
+      const mesh = new THREE.InstancedMesh(this.bush, this.hedgeLeaf, bushes.length);
+      const [m, c, turn] = [new THREE.Matrix4(), new THREE.Color(), new THREE.Matrix4()];
+      bushes.forEach((b, i) => {
+        m.makeScale(b.s * 1.25, b.s * 1.45, b.s * 1.25).premultiply(turn.makeRotationY(rnd() * 6.3)).setPosition(b.x, -0.1, -b.y);
+        mesh.setMatrixAt(i, m);
+        const k = 0.8 + rnd() * 0.35;
+        mesh.setColorAt(i, c.setRGB(k * (0.95 + rnd() * 0.2), k, k * 0.95));
+      });
+      sets.push({ geometry: this.bush, material: this.hedgeLeaf, matrices: mesh.instanceMatrix, colours: mesh.instanceColor });
     }
     this.farTrees.forEach(({ leaves, wood }, k) => {
-      for (const [geometry, material] of [[leaves, this.leaf], [wood, this.wood]] as const) {
-        const mesh = new THREE.InstancedMesh(geometry, material, spots[k].length);
-        spots[k].forEach((m, i) => mesh.setMatrixAt(i, m));
-        mesh.userData.noOcclusion = true;
-        group.add(this.plant(mesh));
-      }
+      if (!spots[k].length) return;
+      const mesh = new THREE.InstancedMesh(leaves, this.leaf, spots[k].length);
+      spots[k].forEach((m, i) => mesh.setMatrixAt(i, m));
+      for (const [geometry, material] of [[leaves, this.leaf], [wood, this.wood]] as const) sets.push({ geometry, material, matrices: mesh.instanceMatrix, colours: null });
     });
-    return group;
+    return sets;
   }
 
   dispose() {
@@ -537,7 +621,7 @@ export class Planting {
       wood.dispose();
     }
     for (const g of this.clipped ? [...this.clipped.cores, this.clipped.sprigs] : []) g?.dispose();
-    for (const g of [...this.shrubs, this.grasses, this.flower.green, this.flower.heads]) g.dispose();
+    for (const g of [...this.shrubs, this.bush, this.grasses, this.flower.green, this.flower.heads]) g.dispose();
     this.dug?.soil.forEach((g) => g.dispose());
     this.tuft.dispose();
     for (const m of [this.leaf, this.hedgeLeaf, this.hedgeCore, this.wood, this.blade, this.soil, this.petal]) m.dispose();
