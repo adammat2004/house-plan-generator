@@ -161,7 +161,9 @@ function backedOff(pose: CameraPose, outside: Rect, top: number): CameraPose {
   const dy = pose.eye.y - pose.target.y;
   const distance = Math.hypot(dx, dy);
   const reach = Math.max(outside.maxX - outside.minX, outside.maxY - outside.minY) / 2;
-  const needed = reach + (0.75 * top) / Math.tan((pose.vfov * Math.PI) / 360);
+  // A gable facing the camera has its peak on the near side, so the whole rise above the target has to fit from there.
+  const rise = Math.max(0.75 * top, 1.1 * (top - pose.target.z));
+  const needed = reach + rise / Math.tan((pose.vfov * Math.PI) / 360);
   const k = Math.max(1, needed / distance);
   return { ...pose, eye: { ...pose.eye, x: pose.target.x + dx * k, y: pose.target.y + dy * k } };
 }

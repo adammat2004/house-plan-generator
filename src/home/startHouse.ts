@@ -104,7 +104,7 @@ export function homeProject(start: Pick<HomeStart, "preset"> & { name?: string }
     ...(reading?.storeys && reading.storeys >= 1 ? { storeys: (reading.storeys === 1 ? 1 : 2) as 1 | 2 } : {}),
     ...(reading?.shape ? { houseShape: reading.shape } : {}),
   };
-  const name = start.name ?? (start.preset ? `${EXTERIOR_PRESETS[start.preset].label} house` : DRAFT_NAME);
+  const name = start.name ?? (start.preset ? (/house$/i.test(EXTERIOR_PRESETS[start.preset].label) ? EXTERIOR_PRESETS[start.preset].label : `${EXTERIOR_PRESETS[start.preset].label} house`) : DRAFT_NAME);
   const planFor = (b: HouseBrief, options: Parameters<typeof projectFromRooms>[1]) => (reading ? photoLayouts(b, options, reading) : projectFromRooms(b, options));
   let made = planFor(sized, { ...ids, name, count: LAYOUTS });
   // The rooms may not go in the photo's outline: a house in another shape beats none.
