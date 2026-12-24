@@ -2,6 +2,7 @@ import type { z } from "zod";
 import type { HouseBrief } from "../brief/schema";
 import type { Id, PlanDocument } from "../plan/types";
 import type { Appearance } from "../project/schema";
+import type { Site } from "../project/site";
 
 /**
  * The agent's tools are the only way it changes a plan. Each one runs the
@@ -19,6 +20,8 @@ export interface ToolContext {
   brief: HouseBrief;
   /** The house-wide look (wall finish and colour, frames, door, roof) after the tools that already ran this turn. */
   appearance: Appearance;
+  /** The plot, when the project has one. */
+  site?: Site;
   /** Unique per tool call; prefix for every id the call creates. */
   idPrefix: string;
 }

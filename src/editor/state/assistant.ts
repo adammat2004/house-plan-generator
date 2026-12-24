@@ -141,12 +141,15 @@ export function createAssistant(
         const selected = session.selection?.kind === "room" ? session.selection.id : null;
         const base = contextOf?.() ?? undefined;
         const context = base && marked ? { ...base, marked } : base;
+        // Only the plot's size and gaps, never the traced boundary: that says where the user lives.
+        const site = stores.project.getState().site;
+        const plot = site ? { setbacks: site.setbacks, ...(site.plot ? { plot: site.plot } : {}) } : null;
         let response: Response;
         try {
           response = await fetch(endpoint, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text: request, history, document: source, brief: stores.project.getState().brief, ...(sourceLook ? { appearance: sourceLook } : {}), selectedRoomId: selected, ...(context ? { context } : {}), ...(photo ? { photo } : {}) }),
+            body: JSON.stringify({ text: request, history, document: source, brief: stores.project.getState().brief, ...(sourceLook ? { appearance: sourceLook } : {}), ...(plot ? { site: plot } : {}), selectedRoomId: selected, ...(context ? { context } : {}), ...(photo ? { photo } : {}) }),
             signal: AbortSignal.timeout(timeoutMs),
           });
         } catch (error) {

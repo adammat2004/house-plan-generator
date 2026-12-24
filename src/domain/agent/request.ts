@@ -2,12 +2,13 @@ import { z } from "zod";
 import { houseBriefSchema } from "../brief/schema";
 import { planDocumentSchema } from "../plan/schema";
 import { appearanceSchema } from "../project/schema";
+import { siteSchema } from "../project/site";
 
 export const agentContextSchema = z.object({
   tab: z.enum(["plan", "exterior", "interior"]),
   focus: z
     .object({
-      kind: z.enum(["room", "wall", "element", "opening", "extension", "wing", "house"]),
+      kind: z.enum(["room", "wall", "element", "opening", "extension", "wing", "ground", "house"]),
       id: z.string().max(200),
       /** What the user sees it called, e.g. "Front wall, ground floor". */
       label: z.string().max(120),
@@ -57,6 +58,8 @@ export const agentRequestSchema = z.object({
   context: agentContextSchema.optional(),
   /** The house-wide look, so the assistant can read and change the roof and overall colours. Absent: the default look. */
   appearance: appearanceSchema.optional(),
+  /** The plot's size and gaps, so a driveway reaches the street. Never where it is: a traced boundary stays in the browser. */
+  site: siteSchema.pick({ plot: true, setbacks: true }).optional(),
   /** A photo for this turn only; earlier turns are sent as text. */
   photo: agentPhotoSchema.optional(),
 });

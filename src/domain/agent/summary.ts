@@ -1,6 +1,7 @@
 import type { HouseBrief } from "../brief/schema";
 import { roomBounds, roomConnections, roomRegion } from "../design/analysis";
 import { storeyName } from "../plan/levels";
+import { gardenSummary } from "./gardenTools";
 import { exteriorSummary } from "./exteriorTools";
 import { insideSummary } from "./roomTools";
 import type { Id, PlanDocument } from "../plan/types";
@@ -19,6 +20,7 @@ export function planSummary(document: PlanDocument, brief: HouseBrief, selectedR
     floor: storeyName(index),
     levelId: level.id,
     outside: exteriorSummary(level),
+    ...(index === 0 ? { garden: gardenSummary(level) } : {}),
     rooms: Object.values(level.rooms).map((room) => {
       const region = roomRegion(level, room.id);
       const b = roomBounds(level, room.id);
