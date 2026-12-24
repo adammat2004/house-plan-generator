@@ -8,7 +8,7 @@ import { extensionParts, houseOutline } from "@/domain/exterior/extensions";
 import { floorThicknessOf, floorToFloor, levelIndex } from "@/domain/plan/levels";
 import { CURRENT_SCHEMA_VERSION } from "@/domain/plan/schema";
 import type { Id, Level, PlanDocument } from "@/domain/plan/types";
-import { elementGeometry } from "./exteriorElements";
+import { balconyRects, elementGeometry } from "./exteriorElements";
 import { buildHouseModel, CUTAWAY_HEIGHT, elementsTop, type Box, type DimensionLabel, type FloorPiece, type FurniturePlacement, type HouseModel, type HouseModelOptions } from "./houseModel";
 import { ridgeAxis, rearSideOf } from "@/domain/exterior/facing";
 import { pitchRadians, roofTop, type RoofPiece } from "./roofModel";
@@ -178,12 +178,12 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
   for (const join of bayJoins(doc, base.cutaway ? top - 1 : top)) boxes.push(...join.boxes);
 
   // Porches, chimneys and dormers, now the whole roof is known. Not in a cutaway.
-  const elementRoofs: RoofPiece[] = [];
+  const elementRoofs: RoofPiece[] = [...(ground?.elementRoofs ?? [])];
   let elementTop = 0;
   if (!base.cutaway) {
     const flatTop = base.roof && !(pitched && roofs.length) ? height + ROOF_SLAB + PARAPET : null;
     for (let i = 0; i <= top; i++) {
-      const extra = elementGeometry(doc.levels[i], { z: doc.levels[i].elevation, roofs: base.roof ? roofs : [], flatTop, wallsTop: height });
+      const extra = elementGeometry(doc.levels[i], { z: doc.levels[i].elevation, roofs: base.roof ? roofs : [], flatTop, wallsTop: height, balconies: balconyRects(doc.levels.slice(i + 1)) });
       boxes.push(...extra.boxes);
       elementRoofs.push(...extra.roofs);
       elementTop = Math.max(elementTop, elementsTop(extra.boxes, extra.roofs));
@@ -203,5 +203,5 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
     }
   }
   const flatTop = base.roof && !base.cutaway && !pitched && top === n - 1 ? ROOF_SLAB + PARAPET : 0;
-  return { boxes, floors, outside: g.outside, outline: g.outline, slabs: [], wallHeight: height, labels, externalWallIds, site: g.site, ceilings, furniture, ...(roofs.length ? { roofs } : {}), ...(elementRoofs.length ? { elementRoofs } : {}), top: Math.max(elementTop, height + flatTop, roofTop(roofs), ...extensionParts(doc.levels[0]).map((x) => x.height)) };
+  return { boxes, floors, outside: g.outside, outline: g.outline, slabs: [], wallHeight: height, labels, externalWallIds, site: g.site, paving: g.paving, ceilings, furniture, ...(roofs.length ? { roofs } : {}), ...(elementRoofs.length ? { elementRoofs } : {}), top: Math.max(elementTop, height + flatTop, roofTop(roofs), ...extensionParts(doc.levels[0]).map((x) => x.height)) };
 }

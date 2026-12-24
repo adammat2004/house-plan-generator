@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { GLAZED_DOOR } from "@/domain/exterior/catalog";
 import type { Box } from "./houseModel";
 import { worldUVs } from "./materialTextures";
 import type { P3, RoofSurfaces } from "./roofModel";
@@ -217,4 +218,4 @@ export function dressDoor(leaf: THREE.Mesh, box: Box, m: { frame: THREE.Material
 }
 
 /** Outside doors wide enough to be a pair open onto the garden, and are glass. */
-export const glazedDoor = (box: Pick<Box, "length">) => box.length > 1.3;
+export const glazedDoor = (box: Pick<Box, "length">) => box.length > GLAZED_DOOR;

@@ -12,7 +12,8 @@ import type { FloorMaterial, FloorTone, Furniture, Id, Level, Point2, RoomType, 
 import type { InteriorStyle, RoofFinish } from "@/domain/project/schema";
 import { elementGeometry } from "./exteriorElements";
 import type { Site } from "@/domain/project/site";
-import { buildGarden, type Garden } from "../scene/garden";
+import { buildGarden, pavingOf, type Garden, type Paving } from "../scene/garden";
+import { groundsGeometry } from "./groundsModel";
 import { furnitureBoxes, type FurnitureTone } from "./furnitureModel";
 import { ridgeAxis, rearSideOf } from "@/domain/exterior/facing";
 import { pitchRadians, roofTop, type RoofForm, type RoofPiece } from "./roofModel";
@@ -51,6 +52,9 @@ export interface Box {
     /** Chimney stacks and dormer walls: faced all round, in `finish` or the house's. */
     | "cladding"
     | "pot"
+    /** A balcony's glass, clear from both sides, and its timber. */
+    | "pane"
+    | "timber"
     /** Window shutters, in the front door's colour. */
     | "shutter";
   center: Point2;
@@ -74,6 +78,8 @@ export interface Box {
   furnitureId?: Id;
   /** For the pieces of a porch, chimney or dormer: which one. */
   elementId?: Id;
+  /** For the pieces of a detached garage: which one. */
+  groundId?: Id;
   /** For a door's or window's glass, frame, leaf and shutters: which one. */
   openingId?: Id;
   /** For furniture in a room with its own interior style: that style. */
@@ -132,13 +138,15 @@ export interface HouseModel {
   labels: DimensionLabel[];
   /** The garden round the house, when the landscape is on. */
   site: Garden | null;
+  /** The plan's own patios and driveways, shown with or without the rest of the garden. */
+  paving: Paving[];
   /** For a house of several floors: each floor's ceiling, at its height or of a house with extensions, whose ceilings have their own height (absent otherwise: ceilings sit under `slabs` at `wallHeight`). */
   ceilings?: Array<{ rect: Rect; z: number }>;
   /** Each piece of furniture, for drawing from its 3D model where there is one; its boxes above are the fallback. */
   furniture?: FurniturePlacement[];
   /** A pitched roof, in pieces (a flat roof is boxes). */
   roofs?: RoofPiece[];
-  /** The small roofs of gabled porches and dormers, drawn on their own. */
+  /** The small roofs of gabled porches, dormers and detached garages, drawn on their own. */
   elementRoofs?: RoofPiece[];
   /** The walls on the outside of the house, so doors in them can take the front door colour. */
   externalWallIds?: ReadonlySet<Id>;
@@ -289,8 +297,11 @@ function build(level: Level, options: HouseModelOptions): HouseModel {
     if (extra.roofs.length) elementRoofs = extra.roofs;
     top = Math.max(top, elementsTop(extra.boxes, extra.roofs));
   }
+  const garages = groundsGeometry(level);
+  boxes.push(...garages.boxes);
+  if (garages.roofs.length) elementRoofs = [...(elementRoofs ?? []), ...garages.roofs];
   const externalWallIds = new Set([...geometry.axes.values()].filter((a) => a.wall.role === "external").map((a) => a.wall.id));
-  return { boxes, floors, outside, outline, slabs, wallHeight, labels, ...(extensions.length ? { ceilings: [...slabs.map((rect) => ({ rect, z: wallHeight })), ...extensions.map((x) => ({ rect: x.rect, z: x.height }))] } : {}), externalWallIds, site: options.landscape && outside ? buildGarden(level, options.site) : null, furniture, ...(roofs ? { roofs } : {}), ...(elementRoofs ? { elementRoofs } : {}), top };
+  return { boxes, floors, outside, outline, slabs, wallHeight, labels, ...(extensions.length ? { ceilings: [...slabs.map((rect) => ({ rect, z: wallHeight })), ...extensions.map((x) => ({ rect: x.rect, z: x.height }))] } : {}), externalWallIds, site: options.landscape && outside ? buildGarden(level, options.site) : null, paving: pavingOf(level), furniture, ...(roofs ? { roofs } : {}), ...(elementRoofs ? { elementRoofs } : {}), top };
 }
 
 /** The highest point of a set of element boxes and roofs. */

@@ -7,12 +7,13 @@ import { memo, useEffect, useMemo, useState } from "react";
 import { Circle, Group, Image as KonvaImage, Layer, Line, Path, Rect, Shape, Stage, Text } from "react-konva";
 import { deriveLevelGeometry, deriveWallMass, deriveWallMassCut } from "@/domain/geometry/derive";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
-import type { MultiPolygon, Ring } from "@/domain/geometry/polygons";
+import { rectToPolygon, type MultiPolygon, type Ring } from "@/domain/geometry/polygons";
 import { furnitureIssues } from "@/domain/furniture/issues";
 import { levelKeepOut, staircasePlan } from "@/domain/geometry/stairs";
 import { levelIndex } from "@/domain/plan/levels";
 import { roomEdgeHandles } from "@/domain/design/analysis";
 import { furnitureRect } from "@/domain/furniture/geometry";
+import { groundRect } from "@/domain/exterior/grounds";
 import type { Level, Point2 } from "@/domain/plan/types";
 import { useActiveLevel, useDocumentState, useProjectState, useSessionState } from "../../state/editor";
 import { displayedDocument, inRefine, showsSchematic, type OutlineDraft, type Selection, type SnapIndicator } from "../../state/stores";
@@ -242,6 +243,10 @@ function SiteOutline({ garden }: { garden: NonNullable<ReturnType<typeof buildGa
     <Group name="garden" listening={false}>
       {garden.terrace.length > 0 && <Poly rings={ringsOf(garden.terrace)} {...outline} />}
       {garden.path.length > 0 && <Poly rings={ringsOf(garden.path)} {...outline} />}
+      {garden.paving.map((p) => p.shape.length > 0 && <Poly key={p.id} rings={ringsOf(p.shape)} {...outline} />)}
+      {garden.garages.map((g) => (
+        <Poly key={g.id} rings={ringsOf([rectToPolygon(groundRect(g))])} {...outline} dash={[]} />
+      ))}
     </Group>
   );
 }

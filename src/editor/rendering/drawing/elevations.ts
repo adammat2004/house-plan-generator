@@ -3,7 +3,9 @@ import { extensionParts } from "@/domain/exterior/extensions";
 import { analyzeEnvelope, type EnvelopeSide } from "@/domain/geometry/envelope";
 import type { ElementKind as ElementKindName, Id, Level, PlanDocument, Point2, WallColour, WallFinish as ExteriorFinish, WindowStyle } from "@/domain/plan/types";
 import { buildBuildingModel } from "../three/buildingModel";
-import { elementGeometry } from "../three/exteriorElements";
+import { groundsGeometry } from "../three/groundsModel";
+import { groundsOf } from "@/domain/exterior/grounds";
+import { balconyRects, elementGeometry } from "../three/exteriorElements";
 import { glazingBars, type Box } from "../three/houseModel";
 import { PARAPET, ROOF_SLAB } from "../three/roofSections";
 import type { RoofForm, RoofPiece } from "../three/roofModel";
@@ -54,7 +56,7 @@ export interface ElevationOpening extends ElevationRect {
 export type ElementPaint = "deck" | "trim" | "cladding" | "pot" | "glass" | "frame" | "roof";
 
 export interface ElementPiece extends ElevationRect {
-  element: ElementKindName | "bay";
+  element: ElementKindName | "bay" | "garage";
   paint: ElementPaint;
   /** Cladding with its own facing (a chimney); absent means the house's. */
   finish?: ExteriorFinish;
@@ -63,7 +65,7 @@ export interface ElementPiece extends ElevationRect {
 }
 
 export interface ElementRoof {
-  element: ElementKindName | "bay";
+  element: ElementKindName | "bay" | "garage";
   points: Array<{ u: number; z: number }>;
   depth: number;
   front: boolean;
@@ -155,7 +157,7 @@ function withoutStraights(points: Array<{ u: number; z: number }>): Array<{ u: n
 const FRAME = 0.06;
 
 /** The element pieces an elevation shows, by what they're made of. Shutters are drawn from the windows. */
-const PAINT: Partial<Record<Box["kind"], ElementPaint>> = { deck: "deck", trim: "trim", cladding: "cladding", pot: "pot", glass: "glass", frame: "frame", roof: "roof" };
+const PAINT: Partial<Record<Box["kind"], ElementPaint>> = { deck: "deck", trim: "trim", cladding: "cladding", pot: "pot", glass: "glass", frame: "frame", roof: "roof", balustrade: "frame", timber: "trim", pane: "glass", garage: "trim" };
 
 /** A box seen side on from one side: its extent along the face and up, and its nearest point. */
 function project(box: Box, side: EnvelopeSide): ElevationRect {
@@ -178,9 +180,11 @@ function project(box: Box, side: EnvelopeSide): ElevationRect {
 const roofDepth = (piece: RoofPiece, side: EnvelopeSide) => Math.min(VIEW[side].d({ x: piece.rect.minX, y: piece.rect.minY }), VIEW[side].d({ x: piece.rect.maxX, y: piece.rect.maxY }));
 
 interface MadeElement {
-  kind: ElementKindName | "bay";
+  kind: ElementKindName | "bay" | "garage";
   /** The side its wall faces. */
   facing: EnvelopeSide | undefined;
+  /** For what stands apart from the house: its middle. */
+  middle?: Point2;
   boxes: Box[];
   roofs: RoofPiece[];
 }
@@ -193,13 +197,14 @@ function buildElements(plan: PlanDocument, model: ReturnType<typeof buildBuildin
   const roofs = model.roofs ?? [];
   const flatTop = flat ? model.wallHeight + ROOF_SLAB + PARAPET : null;
   const out: MadeElement[] = [];
-  for (const level of plan.levels) {
+  for (const [i, level] of plan.levels.entries()) {
     const elements = Object.values(level.elements ?? {});
     if (!elements.length) continue;
+    const balconies = balconyRects(plan.levels.slice(i + 1));
     const env = analyzeEnvelope(level);
     for (const element of elements) {
       const alone: Level = { ...level, elements: { [element.id]: element } };
-      const made = elementGeometry(alone, { z: level.elevation, roofs, flatTop, wallsTop: model.wallHeight });
+      const made = elementGeometry(alone, { z: level.elevation, roofs, flatTop, wallsTop: model.wallHeight, balconies });
       if (!made.boxes.length && !made.roofs.length) continue;
       out.push({ kind: element.kind, facing: env.ok ? env.info.sideOfWall[element.wallId] : undefined, boxes: made.boxes, roofs: made.roofs });
     }
@@ -207,6 +212,12 @@ function buildElements(plan: PlanDocument, model: ReturnType<typeof buildBuildin
   for (const bay of buildBays(plan)) {
     const env = analyzeEnvelope(plan.levels[bay.level]);
     out.push({ kind: "bay", facing: env.ok ? env.info.sideOfWall[bay.wallId] : undefined, boxes: bay.boxes, roofs: [] });
+  }
+  // A detached garage is seen from every side, in front of the house or behind it.
+  for (const g of groundsOf(plan.levels[0])) {
+    if (g.kind !== "garage") continue;
+    const made = groundsGeometry({ ...plan.levels[0], grounds: { [g.id]: g } });
+    out.push({ kind: "garage", facing: undefined, middle: g.position, boxes: made.boxes, roofs: made.roofs });
   }
   return out;
 }
@@ -216,6 +227,8 @@ export function buildElevations(plan: PlanDocument, roofForm: RoofForm | undefin
   const ground = analyzeEnvelope(plan.levels[0]);
   if (!ground.ok) return [];
   const rear = (plan.levels[0].rearWallId && ground.info.sideOfWall[plan.levels[0].rearWallId]) || "north";
+  const h = ground.info.outsideRect;
+  const centre = { x: (h.minX + h.maxX) / 2, y: (h.minY + h.maxY) / 2 };
   const titles = sideTitles(OPPOSITE[rear]);
   const model = buildBuildingModel(plan, { cutaway: false, roof: true, dimensions: false, landscape: false, furniture: false, roofForm, roofPitch, ...(gableFacing ? { gableFacing } : {}) });
   const madeElements = buildElements(plan, model, roofForm !== "hipped" && roofForm !== "gabled");
@@ -286,13 +299,14 @@ export function buildElevations(plan: PlanDocument, roofForm: RoofForm | undefin
     // Flat roofs and their parapets: the slab and parapet boxes, seen side on.
     const bands: ElevationRect[] = [];
     for (const box of model.boxes) {
-      if ((box.kind !== "roof" && box.kind !== "parapet") || box.openingId) continue;
+      if ((box.kind !== "roof" && box.kind !== "parapet") || box.openingId || box.groundId) continue;
       bands.push(project(box, side));
     }
     const elements: ElementPiece[] = [];
     const elementRoofs: ElementRoof[] = [];
     for (const made of madeElements) {
-      const front = made.facing === side;
+      // Apart from the house, it's in front from the side it's nearer to.
+      const front = made.middle ? VIEW[side].d(made.middle) < VIEW[side].d(centre) : made.facing === side;
       for (const box of made.boxes) {
         const paint = PAINT[box.kind];
         if (!paint) continue;
