@@ -13,10 +13,11 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const rooms = (c: RoomCounts) => [plural(c.bedrooms, "bedroom"), ...(c.bathrooms > c.wcs || !c.wcs ? [plural(c.bathrooms - c.wcs, "bathroom")] : []), ...(c.wcs ? [plural(c.wcs, "WC")] : [])].join(", ");
 const FLOORS = ["", "one floor", "two floors", "three floors"];
 
-const input = z.object({
+// Strict: a misnamed field ("floors") goes back to the model as an error rather than being dropped, which would plan the wrong house.
+const input = z.strictObject({
   bedrooms: z.number().int().min(0).max(BRIEF_LIMITS.maxBedrooms).optional().describe("Total bedrooms in the whole house."),
   bathrooms: z.number().int().min(0).max(BRIEF_LIMITS.maxBathrooms).optional().describe("Total bathrooms, counting ensuites and WCs."),
-  storeys: z.number().int().min(1).max(3).optional(),
+  storeys: z.number().int().min(1).max(3).optional().describe("How many floors the whole house has."),
   rooms: z
     .partialRecord(z.enum(ROOM_PICKS), z.number().int().min(0).max(8))
     .optional()

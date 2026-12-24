@@ -11,7 +11,7 @@ import { freshHome, getDoc, getProject, openRoomPicker } from "./support";
  */
 const SCRIPT: Record<string, { name: string; input: Record<string, unknown> }> = {
   "add a porch": { name: "add_porch", input: {} },
-  "make it five bedrooms over two floors": { name: "replan_house", input: { bedrooms: 5, floors: 2 } },
+  "make it five bedrooms over two floors": { name: "replan_house", input: { bedrooms: 5, storeys: 2 } },
 };
 
 function claudeAnswering(text: string): AgentClient {

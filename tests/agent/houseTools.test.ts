@@ -140,6 +140,12 @@ describe("replan_house", () => {
     expect(call(doc, "replan_house", {})).toMatchObject({ ok: false, code: "invalid" });
   });
 
+  it("turns away a misnamed field instead of planning without it", () => {
+    const [tool] = houseTools;
+    expect(tool.input.safeParse({ bedrooms: 5, floors: 2 }).success).toBe(false);
+    expect(tool.input.safeParse({ bedrooms: 5, storeys: 2 }).success).toBe(true);
+  });
+
   it("offers a different layout of the same rooms", () => {
     const doc = made();
     const out = changed(call(doc, "replan_house", { differentLayout: true }));
