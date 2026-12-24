@@ -12,7 +12,8 @@ import { storeysWord } from "../plan/levels";
 import type { Id, Level, PlanDocument } from "../plan/types";
 import { effectiveRoofPitch, takesWallColour } from "../project/exterior";
 import { DOOR_COLOURS, EXTERIOR_FINISHES, EXTERIOR_STYLES, FRAME_FINISHES, GABLE_FACINGS, WALL_COLOURS, INTERIOR_STYLES, ROOF_FINISHES, ROOF_FORMS, type Appearance, type InteriorStyle } from "../project/schema";
-import { ELEMENT_KINDS, ELEMENT_ROOFS, SECTION_ROOF_FORMS, WINDOW_STYLES } from "../exterior/catalog";
+import { BALUSTRADES, ELEMENT_KINDS, ELEMENT_ROOFS, GARAGE_ROOFS, GROUND_KINDS, GROUND_SURFACES, SECTION_ROOF_FORMS, WINDOW_STYLES } from "../exterior/catalog";
+import { groundsOf, groundSurface } from "../exterior/grounds";
 import { extensionParts, houseOutline } from "../exterior/extensions";
 import { roomConnections, roomRegion } from "./analysis";
 import { exteriorFacts, HOUSE_SIDES, type HouseSide } from "./exteriorFacts";
@@ -91,10 +92,15 @@ const exteriorViewSchema = z.object({
   shutters: z.boolean().optional(),
   /** Bay windows and garage doors, by the side they're on. */
   features: z.array(z.object({ kind: z.enum(["bay", "garage"]), where: z.enum(HOUSE_SIDES), floor: z.enum(["ground", "upper"]) })).max(8).optional(),
-  /** Porches, chimneys and dormers, by the side they're on. */
+  /** Porches, chimneys, dormers and balconies, by the side they're on. */
   elements: z
-    .array(z.object({ kind: z.enum(ELEMENT_KINDS), where: z.enum(HOUSE_SIDES), roof: z.enum(ELEMENT_ROOFS).optional(), finish: z.enum(EXTERIOR_FINISHES).optional() }))
+    .array(z.object({ kind: z.enum(ELEMENT_KINDS), where: z.enum(HOUSE_SIDES), roof: z.enum(ELEMENT_ROOFS).optional(), finish: z.enum(EXTERIOR_FINISHES).optional(), balustrade: z.enum(BALUSTRADES).optional() }))
     .max(12)
+    .optional(),
+  /** Patios, driveways and detached garages, by the side of the house they're on. */
+  garden: z
+    .array(z.object({ kind: z.enum(GROUND_KINDS), where: z.enum(HOUSE_SIDES), surface: z.enum(GROUND_SURFACES).optional(), roof: z.enum(GARAGE_ROOFS).optional() }))
+    .max(8)
     .optional(),
   /** Extensions, and wings with a roof of their own, by the side they reach out on. */
   sections: z
@@ -177,6 +183,7 @@ export function renderViewFor(source: Level | PlanDocument, target: StillTarget,
           ...(facts.shutters ? { shutters: true } : {}),
           ...(facts.features.length ? { features: facts.features } : {}),
           ...(facts.elements.length ? { elements: facts.elements } : {}),
+          ...(facts.garden.length ? { garden: facts.garden.slice(0, 8) } : {}),
           ...(facts.sections.length ? { sections: facts.sections } : {}),
         }
       : {};
@@ -288,6 +295,9 @@ const FACING_WORDS: Record<(typeof EXTERIOR_FINISHES)[number], string> = {
 const facingWords = (finish: (typeof EXTERIOR_FINISHES)[number], colour?: (typeof WALL_COLOURS)[number]) =>
   colour ? `${finish === "white_render" ? "smooth render" : finish === "weatherboard" ? "horizontal weatherboard siding" : FACING_WORDS[finish]} painted ${WALL_COLOUR_WORDS[colour]}` : FACING_WORDS[finish];
 
+const BALUSTRADE_WORDS: Record<(typeof BALUSTRADES)[number], string> = { metal: "slim metal railings", glass: "a clear glass balustrade", timber: "timber railings" };
+const SURFACE_WORDS: Record<(typeof GROUND_SURFACES)[number], string> = { paving: "stone-paved", brick: "brick-paved", gravel: "gravel", tarmac: "tarmac", concrete: "concrete", decking: "timber-decked" };
+
 const WINDOW_WORDS: Record<(typeof WINDOW_STYLES)[number], string> = {
   casement: "casement windows",
   sash: "traditional sliding sash windows",
@@ -331,7 +341,7 @@ function exteriorDetailWords(view: ExteriorView): string[] {
   for (const e of view.elements ?? []) {
     const side = seen[e.where];
     if (!side) continue;
-    const k = JSON.stringify([e.kind, e.where, e.roof ?? null, e.finish ?? null]);
+    const k = JSON.stringify([e.kind, e.where, e.roof ?? null, e.finish ?? null, e.balustrade ?? null]);
     const g = groups.get(k);
     if (g) g.count++;
     else groups.set(k, { element: e, side, count: 1 });
@@ -341,7 +351,12 @@ function exteriorDetailWords(view: ExteriorView): string[] {
     const plural = count > 1;
     if (e.kind === "porch") parts.push(`${n} ${e.roof === "gabled" ? "gabled" : "flat-roofed"} porch${plural ? "es" : ""} with slim posts on ${side}`);
     else if (e.kind === "chimney") parts.push(`${n} ${FACING_WORDS[e.finish ?? "brick"]} chimney stack${plural ? "s" : ""} with chimney pots on ${side}`);
+    else if (e.kind === "balcony") parts.push(`${n} upper-floor ${plural ? "balconies" : "balcony"} with ${BALUSTRADE_WORDS[e.balustrade ?? "metal"]} on ${side}`);
     else parts.push(`${n} dormer window${plural ? "s" : ""} with ${e.roof === "gabled" ? "small gabled roofs" : "flat roofs"} in the roof at ${side}`);
+  }
+  for (const g of view.garden ?? []) {
+    const side = seen[g.where];
+    if (side) parts.push(g.kind === "garage" ? `a detached garage with a ${g.roof ?? "gabled"} roof, standing on ${side}` : `a ${g.surface ? `${SURFACE_WORDS[g.surface]} ` : ""}${g.kind} on ${side}`);
   }
   for (const x of view.sections ?? []) {
     const side = seen[x.where];
@@ -463,20 +478,22 @@ function floorKey(level: Level, target: StillTarget, appearance: Appearance, sty
       .map((o) => [o.id, o.kind === "window" ? (o.style ?? null) : null, o.kind === "window" ? !!o.shutters : false])
       .sort();
     const elements = Object.values(level.elements ?? {})
-      .map((e) => [e.kind, e.wallId, r2(e.offset), r2(e.width), "depth" in e ? r2(e.depth) : null, "roof" in e ? e.roof : null, e.kind === "chimney" ? (e.finish ?? null) : null])
+      .map((e) => [e.kind, e.wallId, r2(e.offset), r2(e.width), "depth" in e ? r2(e.depth) : null, "roof" in e ? e.roof : null, e.kind === "chimney" ? (e.finish ?? null) : e.kind === "balcony" ? (e.balustrade ?? null) : null])
       .sort();
     const sections = [
       ...extensionParts(level).map((x) => [r2(x.height), x.extension.roof.form, x.extension.roof.pitch ?? null, x.extension.roof.finish ?? null]),
       ...Object.entries(level.wingRoofs ?? {}).map(([id, r]) => [id, r.form, r.pitch ?? null, r.finish ?? null]),
     ];
     const roofs = sections.length ? [{ sections }] : [];
+    const garden = groundsOf(level).map((g) => [g.kind, r2(g.position.x), r2(g.position.y), g.facing, r2(g.width), r2(g.depth), groundSurface(g), g.kind === "garage" ? [g.roof, g.finish ?? null] : null]);
+    const outdoors = garden.length || level.bareGarden?.length ? [{ garden, bare: level.bareGarden ?? [] }] : [];
     const features = Object.values(level.openings)
       .filter((o) => level.envelope.wallIds.includes(o.wallId) && (o.kind === "window" ? o.bay : o.garage))
       .map((o) => o.id)
       .sort();
     const standing = features.length ? [{ features }] : [];
     const model = facings.length || windows.length || elements.length ? [[facings, windows, elements]] : [];
-    return hash(JSON.stringify(["exterior", outline, openings, level.rearWallId, appearance.exterior, appearance.frames, appearance.roof, ...form, ...style, ...extra, ...gables, ...model, ...roofs, ...standing]));
+    return hash(JSON.stringify(["exterior", outline, openings, level.rearWallId, appearance.exterior, appearance.frames, appearance.roof, ...form, ...style, ...extra, ...gables, ...model, ...roofs, ...standing, ...outdoors]));
   }
   const room = level.rooms[target.roomId];
   const region = roomRegion(level, target.roomId);

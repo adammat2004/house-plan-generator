@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ELEMENT_LIMITS, ELEMENT_ROOFS, EXTERIOR_FINISHES, ROOF_FINISHES, SECTION_ROOF_FORMS, WALL_COLOURS, WINDOW_STYLES } from "../exterior/catalog";
+import { BALUSTRADES, DRIVEWAY_SURFACES, ELEMENT_LIMITS, ELEMENT_ROOFS, EXTERIOR_FINISHES, GARAGE_ROOFS, GROUND_LIMITS, PATIO_SURFACES, ROOF_FINISHES, SECTION_ROOF_FORMS, WALL_COLOURS, WINDOW_STYLES } from "../exterior/catalog";
 
 /**
  * Runtime schema for the native PlanDocument format.
@@ -9,7 +9,7 @@ import { ELEMENT_LIMITS, ELEMENT_ROOFS, EXTERIOR_FINISHES, ROOF_FINISHES, SECTIO
  * geometric validity is checked by the command layer.
  */
 
-export const CURRENT_SCHEMA_VERSION = 11 as const;
+export const CURRENT_SCHEMA_VERSION = 12 as const;
 
 const idSchema = z.string().min(1).max(200);
 const lengthSchema = z.number().positive();
@@ -231,14 +231,50 @@ export const dormerSchema = z.object({
   roof: z.enum(ELEMENT_ROOFS),
 });
 
+/** A balcony: a floor and a balustrade standing out from an outside wall of an upper floor. */
+export const balconySchema = z.object({
+  ...hostedShape,
+  kind: z.literal("balcony"),
+  /** How far it stands out from the wall's outside face. */
+  depth: z.number().min(ELEMENT_LIMITS.balcony.depth.min).max(ELEMENT_LIMITS.balcony.depth.max),
+  /** Absent means metal. */
+  balustrade: z.enum(BALUSTRADES).optional(),
+});
+
 /**
  * A building element on the outside of the house. Each is a typed record
  * with a stable id, hosted on a wall by offset like an opening, so its
  * position is never stored twice and it follows the wall through edits.
- * Further kinds (bay windows, balconies, and later services such as
+ * Further kinds (later services such as
  * wiring and pipe runs) join this union.
  */
-export const elementSchema = z.discriminatedUnion("kind", [porchSchema, chimneySchema, dormerSchema]);
+export const elementSchema = z.discriminatedUnion("kind", [porchSchema, chimneySchema, dormerSchema, balconySchema]);
+
+const groundShape = <K extends keyof typeof GROUND_LIMITS>(kind: K) => ({
+  id: idSchema,
+  kind: z.literal(kind),
+  /** Its middle, in plan coordinates: it stands on its own, so the house can change without it moving. */
+  position: point2Schema,
+  /** The way its front faces: a garage's door, or the end of a driveway or patio away from the house. */
+  facing: z.enum(["north", "east", "south", "west"]),
+  /** Across its front. */
+  width: z.number().min(GROUND_LIMITS[kind].width.min).max(GROUND_LIMITS[kind].width.max),
+  /** From front to back. */
+  depth: z.number().min(GROUND_LIMITS[kind].depth.min).max(GROUND_LIMITS[kind].depth.max),
+});
+
+/** Something in the garden, apart from the house: a patio, a driveway or a detached garage. */
+export const groundSchema = z.discriminatedUnion("kind", [
+  /** Absent surfaces mean the kind's usual one (the first it can take). */
+  z.object({ ...groundShape("patio"), surface: z.enum(PATIO_SURFACES).optional() }),
+  z.object({ ...groundShape("driveway"), surface: z.enum(DRIVEWAY_SURFACES).optional() }),
+  z.object({
+    ...groundShape("garage"),
+    roof: z.enum(GARAGE_ROOFS),
+    /** Its own facing; absent means the house's. */
+    finish: z.enum(EXTERIOR_FINISHES).optional(),
+  }),
+]);
 
 /** The roof over one section of the house: an extension, or a wing given a roof apart from the rest. */
 export const sectionRoofSchema = z.object({
@@ -291,10 +327,14 @@ export const levelSchema = z.object({
   openings: z.record(idSchema, openingSchema),
   rooms: z.record(idSchema, roomSchema),
   furniture: z.record(idSchema, furnitureSchema),
-  /** Porches, chimneys and dormers on this floor's outside walls; absent when there are none. */
+  /** Porches, chimneys, dormers and balconies on this floor's outside walls; absent when there are none. */
   elements: z.record(idSchema, elementSchema).optional(),
   /** Extensions, ground floor only; absent when there are none. */
   extensions: z.record(idSchema, extensionSchema).optional(),
+  /** Patios, driveways and detached garages, ground floor only; absent when there are none. */
+  grounds: z.record(idSchema, groundSchema).optional(),
+  /** The terrace or drive the garden is otherwise drawn with, where the user has taken it away. */
+  bareGarden: z.array(z.enum(["patio", "driveway"])).max(2).optional(),
   /** Wings with a roof apart from the rest of the house, by the id of the wall at the wing's end. */
   wingRoofs: z.record(idSchema, sectionRoofSchema).optional(),
   /**

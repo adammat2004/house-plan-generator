@@ -44,8 +44,12 @@ export const WINDOW_STYLE_LABEL: Record<(typeof WINDOW_STYLES)[number], string> 
 };
 
 /** The things that can be added to the outside of a house. Each is hosted on an outside wall. */
-export const ELEMENT_KINDS = ["porch", "chimney", "dormer"] as const;
-export const ELEMENT_LABEL: Record<(typeof ELEMENT_KINDS)[number], string> = { porch: "Porch", chimney: "Chimney", dormer: "Dormer" };
+export const ELEMENT_KINDS = ["porch", "chimney", "dormer", "balcony"] as const;
+export const ELEMENT_LABEL: Record<(typeof ELEMENT_KINDS)[number], string> = { porch: "Porch", chimney: "Chimney", dormer: "Dormer", balcony: "Balcony" };
+
+/** What runs round a balcony: slim metal uprights, glass, or timber rails. */
+export const BALUSTRADES = ["metal", "glass", "timber"] as const;
+export const BALUSTRADE_LABEL: Record<(typeof BALUSTRADES)[number], string> = { metal: "Metal", glass: "Glass", timber: "Timber" };
 
 /** A porch's roof: a flat canopy, or a small gable facing out. A dormer's roof the same. */
 export const ELEMENT_ROOFS = ["flat", "gabled"] as const;
@@ -55,13 +59,44 @@ export const ELEMENT_LIMITS = {
   porch: { width: { min: 1.2, max: 8, default: 2.4 }, depth: { min: 0.9, max: 3, default: 1.5 } },
   chimney: { width: { min: 0.5, max: 2, default: 0.9 }, depth: { min: 0.4, max: 1.2, default: 0.6 } },
   dormer: { width: { min: 0.9, max: 4, default: 1.6 } },
+  balcony: { width: { min: 1.2, max: 10, default: 2.8 }, depth: { min: 0.6, max: 3, default: 1.4 } },
 } as const;
+
+/** What elements share space with along a wall: porches and chimneys the ground, dormers the roof, balconies the air. Two in one group can't overlap. */
+export const elementGroup = (kind: (typeof ELEMENT_KINDS)[number]) => (kind === "dormer" ? "roof" : kind === "balcony" ? "air" : "ground");
+
+/** The things that stand or lie in the garden, apart from the house. */
+export const GROUND_KINDS = ["patio", "driveway", "garage"] as const;
+export const GROUND_LABEL: Record<(typeof GROUND_KINDS)[number], string> = { patio: "Patio", driveway: "Driveway", garage: "Garage" };
+
+/** What a patio or driveway is laid in. */
+export const GROUND_SURFACES = ["paving", "brick", "gravel", "tarmac", "concrete", "decking"] as const;
+export const GROUND_SURFACE_LABEL: Record<(typeof GROUND_SURFACES)[number], string> = { paving: "Paving slabs", brick: "Brick", gravel: "Gravel", tarmac: "Tarmac", concrete: "Concrete", decking: "Timber decking" };
+/** The surfaces each can take, the usual one first. */
+export const PATIO_SURFACES = ["paving", "brick", "gravel", "concrete", "decking"] as const;
+export const DRIVEWAY_SURFACES = ["gravel", "tarmac", "brick", "paving", "concrete"] as const;
+
+/** A detached garage's roof. */
+export const GARAGE_ROOFS = ["gabled", "hipped", "flat"] as const;
+
+/** Size limits in the garden, m: across the front, and from front to back. */
+export const GROUND_LIMITS = {
+  patio: { width: { min: 1.5, max: 20, default: 5 }, depth: { min: 1.5, max: 15, default: 3.5 } },
+  driveway: { width: { min: 2.4, max: 15, default: 3 }, depth: { min: 2, max: 40, default: 5 } },
+  garage: { width: { min: 3, max: 9, default: 3.4 }, depth: { min: 4.8, max: 12, default: 6 } },
+} as const;
+/** A detached garage for two cars, and how tall any garage's walls are, m. */
+export const GARAGE_DOUBLE = 6;
+export const GARAGE_WALLS = 2.4;
 
 /** A bay window: how far it stands out, and how much its angled sides take off each end of its front, m; `width` is what a bay is usually made. */
 export const BAY = { depth: 0.6, angled: 0.45, width: { min: 1.2, max: 2.4 }, sill: 0.5 } as const;
 
 /** A garage door for one car, and for two, m. */
 export const GARAGE_DOOR = { single: 2.4, double: 4.8, height: 2.1 } as const;
+
+/** An outside door wider than this is a pair of glass doors, and lights the room behind it, m. */
+export const GLAZED_DOOR = 1.3;
 
 /** The finishes whose colour can be chosen. */
 export const takesWallColour = (finish: (typeof EXTERIOR_FINISHES)[number]) => finish === "white_render" || finish === "dark_render" || finish === "painted_brick" || finish === "weatherboard";

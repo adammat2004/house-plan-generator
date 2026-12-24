@@ -3,6 +3,7 @@ import { analyzeEnvelope } from "../geometry/envelope";
 import { OPPOSITE_SIDE } from "../geometry/outline";
 import type { Id, Level, RoomType } from "../plan/types";
 import { roomBounds, roomConnections, roomRegion, roomWalls, type RoomConnection } from "./analysis";
+import { GLAZED_DOOR } from "../exterior/catalog";
 import { ROOM_RULES } from "./roomRules";
 
 /**
@@ -156,9 +157,14 @@ export function assessSense(level: Level): PlanSense {
   const unreachable = rooms.filter((r) => !reached.has(r.id));
   if (anyWayIn && unreachable.length) find("reachable", unreachable.map((r) => r.id), `${list(unreachable.map((r) => r.name))} can't be reached from the front door.`);
 
-  // ── Daylight in rooms people live in ──
+  // ── Daylight in rooms people live in: a window, or glass doors onto a balcony ──
+  const balconies = Object.values(level.elements ?? {}).filter((e) => e.kind === "balcony");
+  const ontoBalcony = (openingId: Id) => {
+    const o = level.openings[openingId];
+    return o.width > GLAZED_DOOR && balconies.some((b) => b.wallId === o.wallId && b.offset < o.offset + o.width && b.offset + b.width > o.offset);
+  };
   for (const r of rooms) {
-    if (ROOM_RULES[r.type].habitable && !r.connections.some((c) => c.kind === "window" && c.target.kind !== "room")) find("daylight", [r.id], `${r.name} has no window.`);
+    if (ROOM_RULES[r.type].habitable && !r.connections.some((c) => (c.kind === "window" || ontoBalcony(c.openingId)) && c.target.kind !== "room")) find("daylight", [r.id], `${r.name} has no window.`);
   }
 
   // ── The kitchen opens to where people eat or sit ──

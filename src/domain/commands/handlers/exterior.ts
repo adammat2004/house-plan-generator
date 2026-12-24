@@ -1,4 +1,4 @@
-import { ELEMENT_KINDS, ELEMENT_LABEL, ELEMENT_LIMITS, ELEMENT_ROOFS, EXTERIOR_FINISHES, takesWallColour, WALL_COLOURS } from "../../exterior/catalog";
+import { BALUSTRADES, elementGroup, ELEMENT_KINDS, ELEMENT_LABEL, ELEMENT_LIMITS, ELEMENT_ROOFS, EXTERIOR_FINISHES, takesWallColour, WALL_COLOURS } from "../../exterior/catalog";
 import { extensionOfWall } from "../../exterior/extensions";
 import { deriveLevelGeometry, type LevelGeometry } from "../../geometry/derive";
 import { EPS, roundToPrecision } from "../../geometry/numeric";
@@ -72,6 +72,14 @@ function normalise(input: ExteriorElement, place: FloorPlace): ExteriorElement {
     if (input.finish !== undefined && !(EXTERIOR_FINISHES as readonly string[]).includes(input.finish)) fail("invalid-value", "Unknown chimney finish.", [input.id]);
     return { ...base, kind: "chimney", depth, ...(input.finish ? { finish: input.finish } : {}) };
   }
+  if (input.kind === "balcony") {
+    if (place.ground) fail("invalid-value", "A balcony goes on an upper floor. Add a storey first, or a patio at ground level.", [input.id]);
+    const depth = round(input.depth, `${label} depth`);
+    const d = ELEMENT_LIMITS.balcony.depth;
+    if (depth < d.min - EPS || depth > d.max + EPS) fail("invalid-value", `${label} depth must be between ${d.min} m and ${d.max} m.`, [input.id]);
+    if (input.balustrade !== undefined && !(BALUSTRADES as readonly string[]).includes(input.balustrade)) fail("invalid-value", "Unknown balustrade.", [input.id]);
+    return { ...base, kind: "balcony", depth, ...(input.balustrade && input.balustrade !== "metal" ? { balustrade: input.balustrade } : {}) };
+  }
   if (!place.top) fail("invalid-value", "Dormers go in the roof, above the top floor.", [input.id]);
   if (!(ELEMENT_ROOFS as readonly string[]).includes(input.roof)) fail("invalid-value", "A dormer roof is flat or gabled.", [input.id]);
   return { ...base, kind: "dormer", roof: input.roof };
@@ -103,6 +111,7 @@ export function updateElement(level: Level, elementId: Id, changes: ElementChang
     if (changes.finish === null) delete merged.finish;
     else merged.finish = changes.finish;
   }
+  if (current.kind === "balcony" && changes.balustrade !== undefined) merged.balustrade = changes.balustrade;
   const element = normalise(merged as ExteriorElement, place);
   if (JSON.stringify(element) === JSON.stringify(current)) return level;
   return { ...level, elements: { ...level.elements, [elementId]: element } };
@@ -201,12 +210,10 @@ export function validateExterior(level: Level, geometry: LevelGeometry, label: (
       }
     }
   }
-  // Porches and chimneys share the ground along a wall; dormers share the roof.
-  const groupOf = (e: ExteriorElement) => (e.kind === "dormer" ? "roof" : "ground");
   for (let i = 0; i < elements.length; i++) {
     for (let j = i + 1; j < elements.length; j++) {
       const [p, q] = [elements[i], elements[j]];
-      if (p.wallId !== q.wallId || groupOf(p) !== groupOf(q)) continue;
+      if (p.wallId !== q.wallId || elementGroup(p.kind) !== elementGroup(q.kind)) continue;
       if (Math.min(p.offset + p.width, q.offset + q.width) - Math.max(p.offset, q.offset) > EPS) {
         issues.push({ code: "opening-overlap", message: `${label(p.id)} overlaps ${label(q.id).toLowerCase()}.`, entityIds: [p.id, q.id] });
       }
