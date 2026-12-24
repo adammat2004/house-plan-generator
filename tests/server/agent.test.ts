@@ -6,6 +6,7 @@ import { NEW_PROJECT_APPEARANCE } from "@/domain/project/schema";
 import { DEFAULT_BRIEF } from "@/domain/brief/schema";
 import { validateDocument } from "@/domain/commands";
 import type { PlanDocument } from "@/domain/plan/types";
+import { buildTemplatePlan, PROJECT_TEMPLATES } from "@/domain/project/templates";
 import { AGENT_PHOTO_MAX_CHARS, agentRequestSchema } from "@/domain/agent/request";
 import { runAgentTurn, type AgentClient, type AgentContentBlock, type AgentEvent, type AgentRequestParams, type AgentResponse } from "@/server/agent/loop";
 import { addWall, level, newHouse, rooms } from "../helpers";
@@ -65,6 +66,20 @@ describe("agent turn", () => {
     const results = calls[1].messages.at(-1)!.content as Array<{ type: string; tool_use_id: string }>;
     expect(results.map((r) => r.tool_use_id)).toEqual(["a", "b"]);
     expect(calls[0].tools.map((t) => t.name)).toContain("add_room");
+  });
+
+  it("makes a three bedroom bungalow five bedrooms over two floors, and is told the real count", async () => {
+    const doc = buildTemplatePlan(PROJECT_TEMPLATES.find((t) => t.id === "bungalow-3")!, "t")!;
+    const bedrooms = (d: PlanDocument) => d.levels.flatMap((l) => Object.values(l.rooms)).filter((r) => r.type === "bedroom" || r.type === "primary_bedroom").length;
+    expect(bedrooms(doc)).toBe(3);
+    const { client, calls } = scripted(toolTurn(use("a", "add_floor", { bedrooms: 2 })), say("Added a first floor with two bedrooms."));
+    const result = await run(client, doc, "Make it five bedrooms over two floors");
+    expect(result.document.levels).toHaveLength(2);
+    expect(bedrooms(result.document)).toBe(5);
+    expect(validateDocument(result.document)).toEqual([]);
+    // The model answers from the tool's own count.
+    expect(JSON.stringify(calls[1].messages.at(-1)!.content)).toContain("The house now has 5 bedrooms.");
+    expect(result.changes[0].summary).toMatch(/bathroom/i);
   });
 
   it("gives a tool failure back to the model, which retries and succeeds", async () => {
