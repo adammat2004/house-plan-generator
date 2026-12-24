@@ -1,6 +1,7 @@
 "use client";
 
 import { describeEntity } from "@/domain/commands";
+import { isBareFloor } from "@/domain/design/fillFloor";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
 import { describeOutline } from "@/domain/geometry/outlineDescription";
 import { DEFAULT_HOUSE, LIMITS } from "@/domain/plan/defaults";
@@ -73,15 +74,20 @@ function FloorsSection({ level, index, count }: { level: Level; index: number; c
   const readOnly = useSessionState((s) => s.readOnly);
   const full = count >= LIMITS.maxLevels;
   const add = !readOnly && !full && (
-    <Button className="btn-block" onClick={() => editor.addFloor()} data-testid="inspector-add-floor">
-      Add a floor above
-    </Button>
+    <>
+      <Button className="btn-block" onClick={() => editor.addFloor()} data-testid="inspector-add-floor">
+        Add a floor above
+      </Button>
+      <Button className="btn-block" onClick={() => editor.addFloor({ empty: true })} data-testid="inspector-add-empty-floor">
+        Add an empty floor
+      </Button>
+    </>
   );
   if (count === 1) {
     return (
       <Section>
         {add}
-        <p className="field-hint">A new floor starts with the outline of the one below. Pull its walls in for a smaller floor, such as over a single-storey extension.</p>
+        <p className="field-hint">A new floor has the outline of the one below, with stairs, bedrooms and bathrooms laid out for you to change. Pull its walls in for a smaller floor, such as over a single-storey extension.</p>
       </Section>
     );
   }
@@ -95,6 +101,11 @@ function FloorsSection({ level, index, count }: { level: Level; index: number; c
           <NumberField label="Floor thickness" value={level.floorThickness ?? DEFAULT_HOUSE.floorThickness} {...MM_FIELD} testId="floor-thickness" hint="From the ceiling below to this floor." onCommit={(floorThickness) => update({ floorThickness })} />
           <ReadoutRow label="Floor level" value={`${lengthText(level.elevation, 2)} above the ground floor`} testId="floor-level" />
         </>
+      )}
+      {index > 0 && index === count - 1 && !readOnly && isBareFloor(level) && (
+        <Button className="btn-block" onClick={() => editor.fillFloor()} data-testid="fill-floor">
+          Fill with rooms
+        </Button>
       )}
       {add}
       {full && <p className="field-hint">A house can have at most {LIMITS.maxLevels} floors.</p>}

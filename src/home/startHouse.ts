@@ -2,8 +2,8 @@
 
 import type { AgentPhoto } from "@/domain/agent/request";
 import { matchPhoto, photoReadingSchema, type PhotoReading } from "@/domain/agent/photoMatch";
-import { runAll } from "@/domain/agent/exteriorTools";
 import { houseBriefSchema, type HouseBrief } from "@/domain/brief/schema";
+import { addFilledFloor } from "@/domain/design/fillFloor";
 import { LIMITS } from "@/domain/plan/defaults";
 import type { PlanDocument } from "@/domain/plan/types";
 import { projectFromRooms } from "@/domain/project/fromRooms";
@@ -72,13 +72,18 @@ export interface PhotoStart {
   skipped: string[];
 }
 
-/** A layout raised to a photo's floors: rooms are planned on two at most, and each floor above repeats the outside of the one below, with no rooms yet. */
+/** A layout raised to a photo's floors: layouts are planned on two at most, and each floor above is filled in over the one below. */
 function raiseTo(document: PlanDocument, floors: number, idPrefix: string): PlanDocument {
   // A one-floor document here is the project's empty shell, which stays as it is.
   const missing = document.levels.length < 2 ? 0 : floors - document.levels.length;
   if (missing <= 0) return document;
-  const raised = runAll(document, Array.from({ length: missing }, () => ({ type: "addLevel" as const, lineUp: true })), idPrefix);
-  return raised.ok ? raised.document : document;
+  let raised = document;
+  for (let i = 0; i < missing; i++) {
+    const added = addFilledFloor(raised, `${idPrefix}${i}`);
+    if (!added.ok) break;
+    raised = added.document;
+  }
+  return raised;
 }
 
 const FLOOR_WORDS = ["", "one floor", "two floors", "three floors"];

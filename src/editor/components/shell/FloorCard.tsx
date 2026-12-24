@@ -45,7 +45,7 @@ export function FloorCard() {
           type="button"
           className="floor-add"
           aria-disabled={full || undefined}
-          data-tooltip={full ? `A house can have at most ${LIMITS.maxLevels} floors` : "Add a floor above"}
+          data-tooltip={full ? `A house can have at most ${LIMITS.maxLevels} floors` : "Add a floor above, with rooms and stairs"}
           data-tooltip-side="right"
           onClick={() => !full && editor.addFloor()}
           data-testid="add-floor"

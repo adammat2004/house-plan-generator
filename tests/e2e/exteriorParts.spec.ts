@@ -80,11 +80,16 @@ test("storeys, doors and windows go on from outside, and a box drawn on a wall b
   await dragBetween(page, at, { x: at.x + 120, y: at.y - 20 });
   await expect.poll(async () => (await openings(page)).find((o) => o.id === window0.id)!.offset).toBeGreaterThan(window0.offset + 0.5);
 
-  // A storey goes on top, a window over each window and door below.
+  // A storey goes on top with its rooms, and windows over the window and the door below.
   await expect(page.getByTestId("storey-count")).toHaveText("1");
   await page.getByTestId("storey-add").click();
   await expect(page.getByTestId("storey-count")).toHaveText("2");
-  await expect.poll(async () => (await openings(page, 1)).map((o) => o.kind)).toEqual(["window", "window"]);
+  const outside = async () => {
+    const floor = (await getDoc(page)).levels[1];
+    return (await openings(page, 1)).filter((o) => floor.envelope.wallIds.includes(o.wallId));
+  };
+  await expect.poll(async () => new Set((await outside()).map((o) => o.kind))).toEqual(new Set(["window"]));
+  expect((await outside()).length).toBeGreaterThanOrEqual(2);
 
   // Drawn on the first floor's front wall, a box becomes a window of that size.
   await page.getByTestId("draw-on-house").click();
