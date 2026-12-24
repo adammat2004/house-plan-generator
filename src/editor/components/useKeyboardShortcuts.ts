@@ -39,6 +39,7 @@ export function deleteSelection() {
   } else if (selection.kind === "furniture") editor.dispatch({ type: "deleteFurniture", furnitureId: selection.id });
   else if (selection.kind === "element") editor.dispatch({ type: "deleteElement", elementId: selection.id });
   else if (selection.kind === "extension") editor.dispatch({ type: "deleteExtension", extensionId: selection.id });
+  else if (selection.kind === "ground") editor.dispatch({ type: "deleteGround", groundId: selection.id });
   else if (selection.kind === "stairs") editor.dispatch({ type: "deleteStairs", staircaseId: selection.id });
   else if (selection.kind === "room") editor.notify("info", "Rooms come from their walls. Delete a wall to merge rooms.");
 }
@@ -56,13 +57,15 @@ export function useKeyboardShortcuts() {
       const edits = !editorStores.session.getState().readOnly;
       if (mod && key === "z") {
         e.preventDefault();
-        if (e.shiftKey) editor.redo();
-        else editor.undo();
+        const outside = editorStores.session.getState().mode === "exterior";
+        if (e.shiftKey) void (outside ? editor.redoOutside() : editor.redo());
+        else void (outside ? editor.undoOutside() : editor.undo());
         return;
       }
       if (mod && key === "y" && !isMac) {
         e.preventDefault();
-        editor.redo();
+        if (editorStores.session.getState().mode === "exterior") editor.redoOutside();
+        else editor.redo();
         return;
       }
       const selection = editorStores.session.getState().selection;

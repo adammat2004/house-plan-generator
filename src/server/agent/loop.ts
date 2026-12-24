@@ -1,11 +1,14 @@
 import type { HouseBrief } from "@/domain/brief/schema";
 import { pinnedMessage, pinnedRoomChanges } from "@/domain/commands";
 import type { ToolRegistry } from "@/domain/agent/registry";
+import type { HouseSizing } from "@/domain/agent/replanHouse";
 import { planSummary } from "@/domain/agent/summary";
 import type { AgentContext, AgentPhoto } from "@/domain/agent/request";
 import type { AgentChange, AgentEvent, AgentFailure, AgentTurnResult, AgentUnsupported } from "@/domain/agent/types";
 import type { Id, PlanDocument } from "@/domain/plan/types";
+import { plainText } from "./plainText";
 import { DEFAULT_APPEARANCE, type Appearance } from "@/domain/project/schema";
+import type { Site } from "@/domain/project/site";
 
 /**
  * The assistant's turn: a tool-use loop over the domain's tools. The model
@@ -46,21 +49,26 @@ export const DEADLINE_MS = 50_000;
 export const SYSTEM = `You are the design assistant in a house design editor, like a pair-designer sitting next to the user. The user types what they want ("make the kitchen bigger", "add a downstairs toilet", "swap bedroom 2 and the study", "brick on the ground floor and timber above", "add a porch over the front door") and you change the house for them with your tools.
 
 How you work:
-- Each turn starts with a JSON summary of the plan: the house-wide look (overall wall finish and colour, frames, front door, and the roof's shape, covering, pitch and gables), then floors, rooms with ids, uses, sizes, openings and what is inside them (paint, floor, style, furniture), and each floor's outside (wall finishes that differ from the house's, window styles, porches, chimneys, dormers, extensions and wings with ids). The roof and overall colours change with set_house_look. Use room and opening ids exactly as given. Never invent ids, and never describe or ask for coordinates: the tools work out the geometry.
+- Each turn starts with a JSON summary of the plan: the house-wide look (overall wall finish and colour, frames, front door, and the roof's shape, covering, pitch and gables), then floors, rooms with ids, uses, sizes, openings and what is inside them (paint, floor, style, furniture), and each floor's outside (wall finishes that differ from the house's, window styles, porches, chimneys, dormers, balconies, extensions and wings with ids), and what is in the garden (patios, driveways and detached garages with ids). The roof and overall colours change with set_house_look. Use room and opening ids exactly as given. Never invent ids, and never describe or ask for coordinates: the tools work out the geometry.
 - Make the change with tools, then say what you did. You may call several tools in a turn. After a tool succeeds its result tells you the new sizes; you don't need to re-read the plan.
 - If a tool fails, read its message. Retry with a different corner, side, size or tool when that could work. If it can't work, tell the user why in plain words.
-- Be honest. If part of a request can't be done with your tools (adding or moving one piece of furniture, exact positions, a stair design), call report_unsupported for that part, or say so. Never claim a change you didn't make, and don't say "done" about something a tool refused.
+- Be honest. If part of a request can't be done with your tools (exact positions, a stair design), call report_unsupported for that part, or say so. Never claim a change you didn't make, and don't say "done" about something a tool refused.
 - If the request is ambiguous in a way that matters (two rooms could be meant), ask one short question and change nothing yet.
 - If the user is only asking a question, answer it from the summary without changing anything.
 - The plan's north is the top of the screen. "Downstairs" means the ground floor.
+- replan_house lays the whole house out again from a new list of rooms. Use it when the user asks for the house as a whole to have something else: a total ("make it five bedrooms over two floors", "I need three bathrooms"), one floor instead of two, open plan, an extra study or utility room there's no space to partition off, a different layout, shape or size. Everything inside is laid out afresh, so call it before any other change in the same turn, then use the new ids it returns. A total number of bedrooms with a number of floors is always this tool, even when the house has one floor now and even though add_floor could reach the number. Tell the user what its result says couldn't be kept (notKept), when the house covers noticeably more or less ground, any room added that they didn't ask for, and that Undo brings the old house back.
+- add_floor puts a whole floor with bedrooms, bathrooms and stairs on top of the house and keeps the rooms below. Use it only when the user asks to add a floor or storey, or wants more bedrooms while keeping the downstairs as it is. After either tool, say how many bedrooms the house ends up with, from the tool's result, even when it isn't the number asked for. If the result says furniture was moved, swapped or taken out for the stairs, tell the user which pieces, and never say the floor below is unchanged.
+- For larger or smaller windows use resize_windows (the front of the house is the summary's streetSide). Never put a large window in a bathroom, ensuite or WC unless the user asks for that room.
+- add_furniture, move_furniture and remove_furniture change single pieces; the tools find the spot. "A sofa" is a sofa_3 unless they want a small one. Pass facing when they say which way it should look; the result says which way it faces, so you can say so plainly. If the user names no room, use the picked room, else the one that kind of piece belongs in.
 - set_house_look changes the roof over the whole house. An extension has a roof of its own (add_extension, update_extension), and so can one wing of a shaped house (set_wing_roof), so "a flat roof on the extension" or "gable the back wing" changes only that part. An extension is one storey and one room.
-- add_bay_window turns a window into a bay (one floor or two); add_garage builds a garage on the left or right with a drive. Use them rather than add_extension for those.
+- add_bay_window turns a window into a bay (one floor or two); add_garage builds a garage onto the left or right of the house with a drive, and is what "a garage" means unless they say detached or separate. Use them rather than add_extension for those.
+- add_balcony puts a balcony on an upper floor, with glass doors onto it. add_to_garden adds a patio, a driveway or a detached garage; update_garden_item and remove_garden_item change and remove one. update_exterior_element resizes, moves or restyles a porch, chimney, dormer or balcony. The garden already comes with a terrace and drive drawn where they would usually be (automaticTerrace and automaticDrive in the summary): to change its size or surface add a patio or driveway, which takes its place, and to be rid of it use remove_garden_item with its kind.
 - The user may attach a photo of a house they like. Unless they ask for only part of it, call match_photo once with everything you can read from the photo: the roof (shape, covering, pitch, and for a gabled roof whether the main gable faces the street or the ridge runs along it), the main wall facing and colour, the upper floor's if it differs, any side faced otherwise (only when most of that side is), frames, front door, windows and shutters, how many windows the front has on each floor, porch, chimneys and dormers. Pick the nearest option the tool offers for each. If the photo's house has more floors than this one, add_floor can add one; say so rather than adding it unasked. Then say in a sentence what you matched and name what the photo shows that the app can't make yet (from the tool's notMatched).
 - The user may instead attach a photo of the inside of a room, such as a kitchen or a living room. Then call build_room_from_photo once, not match_photo, with everything you can read from it. Build it in the room they name, or the one they have picked, or else the room with the same use; if the house has none, pick the room whose use is nearest and say so. Afterwards say in a sentence what you built and name what couldn't be matched (only what the tool's notMatched lists).
 - Paint, floors and interior style change with set_room_finishes, and the colours of furniture, kitchen units and worktops with set_furniture_colour.
 - The summary's workingOn says which tab the user is in (plan, exterior or interior) and what they have picked. "This wall", "this room" or "here" means the picked thing; an outside wall's side is given so you can pass it to the exterior tools.
 
-Your final message is shown to the user beside a list of exactly the changes your tools made. Keep it to one to three short, friendly sentences in plain language: what you changed and anything you couldn't do. No markdown, no lists, no ids.`;
+Your final message is shown to the user beside a list of exactly the changes your tools made. Keep it to one to three short, friendly sentences in plain language: what you changed and anything you couldn't do. No markdown, no asterisks, no lists, no ids. Talk about the house, never about tools or their results, and don't list things you didn't check or that didn't happen unless the user asked about them.`;
 
 export type { AgentEvent, AgentTurnResult };
 
@@ -72,6 +80,10 @@ export interface AgentTurnInput {
   brief: HouseBrief;
   /** The house-wide look; the default when absent. */
   appearance?: Appearance;
+  /** The plot, when the project has one. */
+  site?: Site;
+  /** How the project sizes its houses, for laying the house out again. */
+  sizing?: HouseSizing;
   selectedRoomId?: Id | null;
   /** The tab the user is in and what they've picked, passed through to the plan summary. */
   context?: AgentContext;
@@ -104,7 +116,7 @@ function userContent(text: string, photo: AgentPhoto | undefined): AgentMessage[
 }
 
 export async function runAgentTurn(input: AgentTurnInput): Promise<AgentTurnResult> {
-  const { client, model, registry, brief, text, onEvent } = input;
+  const { client, model, registry, text, onEvent } = input;
   const maxIterations = input.maxIterations ?? MAX_ITERATIONS;
   const deadline = Date.now() + (input.deadlineMs ?? DEADLINE_MS);
   const tools = registry.definitions();
@@ -114,6 +126,7 @@ export async function runAgentTurn(input: AgentTurnInput): Promise<AgentTurnResu
   let document = input.document;
   let appearance: Appearance = { ...DEFAULT_APPEARANCE, ...input.appearance };
   let lookChanged = false;
+  let brief = input.brief;
   let calls = 0;
   let usedModel: string | undefined;
 
@@ -126,6 +139,7 @@ export async function runAgentTurn(input: AgentTurnInput): Promise<AgentTurnResu
     reply,
     document,
     ...(lookChanged ? { appearance } : {}),
+    ...(brief !== input.brief ? { brief } : {}),
     changes,
     failures,
     unsupported,
@@ -146,7 +160,7 @@ export async function runAgentTurn(input: AgentTurnInput): Promise<AgentTurnResu
     usedModel = response.model ?? usedModel;
     const uses = response.content.filter((b) => b.type === "tool_use");
     if (response.stop_reason !== "tool_use" || !uses.length) {
-      const reply = textOf(response.content);
+      const reply = plainText(textOf(response.content));
       if (response.stop_reason === "max_tokens" || !reply) return finish(stoppedReply("My answer got cut off", changes), "done", iteration);
       return finish(reply, "done", iteration);
     }
@@ -170,7 +184,7 @@ export async function runAgentTurn(input: AgentTurnInput): Promise<AgentTurnResu
           failures.push({ tool: name, message: content });
           onEvent?.({ type: "tool", name, ok: false, text: content });
         } else {
-          const outcome = tool.run({ document, brief, appearance, idPrefix: `${input.idPrefix}${++calls}-` }, parsed.data);
+          const outcome = tool.run({ document, brief, appearance, ...(input.site ? { site: input.site } : {}), ...(input.sizing ? { sizing: input.sizing } : {}), idPrefix: `${input.idPrefix}${++calls}-` }, parsed.data);
           if (!outcome.ok) {
             content = `${outcome.message} [${outcome.code}]`;
             isError = true;
@@ -191,6 +205,7 @@ export async function runAgentTurn(input: AgentTurnInput): Promise<AgentTurnResu
               appearance = outcome.appearance;
               lookChanged = true;
             }
+            if (outcome.brief) brief = outcome.brief;
             changes.push({ tool: name, summary: outcome.summary, roomIds: outcome.roomIds });
             content = JSON.stringify({ done: outcome.summary, ...(outcome.data ?? {}) });
             onEvent?.({ type: "tool", name, ok: true, text: outcome.summary });

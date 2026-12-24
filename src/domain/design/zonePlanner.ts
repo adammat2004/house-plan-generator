@@ -1,5 +1,5 @@
 import { EPS, roundToPrecision } from "../geometry/numeric";
-import type { EnvelopeSide } from "../geometry/outline";
+import { rectRing, type EnvelopeSide } from "../geometry/outline";
 import type { Ring } from "../geometry/polygons";
 import type { Rect } from "../geometry/vector";
 import type { Point2, RoomType } from "../plan/types";
@@ -8,6 +8,7 @@ import type { Program, SpaceSpec } from "./program";
 import { clearMin, ENSUITE_TARGET, proportionOk } from "./roomRules";
 import { distributeWidths, type LabeledRoom, type LayoutPlan } from "./wingLayout";
 import { programGraph } from "./concept/programGraph";
+import { bestFirst } from "./layoutCost";
 
 /**
  * Zone layouts for rectangular houses: a day zone and a night zone side by
@@ -482,7 +483,7 @@ export function planZones(axis: Rect, program: Program, opts: ZoneOptions): { pl
     const variant = moved.map((s) => (s.type === "office" ? "q" : "u")).join("");
     problem = zonePlans(frame, day, night, opts, variant, plans) ?? problem;
   }
-  plans.sort((a, b) => a.score - b.score || a.id.localeCompare(b.id));
+  bestFirst(plans, rectRing(axis), opts.rearSide);
   return { plans, problem: plans.length ? null : problem };
 }
 
@@ -500,7 +501,7 @@ export function planZoneColumns(ring: Ring, program: Program, opts: ZoneOptions)
   const frame = frameOf({ minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) }, opts.rearSide);
   const columns = columnsOf(ring.map(frame.local));
   if (!columns) return { plans: [], problem: "the house isn't two or three wings side by side running back from the street." };
-  if (columns.length === 3) return splitWingPlans(frame, columns, program, opts);
+  if (columns.length === 3) return splitWingPlans(frame, ring, columns, program, opts);
   const night0 = nightSpaces(program);
   if (!night0.length) return { plans: [], problem: "there are no bedrooms or bathrooms to make a night zone of." };
   const plans: LayoutPlan[] = [];
@@ -521,7 +522,7 @@ export function planZoneColumns(ring: Ring, program: Program, opts: ZoneOptions)
       problem = pairPlans(frame, day, night, dayZone, columns[nightIndex], dayIndex === 0, ["s", "d"], opts, `zones-${dayIndex === 0 ? "l" : "r"}.L.`, variant, plans) ?? problem;
     }
   }
-  plans.sort((a, b) => a.score - b.score || a.id.localeCompare(b.id));
+  bestFirst(plans, ring, opts.rearSide);
   return { plans, problem: plans.length ? null : problem };
 }
 
@@ -688,7 +689,7 @@ const WING_NIGHTS = 3;
  * wing's hall, the other wing's hall opening off a living space; or (direct
  * entry) into the living spaces, both halls opening off them.
  */
-function splitWingPlans(frame: Frame, columns: Zone[], program: Program, opts: ZoneOptions): { plans: LayoutPlan[]; problem: string | null } {
+function splitWingPlans(frame: Frame, ring: Ring, columns: Zone[], program: Program, opts: ZoneOptions): { plans: LayoutPlan[]; problem: string | null } {
   const [left, dayZone, right] = columns;
   if (len(dayZone.u) < MIN_DAY_WIDTH - EPS || len(dayZone.u) > MAX_DAY_WIDTH + EPS) return { plans: [], problem: "the middle of the house isn't the right width for a row of living spaces." };
   const night0 = nightSpaces(program);
@@ -817,7 +818,7 @@ function splitWingPlans(frame: Frame, columns: Zone[], program: Program, opts: Z
       }
     }
   }
-  plans.sort((a, b) => a.score - b.score || a.id.localeCompare(b.id));
+  bestFirst(plans, ring, opts.rearSide);
   return { plans, problem: plans.length ? null : problem };
 }
 

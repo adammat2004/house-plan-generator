@@ -1,8 +1,9 @@
 "use client";
 
 import { memo, useId, type ComponentProps } from "react";
-import type { MultiPolygon } from "@/domain/geometry/polygons";
+import { rectToPolygon, type MultiPolygon } from "@/domain/geometry/polygons";
 import type { Rect } from "@/domain/geometry/vector";
+import { groundRect } from "@/domain/exterior/grounds";
 import type { Level, PlanDocument } from "@/domain/plan/types";
 import { SITE_THEME } from "../../rendering/konva/theme";
 import { buildGarden } from "../../rendering/scene/garden";
@@ -84,6 +85,12 @@ export const ConceptPreview = memo(function ConceptPreview({
             <path d={shapes(garden.hedges)} fill={SITE_THEME.hedge} fillRule="evenodd" />
             <path d={shapes(garden.apron)} fill={SITE_THEME.gravel} fillRule="evenodd" />
             <path d={shapes([...garden.terrace, ...garden.path])} fill={`url(#paving-${id})`} stroke={SITE_THEME.pavingJoint} strokeWidth={0.03} />
+            {garden.paving.map((p) => (
+              <path key={p.id} d={shapes(p.shape)} fill={SITE_THEME.surface[p.surface]} stroke={SITE_THEME.pavingJoint} strokeWidth={0.03} />
+            ))}
+            {garden.garages.map((g) => (
+              <path key={g.id} d={shapes([rectToPolygon(groundRect(g))])} fill={SITE_THEME.outbuilding} stroke={SITE_THEME.outbuildingLine} strokeWidth={0.05} />
+            ))}
           </>
         )}
         {scene.outsideRing ? (

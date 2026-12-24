@@ -245,3 +245,21 @@ export function partitionOutline(ring: Ring, options: Partial<PartitionOptions> 
 }
 
 export { OPPOSITE };
+
+/**
+ * How much of a rectangle's side facing `side` is outside wall: the outline
+ * along it, or just beyond it past a bay.
+ */
+export function outsideReach(rect: Rect, side: EnvelopeSide, edges: readonly OutlineEdge[]): number {
+  const face = side === "north" ? rect.maxY : side === "south" ? rect.minY : side === "east" ? rect.maxX : rect.minX;
+  const across = side === "north" || side === "south";
+  const [a, b] = across ? [rect.minX, rect.maxX] : [rect.minY, rect.maxY];
+  let total = 0;
+  for (const e of edges) {
+    if (e.facing !== side) continue;
+    const beyond = side === "north" || side === "east" ? e.line - face : face - e.line;
+    if (beyond < -EPS || beyond > DEFAULT_PARTITION.maxFringe + EPS) continue;
+    total += Math.max(0, Math.min(b, e.max) - Math.max(a, e.min));
+  }
+  return total;
+}

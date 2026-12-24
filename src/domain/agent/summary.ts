@@ -1,7 +1,8 @@
 import type { HouseBrief } from "../brief/schema";
 import { roomBounds, roomConnections, roomRegion } from "../design/analysis";
 import { storeyName } from "../plan/levels";
-import { exteriorSummary } from "./exteriorTools";
+import { gardenSummary } from "./gardenTools";
+import { exteriorSummary, frontSide } from "./exteriorTools";
 import { insideSummary } from "./roomTools";
 import type { Id, PlanDocument } from "../plan/types";
 import type { AgentContext } from "./request";
@@ -19,6 +20,7 @@ export function planSummary(document: PlanDocument, brief: HouseBrief, selectedR
     floor: storeyName(index),
     levelId: level.id,
     outside: exteriorSummary(level),
+    ...(index === 0 ? { garden: gardenSummary(level) } : {}),
     rooms: Object.values(level.rooms).map((room) => {
       const region = roomRegion(level, room.id);
       const b = roomBounds(level, room.id);
@@ -45,6 +47,8 @@ export function planSummary(document: PlanDocument, brief: HouseBrief, selectedR
   return {
     // The house-wide look that walls without a finish of their own wear, and the roof.
     ...(appearance ? { look: lookSummary(appearance) } : {}),
+    // The side of the plan the front of the house is on.
+    streetSide: frontSide(document.levels[0]),
     floors,
     selectedRoom: selected ? { id: selected.id, name: selected.name } : null,
     // "This wall", "here": what the user is looking at in the workspace.

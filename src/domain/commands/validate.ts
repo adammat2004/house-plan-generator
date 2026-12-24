@@ -8,6 +8,7 @@ import { LIMITS } from "../plan/defaults";
 import type { Level, PlanDocument } from "../plan/types";
 import { describeEntity } from "./describe";
 import { validateExterior } from "./handlers/exterior";
+import { validateGrounds } from "./handlers/grounds";
 import { validateExtensions } from "./handlers/extensions";
 import { onFloorIssues, validateStack } from "./stack";
 import type { PlanIssue } from "./types";
@@ -25,6 +26,7 @@ export function validateLevelStructure(level: Level, geometry = deriveLevelGeome
     ...Object.entries(level.openings),
     ...Object.entries(level.rooms),
     ...Object.entries(level.furniture),
+    ...Object.entries(level.grounds ?? {}),
   ]) {
     if (entity.id !== key) {
       issues.push({ code: "invalid-structure", message: `Entity key ${key} does not match its id ${entity.id}.`, entityIds: [key] });
@@ -224,7 +226,7 @@ export function validateLevelSemantics(level: Level, geometry: LevelGeometry = d
   if (level.rearWallId !== null && !level.envelope.wallIds.includes(level.rearWallId)) {
     issues.push({ code: "rear-wall-invalid", message: "The rear wall must be one of the external walls.", entityIds: [level.rearWallId] });
   }
-  issues.push(...validateExterior(level, geometry, label), ...validateExtensions(level));
+  issues.push(...validateExterior(level, geometry, label), ...validateExtensions(level), ...validateGrounds(level, label));
   return issues;
 }
 

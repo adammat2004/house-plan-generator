@@ -6,7 +6,7 @@ import { OPPOSITE_SIDE } from "@/domain/geometry/outline";
 import { difference, rectToPolygon, type MultiPolygon } from "@/domain/geometry/polygons";
 import type { Rect } from "@/domain/geometry/vector";
 import { PAINT_SWATCH } from "@/domain/interior/paint";
-import type { RoomPaint } from "@/domain/plan/types";
+import type { GroundSurface, RoomPaint } from "@/domain/plan/types";
 import { lightFacing, sectionRoofFinish } from "@/domain/exterior/catalog";
 import { takesWallColour } from "@/domain/project/exterior";
 import { DOOR_COLOUR, EXTERIOR, FRAMES, ROOF, WALL_COLOUR } from "./exteriorPalette";
@@ -325,6 +325,7 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
   const stair = std("#c9ab84", { roughness: 0.8 });
   const deck = (textures.detail && surfaced("concrete", "#ffffff")?.material) || std(SITE_THEME.paving, { roughness: 0.9 });
   const pot = std("#a45f45", { roughness: 0.8 });
+  const timber = surfaced("timber", "#ffffff") ?? { material: std("#a9825a", { roughness: 0.8 }), size: null };
 
   const paints = new Map<RoomPaint, THREE.Material>();
   const paint = (colour: RoomPaint) => {
@@ -377,14 +378,15 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
   for (const box of model.boxes) {
     if (box.furnitureId && modelled.has(box.furnitureId)) continue;
     // Of the cladding, only a dormer's and a bay's may have no finish of its own.
-    const own = box.finish ? facing(box.finish.exterior, box.finish.colour) : box.kind === "cladding" ? light : null;
-    const mesh = boxMesh(box, { interior, top, exterior: own ?? house, paint, frame, glass, outerGlass, door, garage, seam, frontDoor, outsideWalls: model.externalWallIds, roof: coveringOf(box), stair, deck, pot, furniture: furnitureMaterial });
+    const own = box.finish ? facing(box.finish.exterior, box.finish.colour) : box.kind === "cladding" && !box.groundId ? light : null;
+    const mesh = boxMesh(box, { interior, top, exterior: own ?? house, paint, frame, glass, outerGlass, door, garage, seam, frontDoor, outsideWalls: model.externalWallIds, roof: coveringOf(box), stair, deck, pot, pane: clearGlass, timber, furniture: furnitureMaterial });
     // Outside doors have their own, with the rest of their detail.
     if (box.kind === "door" && !(textures.detail && box.wallId && model.externalWallIds?.has(box.wallId))) addHandles(mesh, box, model, handle);
     // What a click on it picks: a porch, chimney or dormer, a door or window, or the outside wall it's part of.
     if (box.elementId) mesh.userData.elementId = box.elementId;
+    else if (box.groundId) mesh.userData.groundId = box.groundId;
     else if (box.outward && box.wallId) mesh.userData.outsideWallId = box.wallId;
-    if ((box.kind === "roof" && !box.openingId) || box.kind === "parapet") mesh.userData.roof = true;
+    if ((box.kind === "roof" && !box.openingId && !box.groundId) || box.kind === "parapet") mesh.userData.roof = true;
     if (box.section) mesh.userData.section = box.section;
     if (box.openingId) mesh.userData.openingId = box.openingId;
     // An inside door, which the view from a room shuts.
@@ -422,17 +424,18 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
   // Each porch's and dormer's roof on its own, so it can be picked and moved with the rest of it.
   const elementRoofs = new Map<string, RoofPiece[]>();
   for (const piece of model.elementRoofs ?? []) {
-    const key = piece.elementId ?? "";
+    const key = piece.elementId ?? piece.groundId ?? "";
     elementRoofs.set(key, [...(elementRoofs.get(key) ?? []), piece]);
   }
-  for (const [elementId, pieces] of elementRoofs) {
-    const mesh = roofMesh(pieces, roofFinish, frame, light);
+  for (const pieces of elementRoofs.values()) {
+    const { elementId, groundId, finish } = pieces[0];
+    const mesh = roofMesh(pieces, coveringOf(pieces[0]), frame, finish ? facing(finish.exterior, finish.colour) : groundId ? house : light);
     if (textures.detail) {
       const small = new Details();
-      dressRoof(small, roofSurfaces(pieces), frame, ridgeOf(appearance.roof), middleOf(pieces), 0.6);
+      dressRoof(small, roofSurfaces(pieces), frame, ridgeOf(pieces[0].form ? sectionRoofFinish(pieces[0].form, undefined, appearance.roof) : appearance.roof), middleOf(pieces), 0.6);
       mesh.add(small.group());
     }
-    if (elementId) mesh.traverse((o) => (o.userData.elementId = elementId));
+    if (elementId || groundId) mesh.traverse((o) => Object.assign(o.userData, elementId ? { elementId } : { groundId }));
     group.add(mesh);
   }
 
@@ -461,6 +464,7 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
     group.add(mesh);
   }
 
+  layPaving(group, model, textures, surfaced, std);
   if (textures.detail) {
     if (model.outside) layOut(group, model, opts, textures, surfaced);
   } else simpleSite(group, model, opts, textures, std);
@@ -479,6 +483,31 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
     group.add(object);
   }
   return floors;
+}
+
+/** What each patio or driveway is laid in: its drawn surface close up, and its plain colour. */
+const LAID: Record<GroundSurface, { surface: SurfaceId | null; colour: string }> = {
+  paving: { surface: null, colour: SITE_THEME.paving },
+  brick: { surface: "brick", colour: "#a5634d" },
+  gravel: { surface: "gravel", colour: "#cfc4ae" },
+  tarmac: { surface: "asphalt", colour: "#5b5c5d" },
+  concrete: { surface: "concrete", colour: "#bdbab2" },
+  decking: { surface: "timber", colour: "#a9825a" },
+};
+
+/** The plan's patios and driveways, a little up from the garden's own path and gravel; decking stands higher, on its joists. */
+function layPaving(group: THREE.Group, model: HouseModel, textures: TextureCache, surfaced: (id: SurfaceId | undefined, tint: string) => Finish | null, std: (color: string, extra?: THREE.MeshStandardMaterialParameters) => THREE.MeshStandardMaterial) {
+  model.paving.forEach(({ id, kind, surface, shape }, i) => {
+    const { surface: drawn, colour } = LAID[surface];
+    const slabs = surface === "paving" ? textures.floor("paving") : null;
+    const finish = (drawn && surfaced(drawn, "#ffffff")) ?? { material: slabs ? std(textures.detail ? "#d6cdbd" : "#ffffff", { map: slabs }) : std(colour), size: null };
+    // Where two lie over each other the later shows, rather than both at once.
+    const height = (surface === "decking" ? 0.12 : kind === "patio" ? 0.045 : 0.038) + i * 0.0015;
+    const mesh = extrude(shape, height, finish.material, 0);
+    if (finish.size && mesh instanceof THREE.Mesh) worldUVs(mesh.geometry, new THREE.Matrix4(), finish.size);
+    mesh.userData.groundId = id;
+    group.add(mesh);
+  });
 }
 
 /** The garden drawn plainly, for machines with no graphics card: flat colours, and rounded trees. */
@@ -726,6 +755,8 @@ function boxMesh(
     stair: THREE.Material;
     deck: THREE.Material;
     pot: THREE.Material;
+    pane: THREE.Material;
+    timber: Finish;
     furniture: (tone: FurnitureTone, style?: InteriorStyle, own?: Pick<Box, "colour" | "roughness">) => THREE.Material;
   },
 ): THREE.Mesh {
@@ -770,6 +801,11 @@ function boxMesh(
   else if (box.kind === "shutter") material = m.frontDoor;
   else if (box.kind === "deck") material = m.deck;
   else if (box.kind === "pot") material = m.pot;
+  else if (box.kind === "pane") material = m.pane;
+  else if (box.kind === "timber") {
+    material = m.timber.material;
+    textured = m.timber;
+  }
   else if (box.kind === "parapet") {
     material = [exterior, exterior, m.top, exterior, exterior, exterior];
     textured = m.exterior;
@@ -802,7 +838,7 @@ function boxMesh(
     const uv = geometry.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i), uv.getX(i));
   }
-  mesh.castShadow = box.kind !== "glass" && box.tone !== "glass" && !(box.kind === "door" && glazedDoor(box));
+  mesh.castShadow = box.kind !== "glass" && box.kind !== "pane" && box.tone !== "glass" && !(box.kind === "door" && glazedDoor(box));
   mesh.receiveShadow = true;
   return mesh;
 }

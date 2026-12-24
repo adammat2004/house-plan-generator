@@ -7,13 +7,13 @@ import { DEFAULT_APPEARANCE } from "@/domain/project/schema";
 import { editor, editorStores, useDocumentState, useSessionState } from "../../state/editor";
 import { usePhoneLayout } from "../../components/shell/phone";
 import { committedOrStaged } from "../../state/stores";
-import { checkPart, commitPart, copyExtension, pickElement, pickExtension, pickOpening, pickWing } from "../../components/workspace/outsideParts";
+import { checkPart, commitPart, copyExtension, copyGround, pickElement, pickExtension, pickGround, pickOpening, pickWing } from "../../components/workspace/outsideParts";
 import { drawStore, setSketch } from "../../components/workspace/drawOnHouse";
 import { pickWall } from "../../components/workspace/ExteriorPanel";
 import { registerViewer } from "./registry";
 import { HouseViewer, type ViewerState } from "./viewer";
 
-const PARTS = ["element", "wall", "opening", "extension", "wing"] as const;
+const PARTS = ["element", "wall", "opening", "extension", "wing", "ground"] as const;
 const isPart = (kind: string): kind is (typeof PARTS)[number] => (PARTS as readonly string[]).includes(kind);
 
 /** Current store state, as the viewer needs it. */
@@ -77,6 +77,7 @@ export default function ThreeView({ active }: { active: boolean }) {
           if (pick?.kind === "wall") return pickWall(plan, pick.id);
           if (pick?.kind === "opening") return pickOpening(plan, pick.id);
           if (pick?.kind === "extension") return pickExtension(pick.id);
+          if (pick?.kind === "ground") return pickGround(pick.id);
           if (pick?.kind === "wing") return pickWing(plan, pick.id);
           // A room picked in 3D is picked on the plan too, on its own floor.
           const level = pick ? levelOf(plan, pick.id) : undefined;
@@ -95,6 +96,12 @@ export default function ThreeView({ active }: { active: boolean }) {
           if (why) editor.notify("info", why);
         },
         removeExtension: (id) => void editor.dispatch({ type: "deleteExtension", extensionId: id }),
+        tryGround: (id, changes) => void editor.preview({ type: "updateGround", groundId: id, changes }),
+        copyGround(id) {
+          const why = copyGround(id);
+          if (why) editor.notify("info", why);
+        },
+        removeGround: (id) => void editor.dispatch({ type: "deleteGround", groundId: id }),
         drawn: setSketch,
       });
     } catch (error) {

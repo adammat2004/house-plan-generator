@@ -22,7 +22,7 @@ function setup() {
 describe("editing a house of several floors", () => {
   it("adds a floor and shows it; new walls go on the floor on show", () => {
     const { stores, actions, doc, active, wallAt } = setup();
-    expect(actions.addFloor().ok).toBe(true);
+    expect(actions.addFloor({ empty: true }).ok).toBe(true);
     expect(doc().levels).toHaveLength(2);
     expect(active().id).toBe(doc().levels[1].id);
     expect(stores.documents.getState().notice?.message).toMatch(/Added the first floor/);
@@ -32,9 +32,36 @@ describe("editing a house of several floors", () => {
     expect(Object.keys(doc().levels[1].rooms)).toHaveLength(2);
   });
 
+  it("adds a floor with rooms and stairs as one change, which one Undo takes back", () => {
+    const { stores, actions, doc, active } = setup();
+    const before = doc();
+    expect(actions.addFloor().ok).toBe(true);
+    expect(active().id).toBe(doc().levels[1].id);
+    expect(Object.keys(doc().levels[1].rooms).length).toBeGreaterThan(3);
+    expect(Object.keys(doc().staircases ?? {})).toHaveLength(1);
+    expect(stores.documents.getState().notice?.message).toMatch(/^Added the first floor: .*Bathroom.* The stairs go up from Room 1\. Undo/);
+    // Still an ordinary floor: its rooms can be changed.
+    const room = Object.values(doc().levels[1].rooms)[0];
+    expect(actions.dispatch({ type: "updateRoom", roomId: room.id, changes: { name: "Den" } }).ok).toBe(true);
+    actions.undo();
+    actions.undo();
+    expect(doc()).toBe(before);
+  });
+
+  it("fills a floor that was added empty", () => {
+    const { actions, doc } = setup();
+    actions.addFloor({ empty: true });
+    const levelId = doc().levels[1].id;
+    expect(actions.fillFloor().ok).toBe(true);
+    expect(doc().levels[1].id).toBe(levelId);
+    expect(Object.keys(doc().levels[1].rooms).length).toBeGreaterThan(3);
+    actions.undo();
+    expect(Object.keys(doc().levels[1].rooms)).toHaveLength(1);
+  });
+
   it("draws walls with the tool on the floor on show", () => {
     const { actions, controller, doc, input } = setup();
-    actions.addFloor();
+    actions.addFloor({ empty: true });
     actions.setTool("wall");
     controller.pointerDown(input({ x: 3, y: AXIS.south }));
     controller.pointerDown(input({ x: 3, y: AXIS.north }));
@@ -44,7 +71,7 @@ describe("editing a house of several floors", () => {
 
   it("switches floors, dropping the selection, and undo shows the floor it changed", () => {
     const { stores, actions, doc, active, wallAt } = setup();
-    actions.addFloor();
+    actions.addFloor({ empty: true });
     actions.dispatch(wallAt(4));
     actions.select({ kind: "house", id: active().id });
     actions.setActiveLevel(doc().levels[0].id);
@@ -57,7 +84,7 @@ describe("editing a house of several floors", () => {
 
   it("goes back to the ground floor when the floor on show goes", () => {
     const { stores, actions, doc } = setup();
-    actions.addFloor();
+    actions.addFloor({ empty: true });
     const first = doc().levels[1].id;
     expect(actions.removeFloor(first).ok).toBe(true);
     expect(doc().levels).toHaveLength(1);
@@ -71,18 +98,18 @@ describe("editing a house of several floors", () => {
 
   it("looks at floors on phones, but doesn't add them", () => {
     const { actions, doc, active } = setup();
-    actions.addFloor();
+    actions.addFloor({ empty: true });
     actions.setActiveLevel(null);
     actions.setReadOnly(true);
     actions.setActiveLevel(doc().levels[1].id);
     expect(active().id).toBe(doc().levels[1].id);
-    expect(actions.addFloor().ok).toBe(false);
+    expect(actions.addFloor({ empty: true }).ok).toBe(false);
     expect(doc().levels).toHaveLength(2);
   });
 
   it("keeps the floor number when switching to another plan", () => {
     const { stores, actions, doc } = setup();
-    actions.addFloor();
+    actions.addFloor({ empty: true });
     const copy = actions.duplicatePlan(undefined, false)!;
     actions.switchPlan(copy);
     expect(stores.session.getState().activeLevelId).toBe(doc().levels[1].id);
@@ -90,7 +117,7 @@ describe("editing a house of several floors", () => {
 
   it("sets each floor's ceiling height on its own, moving the floors above", () => {
     const { actions, doc } = setup();
-    actions.addFloor();
+    actions.addFloor({ empty: true });
     expect(actions.setWallHeights(2.7).ok).toBe(true);
     expect(doc().levels[0].defaultWallHeight).toBe(2.7);
     expect(doc().levels[1].elevation).toBeCloseTo(3, 9);
@@ -100,7 +127,7 @@ describe("editing a house of several floors", () => {
 
   it("furnishes the floor on show", () => {
     const { actions, doc } = setup();
-    actions.addFloor();
+    actions.addFloor({ empty: true });
     const room = Object.values(doc().levels[1].rooms)[0];
     actions.dispatch({ type: "updateRoom", roomId: room.id, changes: { type: "bedroom" } });
     expect(actions.furnishAll(false)).toBeGreaterThan(0);
@@ -110,7 +137,7 @@ describe("editing a house of several floors", () => {
 
   it("places stairs with the tool, flush against a wall, and drags them", () => {
     const { stores, actions, controller, doc, input } = setup();
-    actions.addFloor();
+    actions.addFloor({ empty: true });
     actions.setActiveLevel(null);
     actions.setTool("stairs");
     // Near the west wall: the stairs settle against its inside face.
@@ -138,7 +165,7 @@ describe("editing a house of several floors", () => {
 
   it("from the top floor, places stairs up from the floor below", () => {
     const { actions, controller, doc, input } = setup();
-    actions.addFloor();
+    actions.addFloor({ empty: true });
     actions.setTool("stairs");
     controller.pointerDown(input({ x: 1, y: 3 }));
     expect(Object.values(doc().staircases ?? {})[0]).toMatchObject({ fromLevelId: doc().levels[0].id, toLevelId: doc().levels[1].id });

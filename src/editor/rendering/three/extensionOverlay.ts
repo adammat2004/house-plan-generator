@@ -5,12 +5,11 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
 import { CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { lengthText } from "@/components/units";
 import { COLOR } from "@/design/tokens";
-import type { ExtensionParts } from "@/domain/exterior/extensions";
-import type { Id } from "@/domain/plan/types";
-import { extensionFrame, extensionPoint, GRIPS, type Grip } from "./extensionDrag";
+import { extensionFrame, extensionPoint, GRIPS, type Grip, type Handled } from "./extensionDrag";
 
 /**
- * What stands round the extension picked in Exterior: its edges in blue,
+ * What stands round the extension, patio, driveway or garage picked in
+ * Exterior: its edges in blue,
  * handles to pull, its width, depth and height measured beside it, and a
  * small bar to move, copy or remove it. The handles and bar are page
  * elements laid over the picture, so they keep their size however far away
@@ -20,10 +19,10 @@ import { extensionFrame, extensionPoint, GRIPS, type Grip } from "./extensionDra
 export interface OverlayHandlers {
   /** The pointer went down on a handle, or on the bar's move button. */
   grab(grip: Grip | "move", e: PointerEvent, from: HTMLElement): void;
-  /** Arrow keys on the move button, in metres along the wall. */
-  nudge(by: number): void;
-  copy(id: Id): void;
-  remove(id: Id): void;
+  /** Arrow keys on the move button, in metres: along its front to the right, and out from the house. */
+  nudge(along: number, out: number): void;
+  copy(what: Handled): void;
+  remove(what: Handled): void;
 }
 
 /** Where each handle sits on the extension's box: along its front, out from the house, and up its height, each 0 to 1. */
@@ -36,7 +35,10 @@ export const GRIP_AT: Record<Grip, [number, number, number]> = {
   right: [1, 0.5, 0.5],
   front: [0.5, 1, 0.5],
   top: [0.5, 1, 1],
+  back: [0.5, 0, 0.5],
 };
+/** Which handles what stands in the garden has: its height is fixed, and its back is free to pull. */
+const ON_GROUND: ReadonlySet<Grip> = new Set(["bottomLeft", "bottomRight", "left", "right", "front", "back"]);
 /** The measurements stand this far off the walls. */
 const OFF = 0.6;
 const TICK = 0.16;
@@ -60,7 +62,9 @@ export class ExtensionOverlay {
   private readonly labels: Record<"width" | "depth" | "height", CSS2DObject>;
   private readonly bar: CSS2DObject;
   private readonly why: HTMLElement;
-  private shown: { x: ExtensionParts; top: number } | null = null;
+  private readonly row: HTMLElement;
+  private readonly buttons: Record<"move" | "copy" | "remove", HTMLButtonElement>;
+  private shown: { x: Handled; top: number } | null = null;
   /** Which end of the front the depth is measured at: the one nearer the camera. */
   private right = true;
 
@@ -93,30 +97,32 @@ export class ExtensionOverlay {
     const row = document.createElement("div");
     row.className = "extension-bar-row";
     row.setAttribute("role", "toolbar");
-    row.setAttribute("aria-label", "Extension");
-    const button = (name: string, text: string, d: string) => {
+    this.row = row;
+    const button = (name: string, d: string) => {
       const b = document.createElement("button");
       b.type = "button";
-      b.setAttribute("aria-label", text);
-      b.title = text;
       b.dataset.testid = `extension-${name}`;
       b.innerHTML = icon(d);
       row.appendChild(b);
       return b;
     };
-    const move = button("move", "Move the extension: drag, or use the arrow keys", MOVE);
+    const move = button("move", MOVE);
     move.classList.add("is-move");
     move.addEventListener("pointerdown", (e) => handlers.grab("move", e, move));
     move.addEventListener("dragstart", (e) => e.preventDefault());
     move.addEventListener("keydown", (e) => {
-      const by = { ArrowLeft: -0.05, ArrowRight: 0.05 }[e.key];
+      const by = ({ ArrowLeft: [-0.05, 0], ArrowRight: [0.05, 0], ArrowUp: [0, -0.05], ArrowDown: [0, 0.05] } as Record<string, [number, number]>)[e.key];
       if (!by) return;
       e.preventDefault();
       e.stopPropagation();
-      handlers.nudge(e.shiftKey ? by * 5 : by);
+      const k = e.shiftKey ? 5 : 1;
+      handlers.nudge(by[0] * k, by[1] * k);
     });
-    button("copy", "Copy the extension", COPY).addEventListener("click", () => this.shown && handlers.copy(this.shown.x.extension.id));
-    button("remove", "Remove the extension", TRASH).addEventListener("click", () => this.shown && handlers.remove(this.shown.x.extension.id));
+    const copy = button("copy", COPY);
+    copy.addEventListener("click", () => this.shown && handlers.copy(this.shown.x));
+    const remove = button("remove", TRASH);
+    remove.addEventListener("click", () => this.shown && handlers.remove(this.shown.x));
+    this.buttons = { move, copy, remove };
     this.why = document.createElement("p");
     this.why.className = "extension-why";
     this.why.setAttribute("role", "status");
@@ -127,14 +133,24 @@ export class ExtensionOverlay {
     this.group.visible = false;
   }
 
-  /** Stands it round an extension, or puts it away with null. `top` is the highest point of its roof. */
-  show(x: ExtensionParts | null, top = 0) {
+  /** Stands it round something, or puts it away with null. `top` is the highest point of its roof. */
+  show(x: Handled | null, top = 0) {
     this.shown = x ? { x, top } : null;
     this.group.visible = !!x;
-    if (x) this.draw();
+    this.bar.element.classList.toggle("is-above", x?.kind === "ground");
+    if (!x) return;
+    const words = { move: `Move the ${x.noun}: drag, or use the arrow keys`, copy: `Copy the ${x.noun}`, remove: `Remove the ${x.noun}` };
+    this.row.setAttribute("aria-label", x.noun[0].toUpperCase() + x.noun.slice(1));
+    for (const [name, text] of Object.entries(words) as Array<[keyof typeof words, string]>) {
+      this.buttons[name].setAttribute("aria-label", text);
+      this.buttons[name].title = text;
+    }
+    for (const [grip, object] of this.handles) object.visible = x.kind === "ground" ? ON_GROUND.has(grip) : grip !== "back";
+    this.labels.height.visible = x.kind === "extension";
+    this.draw();
   }
 
-  get showing(): ExtensionParts | null {
+  get showing(): Handled | null {
     return this.shown?.x ?? null;
   }
 
@@ -155,11 +171,21 @@ export class ExtensionOverlay {
   /** Keeps the measurements on the side the camera is on. */
   face(camera: THREE.Camera) {
     if (!this.shown) return;
+    if (this.shown.x.kind === "ground") this.liftBar(camera);
     const { along, back } = extensionFrame(this.shown.x);
     const right = (camera.position.x - back.x) * along.x + (-camera.position.z - back.y) * along.y >= 0;
     if (right === this.right) return;
     this.right = right;
     this.draw();
+  }
+
+  /** Over something in the garden the bar stands above its handles as they show from here, so it never lies on one: seen from high up they spread out all round it. */
+  private liftBar(camera: THREE.Camera) {
+    const { x, top } = this.shown!;
+    const middle = extensionPoint(x, 0.5, 0.5);
+    const spots = [new THREE.Vector3(middle.x, Math.max(top, x.height), -middle.y), ...[...this.handles.values()].filter((o) => o.visible).map((o) => o.position)];
+    const height = (p: THREE.Vector3) => p.clone().project(camera).y;
+    this.bar.position.copy(spots.reduce((a, b) => (height(b) > height(a) ? b : a)));
   }
 
   private set(key: string, material: LineMaterial, points: P3[], order: number) {
@@ -209,6 +235,7 @@ export class ExtensionOverlay {
       [at(near, 0, g, away), at(near, 1, g, away)],
       [at(near, 1, g, away * 0.7, OFF * 0.7), at(near, 1, h, away * 0.7, OFF * 0.7)],
     ];
+    if (x.kind === "ground") rules.pop();
     this.set("rules", this.rule, rules.flat(), 6);
     // An arrowhead at each end, spread flat on the ground or against the sky.
     const spread = [out, along, along].map((v) => ({ x: v.x * TICK * 0.5, y: v.y * TICK * 0.5 }));
@@ -226,6 +253,7 @@ export class ExtensionOverlay {
     this.set("tips", this.tips, heads, 6);
     const middles = rules.map(([a, b]) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 }));
     (["width", "depth", "height"] as const).forEach((name, i) => {
+      if (!middles[i]) return;
       put(this.labels[name], middles[i]);
       const text = lengthText(x[name], 2);
       if (this.labels[name].element.textContent !== text) this.labels[name].element.textContent = text;

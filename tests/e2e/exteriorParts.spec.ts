@@ -60,7 +60,26 @@ test("porches, chimneys and dormers are dragged onto and along the house in Exte
 type OpeningShape = { id: string; kind: string; wallId: string; offset: number; width: number; height: number; sillHeight?: number };
 const openings = async (page: Page, floor = 0) => Object.values((await getDoc(page)).levels[floor].openings as unknown as Record<string, OpeningShape>);
 
+/** Where along a first-floor wall a stretch this long starts, clear of its openings, the corners and the inner walls that meet it. */
+async function clearStretch(page: Page, wallId: string, length: number) {
+  const floor = (await getDoc(page)).levels[1];
+  const wall = floor.walls[wallId];
+  const from = floor.vertices[wall.startVertexId];
+  const to = floor.vertices[wall.endVertexId];
+  const long = Math.hypot(to.x - from.x, to.y - from.y);
+  const along = (p: { x: number; y: number }) => ((p.x - from.x) * (to.x - from.x) + (p.y - from.y) * (to.y - from.y)) / long;
+  const off = (p: { x: number; y: number }) => Math.abs((p.x - from.x) * (to.y - from.y) - (p.y - from.y) * (to.x - from.x)) / long;
+  const taken = [
+    ...Object.values(floor.vertices).filter((v) => off(v) < 0.3).map((v) => [along(v) - 0.2, along(v) + 0.2]),
+    ...Object.values(floor.openings).filter((o) => o.wallId === wallId).map((o) => [o.offset, o.offset + o.width]),
+  ];
+  for (let s = 0.2; s + length <= long - 0.2; s += 0.1) if (taken.every(([lo, hi]) => hi <= s || lo >= s + length)) return s;
+  throw new Error("No clear stretch on that wall");
+}
+
 test("storeys, doors and windows go on from outside, and a box drawn on a wall becomes a window", async ({ page }) => {
+  // The furnished storey is slow to draw without a graphics card: over two minutes in all on GitHub's slower machines.
+  test.setTimeout(240_000);
   await freshEditor(page);
   await createHouse(page, { width: "12", depth: "9" });
   await page.getByTestId("mode-exterior").click();
@@ -80,24 +99,32 @@ test("storeys, doors and windows go on from outside, and a box drawn on a wall b
   await dragBetween(page, at, { x: at.x + 120, y: at.y - 20 });
   await expect.poll(async () => (await openings(page)).find((o) => o.id === window0.id)!.offset).toBeGreaterThan(window0.offset + 0.5);
 
-  // A storey goes on top, a window over each window and door below.
+  // A storey goes on top with its rooms, and windows over the window and the door below.
   await expect(page.getByTestId("storey-count")).toHaveText("1");
   await page.getByTestId("storey-add").click();
   await expect(page.getByTestId("storey-count")).toHaveText("2");
-  await expect.poll(async () => (await openings(page, 1)).map((o) => o.kind)).toEqual(["window", "window"]);
+  const outside = async () => {
+    const floor = (await getDoc(page)).levels[1];
+    return (await openings(page, 1)).filter((o) => floor.envelope.wallIds.includes(o.wallId));
+  };
+  await expect.poll(async () => new Set((await outside()).map((o) => o.kind))).toEqual(new Set(["window"]));
+  expect((await outside()).length).toBeGreaterThanOrEqual(2);
 
   // Drawn on the first floor's front wall, a box becomes a window of that size.
   await page.getByTestId("draw-on-house").click();
-  const upper = (await getDoc(page)).levels[1] as unknown as { openings: Record<string, OpeningShape> };
-  const wallId = Object.values(upper.openings)[0].wallId;
-  const a = (await page.evaluate((id) => window.__floorPlanEditor!.wallPointOnScreen(id, 0.6, 1.9), wallId))!;
-  const b = (await page.evaluate((id) => window.__floorPlanEditor!.wallPointOnScreen(id, 1.6, 0.6), wallId))!;
+  // It goes in a stretch clear of the windows and of the inner walls that meet this wall.
+  const before = await openings(page, 1);
+  const wallId = (await getDoc(page)).levels[1].envelope.wallIds[(await getDoc(page)).levels[0].envelope.wallIds.indexOf(window0.wallId)];
+  const start = await clearStretch(page, wallId, 1.4);
+  const a = (await page.evaluate(([id, s]) => window.__floorPlanEditor!.wallPointOnScreen(id as string, s as number, 1.9), [wallId, start + 0.2]))!;
+  const b = (await page.evaluate(([id, s]) => window.__floorPlanEditor!.wallPointOnScreen(id as string, s as number, 0.6), [wallId, start + 1.2]))!;
   await dragBetween(page, a, b);
   await expect(page.getByTestId("sketch-menu")).toBeVisible();
   await page.getByTestId("sketch-window").click();
   await expect(page.getByTestId("sketch-menu")).toHaveCount(0);
-  await expect.poll(async () => (await openings(page, 1)).length).toBe(3);
-  const drawn = (await openings(page, 1)).find((o) => o.offset < 1)!;
+  await expect.poll(async () => (await openings(page, 1)).length).toBe(before.length + 1);
+  const drawn = (await openings(page, 1)).find((o) => !before.some((b) => b.id === o.id))!;
+  expect(drawn.wallId).toBe(wallId);
   expect(drawn.width).toBeCloseTo(1, 1);
   expect(drawn.sillHeight).toBeCloseTo(0.6, 1);
   expect(drawn.height).toBeCloseTo(1.3, 1);

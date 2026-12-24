@@ -127,6 +127,8 @@ export interface RoomConnection {
   side: Side;
   width: number;
   target: ConnectionTarget;
+  /** A garage door: a way in for a car, not the way into the house. */
+  garage?: true;
 }
 
 /** Doors and windows in a room's walls, and what each leads to. */
@@ -151,7 +153,7 @@ export function roomConnections(level: Level, roomId: Id): RoomConnection[] {
         if (!other) continue;
         target = { kind: "room", roomId: other, name: level.rooms[other]?.name ?? "another room" };
       }
-      connections.push({ openingId: opening.id, kind: opening.kind, side: wall.side, width: opening.width, target });
+      connections.push({ openingId: opening.id, kind: opening.kind, side: wall.side, width: opening.width, target, ...(opening.kind === "door" && opening.garage ? { garage: true as const } : {}) });
     }
   }
   return connections;

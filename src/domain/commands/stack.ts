@@ -1,3 +1,5 @@
+import { elementRect } from "../exterior/elementRect";
+import { groundRect, groundsOf } from "../exterior/grounds";
 import { extensionWallIds } from "../exterior/extensions";
 import { deriveLevelGeometry } from "../geometry/derive";
 import { analyzeEnvelope } from "../geometry/envelope";
@@ -112,13 +114,44 @@ export function validateStack(doc: PlanDocument): PlanIssue[] {
       entityIds: [doc.levels[i].id],
     });
   }
-  return [...issues, ...stairIssues(doc)];
+  return [...issues, ...balconyIssues(doc), ...stairIssues(doc)];
 }
 
 /** Area (m²) below which stairs only touch something. */
 const TOUCH = 1e-6;
 
 const overlap = (a: Rect, b: Rect) => Math.max(0, Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX)) * Math.max(0, Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY));
+
+/** A balcony hangs clear of what's below: no roof under it, a detached garage's included, and no chimney coming up through it. */
+function balconyIssues(doc: PlanDocument): PlanIssue[] {
+  const issues: PlanIssue[] = [];
+  doc.levels.forEach((level, i) => {
+    for (const e of Object.values(level.elements ?? {})) {
+      const rect = e.kind === "balcony" ? elementRect(level, e) : null;
+      if (!rect) continue;
+      const name = describeEntity(level, e.id);
+      const garage = groundsOf(doc.levels[0]).find((g) => g.kind === "garage" && overlap(groundRect(g), rect) > 1e-3);
+      if (garage) {
+        issues.push({ code: "ground-clash", message: `The ${name.toLowerCase()} and the ${describeEntity(doc.levels[0], garage.id).toLowerCase()} would run into each other.`, entityIds: [e.id, garage.id] });
+        continue;
+      }
+      for (const below of doc.levels.slice(0, i)) {
+        const house = outsidePolygon(below);
+        const over = house ? polygonArea(rectToPolygon(rect)) - outside(rect, house) : 0;
+        if (over > 1e-3) {
+          issues.push({ code: "level-stack", message: `${name} would run into the roof below it. Put it on a wall with nothing built out underneath.`, entityIds: [e.id] });
+          break;
+        }
+        const chimney = Object.values(below.elements ?? {}).find((c) => c.kind === "chimney" && overlap(elementRect(below, c) ?? rect, rect) > 1e-3);
+        if (chimney) {
+          issues.push({ code: "level-stack", message: `${name} would run into the chimney.`, entityIds: [e.id, chimney.id] });
+          break;
+        }
+      }
+    }
+  });
+  return issues;
+}
 
 /** How much of a rectangle lies outside the floor inside the outline. */
 const outside = (r: Rect, inside: PolygonWithHoles) => difference(rectToPolygon(r), [inside]).reduce((sum, p) => sum + polygonArea(p), 0);

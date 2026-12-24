@@ -2547,7 +2547,31 @@
   pointer-events: auto;
 }
 
+.add-outside-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.add-outside-history {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+
+.add-outside-history .icon-btn {
+  width: 30px;
+  height: 30px;
+}
+
+.exterior-bar .pill-group .icon-btn {
+  padding: 0;
+  color: var(--ink);
+}
+
 .add-outside-text {
+  min-width: 0;
   margin: 0;
   overflow: hidden;
   font-size: var(--fs-small);
@@ -2567,10 +2591,40 @@
   gap: 10px;
 }
 
+/* One row where there's width for all ten, else two of five. */
 .add-outside-parts {
-  display: flex;
+  container-type: inline-size;
   flex: 1 1 auto;
+  min-width: 0;
+}
+
+.add-parts-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 6px;
+}
+
+@container (min-width: 780px) {
+  .add-parts-grid {
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 779px) {
+  .add-parts-grid .add-part {
+    flex-direction: row;
+    gap: 4px;
+    padding: 4px 2px;
+  }
+
+  .add-parts-grid .add-part svg {
+    flex: 0 0 auto;
+    width: 20px;
+    height: 16px;
+  }
+}
+
+.add-parts-grid .add-part {
   min-width: 0;
 }
 
@@ -2611,6 +2665,33 @@
   display: none;
 }
 
+.drawn-row {
+  display: flex;
+  align-items: center;
+}
+
+.drawn-row .tree-row {
+  flex: 1 1 auto;
+}
+
+.drawn-remove {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.drawn-remove:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
 .draw-part {
   flex: 0 0 auto;
   min-width: 96px;
@@ -2619,6 +2700,8 @@
 
 .draw-part small {
   display: block;
+  max-width: 78px;
+  line-height: 1.2;
   color: var(--ink-3);
   font-size: var(--fs-caption);
 }
@@ -2821,6 +2904,11 @@
   gap: 6px;
 }
 
+/* Clear of the handle it stands over. */
+.extension-bar.is-above {
+  padding-bottom: 20px;
+}
+
 .extension-bar-row {
   display: flex;
   gap: 2px;
@@ -2947,6 +3035,146 @@
   .plan-bar {
     min-height: 48px;
     padding: 0 var(--space-3);
+  }
+
+  /* Exterior: the settings sit under the house, folded to a line until they're wanted. */
+  .workspace-body.is-exterior {
+    flex-direction: column;
+  }
+
+  .side-panel.is-sheet {
+    flex: none;
+    width: auto;
+    max-height: 55%;
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+
+  .sheet-toggle {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    min-height: 52px;
+    padding: 0 var(--space-4);
+    border: 0;
+    border-bottom: 1px solid var(--surface-3);
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .sheet-toggle .tree-meta {
+    margin-left: auto;
+  }
+
+  /* Closed, it opens upwards. */
+  .sheet-toggle:not([aria-expanded="true"]) svg {
+    transform: rotate(180deg);
+  }
+
+  .canvas-area.mode-exterior.is-3d:not(.is-split) .three-chrome.is-exterior {
+    max-height: none;
+  }
+
+  .exterior-bar {
+    top: var(--space-3);
+    right: var(--space-3);
+    left: var(--space-3);
+  }
+
+  .add-outside {
+    right: var(--space-3);
+    bottom: var(--space-3);
+    left: var(--space-3);
+  }
+
+  .add-outside-row {
+    overflow-x: auto;
+  }
+
+  .add-outside-parts {
+    flex-shrink: 0;
+  }
+
+  /* The views are along the top here, so the note goes along the bottom and notices under the views. */
+  .mode-exterior .read-only-note {
+    top: auto;
+    bottom: var(--space-3);
+  }
+
+  .workspace-body:has(.sheet-toggle[aria-expanded="true"]) .read-only-note {
+    display: none;
+  }
+
+  .canvas-area.mode-exterior .notice-region {
+    top: 116px;
+  }
+}
+
+/*
+ * The tool rail and the floors share the left edge of the plan. With several
+ * floors to choose from there isn't height for both at full size on a laptop,
+ * so the floors lose their drawings and the tools close up, in steps.
+ */
+@media (min-width: 1024px) and (max-height: 1110px) {
+  .canvas-area:has(.floor-row + .floor-row) .floor-thumb {
+    display: none;
+  }
+
+  .canvas-area:has(.floor-row + .floor-row) .floor-row {
+    padding: 7px 10px;
+  }
+}
+
+@media (min-width: 1024px) and (max-height: 1030px) {
+  .canvas-area:has(.floor-row + .floor-row) .floating-toolbar {
+    gap: 2px;
+    padding: 6px;
+  }
+
+  .canvas-area:has(.floor-row + .floor-row) .tool-btn {
+    gap: 4px;
+    height: 54px;
+  }
+}
+
+@media (min-width: 1024px) and (max-height: 895px) {
+  .canvas-area:has(.floor-row + .floor-row) .tool-btn {
+    gap: 2px;
+    height: 46px;
+  }
+}
+
+/* Shorter still: icons alone, named by their tooltips. */
+@media (min-width: 1024px) and (max-height: 825px) {
+  .canvas-area:has(.floor-row + .floor-row) .tool-btn {
+    height: 38px;
+  }
+
+  .canvas-area:has(.floor-row + .floor-row) .tool-btn > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+@media (min-width: 1024px) and (max-height: 745px) {
+  .canvas-area:has(.floor-row + .floor-row) .floating-toolbar {
+    top: 12px;
+    gap: 0;
+  }
+
+  .canvas-area:has(.floor-row + .floor-row) .tool-btn {
+    height: 32px;
   }
 }
 

@@ -12,7 +12,8 @@ import type { FloorMaterial, FloorTone, Furniture, Id, Level, Point2, RoomType, 
 import type { InteriorStyle, RoofFinish } from "@/domain/project/schema";
 import { elementGeometry } from "./exteriorElements";
 import type { Site } from "@/domain/project/site";
-import { buildGarden, type Garden } from "../scene/garden";
+import { buildGarden, pavingOf, type Garden, type Paving } from "../scene/garden";
+import { groundsGeometry } from "./groundsModel";
 import { furnitureBoxes, type FurnitureTone } from "./furnitureModel";
 import { ridgeAxis, rearSideOf } from "@/domain/exterior/facing";
 import { pitchRadians, roofTop, type RoofForm, type RoofPiece } from "./roofModel";
@@ -51,6 +52,9 @@ export interface Box {
     /** Chimney stacks and dormer walls: faced all round, in `finish` or the house's. */
     | "cladding"
     | "pot"
+    /** A balcony's glass, clear from both sides, and its timber. */
+    | "pane"
+    | "timber"
     /** Window shutters, in the front door's colour. */
     | "shutter";
   center: Point2;
@@ -74,6 +78,10 @@ export interface Box {
   furnitureId?: Id;
   /** For the pieces of a porch, chimney or dormer: which one. */
   elementId?: Id;
+  /** For the pieces of a detached garage: which one. */
+  groundId?: Id;
+  /** For a door upstairs: glass however narrow it is, as it opens onto a balcony. */
+  glazed?: boolean;
   /** For a door's or window's glass, frame, leaf and shutters: which one. */
   openingId?: Id;
   /** For furniture in a room with its own interior style: that style. */
@@ -132,13 +140,15 @@ export interface HouseModel {
   labels: DimensionLabel[];
   /** The garden round the house, when the landscape is on. */
   site: Garden | null;
+  /** The plan's own patios and driveways, shown with or without the rest of the garden. */
+  paving: Paving[];
   /** For a house of several floors: each floor's ceiling, at its height or of a house with extensions, whose ceilings have their own height (absent otherwise: ceilings sit under `slabs` at `wallHeight`). */
   ceilings?: Array<{ rect: Rect; z: number }>;
   /** Each piece of furniture, for drawing from its 3D model where there is one; its boxes above are the fallback. */
   furniture?: FurniturePlacement[];
   /** A pitched roof, in pieces (a flat roof is boxes). */
   roofs?: RoofPiece[];
-  /** The small roofs of gabled porches and dormers, drawn on their own. */
+  /** The small roofs of gabled porches, dormers and detached garages, drawn on their own. */
   elementRoofs?: RoofPiece[];
   /** The walls on the outside of the house, so doors in them can take the front door colour. */
   externalWallIds?: ReadonlySet<Id>;
@@ -289,8 +299,11 @@ function build(level: Level, options: HouseModelOptions): HouseModel {
     if (extra.roofs.length) elementRoofs = extra.roofs;
     top = Math.max(top, elementsTop(extra.boxes, extra.roofs));
   }
+  const garages = groundsGeometry(level);
+  boxes.push(...garages.boxes);
+  if (garages.roofs.length) elementRoofs = [...(elementRoofs ?? []), ...garages.roofs];
   const externalWallIds = new Set([...geometry.axes.values()].filter((a) => a.wall.role === "external").map((a) => a.wall.id));
-  return { boxes, floors, outside, outline, slabs, wallHeight, labels, ...(extensions.length ? { ceilings: [...slabs.map((rect) => ({ rect, z: wallHeight })), ...extensions.map((x) => ({ rect: x.rect, z: x.height }))] } : {}), externalWallIds, site: options.landscape && outside ? buildGarden(level, options.site) : null, furniture, ...(roofs ? { roofs } : {}), ...(elementRoofs ? { elementRoofs } : {}), top };
+  return { boxes, floors, outside, outline, slabs, wallHeight, labels, ...(extensions.length ? { ceilings: [...slabs.map((rect) => ({ rect, z: wallHeight })), ...extensions.map((x) => ({ rect: x.rect, z: x.height }))] } : {}), externalWallIds, site: options.landscape && outside ? buildGarden(level, options.site) : null, paving: pavingOf(level), furniture, ...(roofs ? { roofs } : {}), ...(elementRoofs ? { elementRoofs } : {}), top };
 }
 
 /** The highest point of a set of element boxes and roofs. */
@@ -322,10 +335,21 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
     const [front, back] = [side(-1), side(1)];
     return front || back ? [front, back] : undefined;
   };
-  // An end is buried where another wall, at least as thick and as tall, meets this one at that vertex.
-  const buriedAt = (vertexId: Id) =>
-    Object.values(level.walls).some((w) => w.id !== wall.id && (w.startVertexId === vertexId || w.endVertexId === vertexId) && w.thickness >= t - 1e-6 && w.height >= full - 1e-6);
-  const ends: [boolean, boolean] = [buriedAt(wall.startVertexId), buriedAt(wall.endVertexId)];
+  // An end is buried where another wall, at least as thick and as tall, meets this one at that
+  // vertex, or runs past it: left in, the end would lie flush in that wall's face and flicker through its paint.
+  const buriedAt = (vertexId: Id, at: Point2) =>
+    Object.values(level.walls).some((w) => {
+      if (w.id === wall.id || w.thickness < t - 1e-6 || w.height < full - 1e-6) return false;
+      if (w.startVertexId === vertexId || w.endVertexId === vertexId) return true;
+      const other = deriveLevelGeometry(level).axes.get(w.id);
+      if (!other || other.orientation === axis.orientation) return false;
+      const [dx, dy] = [at.x - other.start.x, at.y - other.start.y];
+      const along = dx * other.dir.x + dy * other.dir.y;
+      if (Math.abs(dx * other.normal.x + dy * other.normal.y) > 1e-3 || along < 0 || along > other.length) return false;
+      // Not where it would show through a door or window.
+      return !Object.values(level.openings).some((o) => o.wallId === w.id && along + t / 2 > o.offset && along - t / 2 < o.offset + o.width);
+    });
+  const ends: [boolean, boolean] = [buriedAt(wall.startVertexId, pointAtParam(axis, 0)), buriedAt(wall.endVertexId, pointAtParam(axis, axis.length))];
   // The house wall behind an extension stops at the extension's side walls, and
   // where one of the two is taller it's an outside wall, facing out over the other.
   const split = behind ? Math.min(behind.height, level.walls[behind.hostWallId].height) : Infinity;

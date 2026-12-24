@@ -4,6 +4,7 @@ import type { Placement } from "../site/buildable";
 import type { SiteFit } from "../site/fit";
 import type { Footprint } from "./footprint";
 import type { DesignIntent, RoomGoal } from "./intent";
+import type { GarageWish } from "./attachedGarage";
 
 /**
  * The boundary between intent and geometry. A planner receives a structured
@@ -23,6 +24,8 @@ export interface PlanningRequest {
   instructionsRead?: boolean;
   /** For houses sized from the rooms on a traced site: where a house may go. Layouts that fit nowhere are left out. */
   site?: SiteFit;
+  /** Garages to build onto the finished house; the brief no longer asks for them as rooms. */
+  garages?: readonly GarageWish[];
 }
 
 export interface PlanCandidate {

@@ -20,6 +20,7 @@ export const PICK_ROOM_TYPE: Record<RoomPick, RoomType> = {
   office: "office",
   utility: "utility",
   garage: "garage",
+  double_garage: "garage",
 };
 
 const ICON: Partial<Record<RoomType, ComponentType<IconProps>>> = {

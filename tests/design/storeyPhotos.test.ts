@@ -15,7 +15,7 @@ describe("photos of a house of several floors", () => {
   it("says how many storeys the house has", () => {
     const view = renderViewFor(doc(), { kind: "exterior" }, DEFAULT_APPEARANCE)!;
     expect(view).toMatchObject({ kind: "exterior", storeys: 2 });
-    expect(renderPrompt(view, "modern")).toMatch(/of a two-storey house seen from its garden/);
+    expect(renderPrompt(view, "modern")).toMatch(/of a two-storey house seen from the street, showing its front/);
     expect(renderRequestSchema.shape.view.safeParse(view).success).toBe(true);
     const aerial = renderViewFor(doc(), { kind: "aerial" }, DEFAULT_APPEARANCE)!;
     expect(renderPrompt(aerial, "modern")).toMatch(/furnished two-storey home/);
