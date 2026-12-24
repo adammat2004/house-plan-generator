@@ -9,7 +9,7 @@ import { ELEMENT_LIMITS, ELEMENT_ROOFS, EXTERIOR_FINISHES, ROOF_FINISHES, SECTIO
  * geometric validity is checked by the command layer.
  */
 
-export const CURRENT_SCHEMA_VERSION = 10 as const;
+export const CURRENT_SCHEMA_VERSION = 11 as const;
 
 const idSchema = z.string().min(1).max(200);
 const lengthSchema = z.number().positive();
@@ -104,7 +104,10 @@ export const CIRCULATION_KINDS = ["entry", "corridor", "landing", "hub"] as cons
 export const INTERIOR_STYLES = ["modern", "scandinavian", "warm_minimal", "industrial", "farmhouse", "coastal"] as const;
 
 /** The curated paint colours a room's walls can take (their shades live in src/domain/interior/paint.ts). */
-export const PAINT_COLOURS = ["chalk", "linen", "stone", "sage", "sky", "blush", "clay", "ochre", "navy", "charcoal"] as const;
+export const PAINT_COLOURS = ["chalk", "linen", "stone", "sage", "sky", "blush", "clay", "ochre", "navy", "charcoal", "forest"] as const;
+
+/** How light a wood floor is; absent means the finish's usual oak. */
+export const FLOOR_TONES = ["pale", "grey", "dark"] as const;
 
 export const roomSchema = z.object({
   id: idSchema,
@@ -117,6 +120,8 @@ export const roomSchema = z.object({
   minArea: areaSchema.optional(),
   maxArea: areaSchema.optional(),
   floorMaterial: z.enum(FLOOR_MATERIALS).optional(),
+  /** The floor's shade; only wood and vinyl floors show it. */
+  floorTone: z.enum(FLOOR_TONES).optional(),
   /** Paint on the room's inside walls; absent means the house's usual off-white. */
   wallColour: z.enum(PAINT_COLOURS).optional(),
   /** This room's own interior style; absent means the project's. */
@@ -160,6 +165,12 @@ export const FURNITURE_KINDS = [
   "plant",
 ] as const;
 
+/** Colours a piece can take in place of its style's (shades in src/domain/interior/furnitureColours.ts). */
+export const FURNITURE_COLOURS = ["white", "cream", "beige", "light_grey", "grey", "charcoal", "black", "navy", "blue", "sage", "green", "mustard", "terracotta", "blush", "red", "tan", "brown", "oak", "walnut", "steel"] as const;
+
+/** What the top of kitchen units, an island or a worktop is made of. */
+export const WORKTOP_MATERIALS = ["white_stone", "marble", "grey_stone", "black_stone", "oak", "steel"] as const;
+
 /** Quarter turns counterclockwise, in degrees. At 0 the item's back faces north (+y). */
 export const FURNITURE_ROTATIONS = [0, 90, 180, 270] as const;
 
@@ -178,6 +189,10 @@ export const furnitureSchema = z.object({
   width: lengthSchema,
   depth: lengthSchema,
   height: lengthSchema,
+  /** Its own colour: the fabric, the cabinet fronts or the wood, by kind; absent means the room's style. */
+  colour: z.enum(FURNITURE_COLOURS).optional(),
+  /** Kitchen units, islands and worktops only: the top; absent means the usual grey. */
+  top: z.enum(WORKTOP_MATERIALS).optional(),
 });
 
 const hostedShape = {

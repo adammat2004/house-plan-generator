@@ -1,4 +1,6 @@
 import { toPlan } from "@/domain/furniture/geometry";
+import { COLOURED_PART } from "@/domain/furniture/catalog";
+import { FURNITURE_COLOUR_SWATCH, WORKTOP_SWATCH } from "@/domain/interior/furnitureColours";
 import type { Furniture } from "@/domain/plan/types";
 import type { Box } from "./houseModel";
 
@@ -214,6 +216,23 @@ function pieces(item: Furniture): Piece[] {
   }
 }
 
+/** The parts of a piece its own colour covers. */
+const COVERS: Record<NonNullable<(typeof COLOURED_PART)[Furniture["kind"]]>, readonly FurnitureTone[]> = {
+  fabric: ["fabric", "cushion", "duvet"],
+  fronts: ["white", "wood"],
+  wood: ["wood", "white"],
+  body: ["white"],
+};
+
+/** The shade one part of a piece is drawn in when the piece has its own colour or worktop. */
+export function ownShade(item: Pick<Furniture, "kind" | "colour" | "top">, tone: FurnitureTone): { colour: string; roughness?: number } | null {
+  if (tone === "worktop" && item.top) return { colour: WORKTOP_SWATCH[item.top].shade, roughness: WORKTOP_SWATCH[item.top].roughness };
+  const part = COLOURED_PART[item.kind];
+  // A bedside table's lamp and a basin's bowl stay white.
+  const white = tone === "white" && (item.kind === "bedside_table" || item.kind === "basin");
+  return item.colour && part && COVERS[part].includes(tone) && !white ? { colour: FURNITURE_COLOUR_SWATCH[item.colour].shade } : null;
+}
+
 /** Boxes for one piece; in a cutaway nothing rises above the cut. */
 export function furnitureBoxes(item: Furniture, cap = Infinity): Box[] {
   const angle = (item.rotation * Math.PI) / 180;
@@ -231,6 +250,7 @@ export function furnitureBoxes(item: Furniture, cap = Infinity): Box[] {
       height: z1 - z0,
       angle,
       furnitureId: item.id,
+      ...ownShade(item, tone),
     });
   }
   return out;

@@ -19,6 +19,9 @@ export interface StartMessage {
 /** What the chat is asked when only a photo was added. */
 export const PHOTO_ONLY_REQUEST = "Make the outside of my house look like the one in this photo.";
 
+/** The same for a photo of the inside of a room. */
+export const ROOM_PHOTO_REQUEST = "Build the room in this photo in my house.";
+
 const key = (projectId: string) => `start-message:${projectId}`;
 
 const matchedPhotoSchema = z.object({

@@ -8,7 +8,7 @@ import type { PolygonWithHoles, Ring } from "@/domain/geometry/polygons";
 import type { Rect } from "@/domain/geometry/vector";
 import { pointAtParam, type WallAxis } from "@/domain/geometry/walls";
 import { extensionParts, extensionWallIds, houseOutline, type ExtensionParts } from "@/domain/exterior/extensions";
-import type { FloorMaterial, Furniture, Id, Level, Point2, RoomType, RoomPaint, SectionRoofForm, WallColour, WallFinish, WindowStyle } from "@/domain/plan/types";
+import type { FloorMaterial, FloorTone, Furniture, Id, Level, Point2, RoomType, RoomPaint, SectionRoofForm, WallColour, WallFinish, WindowStyle } from "@/domain/plan/types";
 import type { InteriorStyle, RoofFinish } from "@/domain/project/schema";
 import { elementGeometry } from "./exteriorElements";
 import type { Site } from "@/domain/project/site";
@@ -68,6 +68,9 @@ export interface Box {
   paint?: [RoomPaint | undefined, RoomPaint | undefined];
   /** For furniture: what it's made of, and which piece it belongs to. */
   tone?: FurnitureTone;
+  /** For furniture with a colour of its own: the shade to draw this part in, and how matt it is where that differs. */
+  colour?: string;
+  roughness?: number;
   furnitureId?: Id;
   /** For the pieces of a porch, chimney or dormer: which one. */
   elementId?: Id;
@@ -95,6 +98,7 @@ export interface FloorPiece {
   name: string;
   type: RoomType;
   material: FloorMaterial | null;
+  tone?: FloorTone;
   /** The clear floor: usually one polygon, more if walls pinch the room apart. */
   polygons: PolygonWithHoles[];
   label: Point2;
@@ -221,6 +225,7 @@ function build(level: Level, options: HouseModelOptions): HouseModel {
       name: room.name,
       type: room.type,
       material: room.floorMaterial ?? null,
+      ...(room.floorTone ? { tone: room.floorTone } : {}),
       polygons: region.clear,
       label: region.labelPoint,
       area: region.clearArea,

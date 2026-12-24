@@ -9,7 +9,7 @@ import type { PlanDocument } from "@/domain/plan/types";
 import { projectFromRooms } from "@/domain/project/fromRooms";
 import { applyExteriorPreset, EXTERIOR_PRESETS, type ExteriorPresetId } from "@/domain/project/exterior";
 import { NEW_PROJECT_APPEARANCE, type ProjectDocument } from "@/domain/project/schema";
-import { PHOTO_ONLY_REQUEST, saveStartMessage } from "@/editor/state/startMessage";
+import { PHOTO_ONLY_REQUEST, ROOM_PHOTO_REQUEST, saveStartMessage } from "@/editor/state/startMessage";
 import { newDocumentId, newIdPrefix } from "@/editor/state/ids";
 import { browserLibrary } from "@/persistence/browserLibrary";
 import { DRAFT_NAME, STARTING_BRIEF } from "./drafts";
@@ -23,7 +23,8 @@ import { photoLayouts } from "./photoLayouts";
  * house is made with its floors and opens already looking like it; the chat
  * opens on what was matched. The words go to the chat as its first message,
  * so the assistant dresses the outside to match. If the photo can't be read
- * here, it goes to the chat with the words instead.
+ * here, it goes to the chat with the words instead. A photo of a room goes to
+ * the chat too, with the house open on the Interior tab to build it in.
  */
 
 /** Layouts made for a house started on Home: the first opens, the rest wait in Plan › Layouts. */
@@ -51,13 +52,14 @@ async function briefFromText(text: string): Promise<HouseBrief | null> {
   }
 }
 
-/** The photo read into the exterior model, or null when the AI isn't set up, can't read it, or it isn't a house. */
-async function readPhoto(photo: AgentPhoto): Promise<PhotoReading | null> {
+/** The photo read into the exterior model, "room" when it shows the inside of one, or null when the AI isn't set up, can't read it, or it's neither. */
+async function readPhoto(photo: AgentPhoto): Promise<PhotoReading | "room" | null> {
   try {
     const response = await fetch("/api/design/house-photo", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ photo }), signal: AbortSignal.timeout(45_000) });
     if (!response.ok) return null;
     const parsed = photoReadingSchema.safeParse((await response.json()).reading);
-    return parsed.success && parsed.data.isHouse ? parsed.data : null;
+    if (!parsed.success) return null;
+    return parsed.data.isHouse ? parsed.data : parsed.data.isRoom ? "room" : null;
   } catch {
     return null;
   }
@@ -115,15 +117,17 @@ export function homeProject(start: Pick<HomeStart, "preset">, brief: HouseBrief,
   };
 }
 
-/** Saves a new house for the Home start and returns its id; the editor opens it with `editorHref(id, "exterior")`. Throws with a readable message. */
-export async function createHouseFromHome(start: HomeStart): Promise<string> {
+/** Saves a new house for the Home start and returns its id and the tab to open it on. Throws with a readable message. */
+export async function createHouseFromHome(start: HomeStart): Promise<{ id: string; tab: "exterior" | "interior" }> {
   const text = start.text?.trim() ?? "";
-  const [fromText, reading] = await Promise.all([text.length >= 3 ? briefFromText(text) : null, start.photo ? readPhoto(start.photo) : null]);
+  const [fromText, read] = await Promise.all([text.length >= 3 ? briefFromText(text) : null, start.photo ? readPhoto(start.photo) : null]);
+  const ofRoom = read === "room";
+  const reading = read === "room" ? null : read;
   const brief = fromText || STARTING_BRIEF;
   const { project, photo } = homeProject(start, brief, { id: newDocumentId(), idPrefix: newIdPrefix(), now: new Date().toISOString() }, reading);
   await browserLibrary().create(project);
   void refreshLibrary();
   if (photo && start.photo) saveStartMessage(project.id, { ...(text ? { text } : {}), matchedPhoto: { ...photo, photo: start.photo } });
-  else if (text || start.photo) saveStartMessage(project.id, { text: text || PHOTO_ONLY_REQUEST, ...(start.photo ? { photo: start.photo } : {}) });
-  return project.id;
+  else if (text || start.photo) saveStartMessage(project.id, { text: text || (ofRoom ? ROOM_PHOTO_REQUEST : PHOTO_ONLY_REQUEST), ...(start.photo ? { photo: start.photo } : {}) });
+  return { id: project.id, tab: ofRoom ? "interior" : "exterior" };
 }

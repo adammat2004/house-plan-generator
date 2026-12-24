@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BRAND } from "@/components/brand";
 import { startAutosave } from "@/persistence/autosave";
+import { askWithPhoto } from "./assistant/askWithPhoto";
 import { startCovers } from "../state/covers";
 import { browserLibrary } from "@/persistence/browserLibrary";
 import { readProjectFile } from "@/persistence/jsonFile";
@@ -119,7 +120,7 @@ async function sendStartMessage(projectId: string) {
     editor.notify("info", "The AI assistant isn't set up here, so your description wasn't sent. Change the outside from the panel on the right.");
     return;
   }
-  await assistant.ask(message.text, message.photo && !matchedPhoto ? { photo: message.photo } : {});
+  await askWithPhoto(message.text, matchedPhoto ? undefined : message.photo);
 }
 
 export default function EditorApp({ projectId, start }: EditorAppProps) {
@@ -197,9 +198,9 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
       setPhase({ kind: "ready" });
       // Arriving from a described home: make its layouts straight away.
       if (start === "generate" && roomsFirst && !hasLayouts) void generateFromRooms();
-      // Arriving from Home: straight to the outside of the house, with what was typed there sent as the chat's first message.
-      if (start === "exterior" && modeAvailable("exterior")) {
-        openMode("exterior");
+      // Arriving from Home: straight to the outside of the house (or the inside, for a photo of a room), with what was typed there sent as the chat's first message.
+      if ((start === "exterior" || start === "interior") && modeAvailable(start)) {
+        openMode(start);
         void sendStartMessage(projectId);
       }
       const stopSaving = startAutosave(projectAutosaveSource(editorStores), store, setSaveStatus);

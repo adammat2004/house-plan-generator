@@ -22,7 +22,8 @@ function useStartHouse() {
     if (busy) return;
     setBusy(what);
     try {
-      router.push(editorHref(await createHouseFromHome(values), "exterior"));
+      const { id, tab } = await createHouseFromHome(values);
+      router.push(editorHref(id, tab));
     } catch (error) {
       showHomeNotice("error", `Couldn't start your house: ${(error as Error).message || "unknown problem"}`);
       setBusy(null);
@@ -120,7 +121,7 @@ export function HomeHero() {
             <div className="start-chips">
               <button type="button" className="start-chip" onClick={() => file.current?.click()} data-testid="home-add-photo">
                 <ImageIcon width={16} height={16} />
-                {photo ? "Change the photo" : "Add a photo of a house"}
+                {photo ? "Change the photo" : "Add a house or room photo"}
               </button>
               <input
                 ref={file}

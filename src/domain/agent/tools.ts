@@ -83,7 +83,7 @@ function freeStretches(level: Level, wallId: Id, lo: number, hi: number, width: 
 }
 
 /** Where an opening of `width` goes on part of a wall, centred in the widest free stretch; swings toward `toward`. */
-function placeOpening(level: Level, wallId: Id, from: number, to: number, width: number, toward: Point2 | null) {
+export function placeOpening(level: Level, wallId: Id, from: number, to: number, width: number, toward: Point2 | null) {
   const axis = deriveLevelGeometry(level).axes.get(wallId);
   if (!axis) return null;
   const at = (c: number): Point2 => (axis.orientation === "horizontal" ? { x: c, y: axis.line } : { x: axis.line, y: c });
@@ -418,7 +418,7 @@ const addFloor = tool({
 const reportUnsupported = tool({
   name: "report_unsupported",
   description:
-    "Record a part of the user's request that none of your other tools can do, so the user is told plainly. Call it once for each part you can't do (the roof shape, inside colours, furniture, exact positions, anything outside the tools), instead of pretending or guessing. Do not use it for a tool that failed in a way you can fix by retrying.",
+    "Record a part of the user's request that none of your other tools can do, so the user is told plainly. Call it once for each part you can't do (adding or moving single pieces of furniture, exact positions, anything outside the tools), instead of pretending or guessing. Do not use it for a tool that failed in a way you can fix by retrying.",
   input: z.object({ request: z.string().min(1).max(200).describe("The part of the request, in the user's words."), reason: z.string().min(1).max(300).describe("Why it can't be done, in plain language.") }),
   run(_context, { request, reason }) {
     return { ok: true, kind: "unsupported", request, reason };

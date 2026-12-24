@@ -5,7 +5,10 @@ import type { Furniture } from "@/domain/plan/types";
 import { styleOfItem, type StyleArg, type StyleOf } from "@/domain/interior/itemStyles";
 import type { InteriorStyle } from "@/domain/project/schema";
 import { assetForItem, assetScale, type FurnitureAsset } from "../assets/manifest";
+import { COLOURED_PART } from "@/domain/furniture/catalog";
+import { FURNITURE_COLOUR_SWATCH } from "@/domain/interior/furnitureColours";
 import type { FurniturePlacement } from "./houseModel";
+import { recoloured } from "./recolour";
 
 /**
  * Furniture models from the asset library (ADR 0012), loaded once and
@@ -153,6 +156,13 @@ export const furnitureModels: FurnitureModels = {
     const template = asset && templates.get(asset.glb);
     if (!asset || !template) return null;
     const copy = template.clone(true);
+    const part = item.colour && COLOURED_PART[item.kind];
+    if (item.colour && part) {
+      const { shade } = FURNITURE_COLOUR_SWATCH[item.colour];
+      copy.traverse((o) => {
+        if (o instanceof THREE.Mesh) o.material = Array.isArray(o.material) ? o.material.map((m) => recoloured(m, shade, part)) : recoloured(o.material, shade, part);
+      });
+    }
     const holder = new THREE.Group();
     holder.add(copy);
     const [sx, sy, sz] = assetScale(item, asset);
