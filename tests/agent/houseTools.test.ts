@@ -70,6 +70,16 @@ describe("replan_house", () => {
     expect(out.summary).toMatch(/the balcony.*the detached garage/);
   });
 
+  it("makes a detached garage a double, or takes it away, when that's what's asked", () => {
+    const doc = changed(call(made({ bedrooms: 3 }), "add_to_garden", { kind: "garage", roof: "hipped" })).document;
+    const double = changed(call(doc, "replan_house", { rooms: { double_garage: 1 } })).document;
+    expect(garden(double)).toMatchObject([{ kind: "garage", width: 6, roof: "hipped" }]);
+    expect(Object.keys(double.levels[0].extensions ?? {})).toEqual([]);
+    expect(garden(changed(call(doc, "replan_house", { rooms: { garage: 0 } })).document)).toEqual([]);
+    // Nothing said about garages, or the one it has asked for again: it stays as it is.
+    expect(garden(changed(call(doc, "replan_house", { bedrooms: 4, rooms: { garage: 1 } })).document)).toMatchObject([{ kind: "garage", width: 3.4 }]);
+  });
+
   it("says a balcony went when its floor did, and keeps a garden without a terrace bare", () => {
     let doc = made({ bedrooms: 4, storeys: 2 });
     doc = changed(call(doc, "add_balcony", {})).document;
@@ -249,5 +259,58 @@ describe("the rooms a house has", () => {
     expect(setPicks({ open_plan: 1 }, { open_plan: 0 })).toEqual({ kitchen_dining: 1, living_room: 1 });
     expect(setPicks({ open_plan: 1 }, { kitchen: 1 })).toEqual({ kitchen: 1, living_room: 1 });
     expect(setPicks({ kitchen_dining: 1 }, { kitchen: 1 })).toEqual({ kitchen: 1, dining_room: 1 });
+  });
+});
+
+describe("replan_house and garages", () => {
+  const garages = (doc: PlanDocument) => roomsOf(doc).filter((r) => r.type === "garage").map((r) => r.name);
+  const carDoors = (doc: PlanDocument) => Object.values(doc.levels[0].openings).flatMap((o) => (o.kind === "door" && o.garage ? [o.width > 4 ? 2 : 1] : []));
+  const withGarage = (cars: 1 | 2, side: "left" | "right" = "left") => changed(call(made(), "add_garage", { side, cars })).document;
+  /** Which side of the house the garage stands on. */
+  const sideOf = (doc: PlanDocument) => {
+    const l = doc.levels[0];
+    const others = Object.values(l.rooms).filter((r) => r.type !== "garage").map((r) => r.seed.x);
+    return Object.values(l.rooms).find((r) => r.type === "garage")!.seed.x < Math.min(...others) ? "left" : "right";
+  };
+
+  it("keeps the garage when the change is about other rooms, and the brief knows it has one", () => {
+    const out = changed(call(withGarage(2), "replan_house", { bedrooms: 4 }));
+    expect(carDoors(out.document)).toEqual([2]);
+    expect(out.summary).not.toMatch(/Couldn't keep[^.]*garage/i);
+    expect(out.brief?.rooms).toMatchObject({ double_garage: 1 });
+  });
+
+  it("takes the garage off when asked for none", () => {
+    for (const input of [{ rooms: { garage: 0 } }, { rooms: { double_garage: 0, garage: 0 }, bedrooms: 4 }]) {
+      const out = changed(call(withGarage(1), "replan_house", input));
+      expect(garages(out.document)).toEqual([]);
+      expect(carDoors(out.document)).toEqual([]);
+      expect(out.summary).not.toMatch(/garage/i);
+      expect(out.brief?.requiredSpaces).not.toContain("garage");
+    }
+  });
+
+  it("swaps a single for a double and back, on the same side, with nothing reported lost", () => {
+    for (const [from, to] of [[1, 2], [2, 1]] as const) {
+      const out = changed(call(withGarage(from, "right"), "replan_house", { rooms: { [to === 2 ? "double_garage" : "garage"]: 1 } }));
+      expect(carDoors(out.document)).toEqual([to]);
+      expect(garages(out.document)).toHaveLength(1);
+      expect(sideOf(out.document)).toBe("right");
+      expect(out.summary).not.toMatch(/Couldn't keep[^.]*garage/i);
+    }
+  });
+
+  it("keeps the one garage when asked for the kind it has, and builds one on a house without", () => {
+    const same = changed(call(withGarage(1), "replan_house", { rooms: { garage: 1 }, bedrooms: 4 }));
+    expect(carDoors(same.document)).toEqual([1]);
+    const fresh = changed(call(made(), "replan_house", { rooms: { double_garage: 1 }, storeys: 2 }));
+    expect(carDoors(fresh.document)).toEqual([2]);
+    expect(garages(fresh.document)).toEqual(["Double Garage"]);
+  });
+
+  it("counts the garage in the brief's target area, over the size asked for", () => {
+    const out = changed(call(withGarage(2), "replan_house", { targetAreaM2: 130 }));
+    expect(carDoors(out.document)).toEqual([2]);
+    expect(out.brief?.targetArea).toBe(160);
   });
 });

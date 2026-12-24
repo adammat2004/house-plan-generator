@@ -335,10 +335,21 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
     const [front, back] = [side(-1), side(1)];
     return front || back ? [front, back] : undefined;
   };
-  // An end is buried where another wall, at least as thick and as tall, meets this one at that vertex.
-  const buriedAt = (vertexId: Id) =>
-    Object.values(level.walls).some((w) => w.id !== wall.id && (w.startVertexId === vertexId || w.endVertexId === vertexId) && w.thickness >= t - 1e-6 && w.height >= full - 1e-6);
-  const ends: [boolean, boolean] = [buriedAt(wall.startVertexId), buriedAt(wall.endVertexId)];
+  // An end is buried where another wall, at least as thick and as tall, meets this one at that
+  // vertex, or runs past it: left in, the end would lie flush in that wall's face and flicker through its paint.
+  const buriedAt = (vertexId: Id, at: Point2) =>
+    Object.values(level.walls).some((w) => {
+      if (w.id === wall.id || w.thickness < t - 1e-6 || w.height < full - 1e-6) return false;
+      if (w.startVertexId === vertexId || w.endVertexId === vertexId) return true;
+      const other = deriveLevelGeometry(level).axes.get(w.id);
+      if (!other || other.orientation === axis.orientation) return false;
+      const [dx, dy] = [at.x - other.start.x, at.y - other.start.y];
+      const along = dx * other.dir.x + dy * other.dir.y;
+      if (Math.abs(dx * other.normal.x + dy * other.normal.y) > 1e-3 || along < 0 || along > other.length) return false;
+      // Not where it would show through a door or window.
+      return !Object.values(level.openings).some((o) => o.wallId === w.id && along + t / 2 > o.offset && along - t / 2 < o.offset + o.width);
+    });
+  const ends: [boolean, boolean] = [buriedAt(wall.startVertexId, pointAtParam(axis, 0)), buriedAt(wall.endVertexId, pointAtParam(axis, axis.length))];
   // The house wall behind an extension stops at the extension's side walls, and
   // where one of the two is taller it's an outside wall, facing out over the other.
   const split = behind ? Math.min(behind.height, level.walls[behind.hostWallId].height) : Infinity;

@@ -29,8 +29,14 @@ function beside([a, b]: [number, number], was: [number, number], now: [number, n
   return now[0] + share * (now[1] - now[0]) - (b - a) / 2;
 }
 
-/** The garden of `from` put round `doc`. `run` applies commands to the document `current` reads, and says whether they were taken. */
-export function carryGarden(from: PlanDocument, current: () => PlanDocument, run: (commands: PlanCommand[]) => boolean, site?: Site): { kept: string[]; lost: string[] } {
+interface GardenOptions {
+  site?: Site;
+  /** Where the old house's garages opened onto the street, those that went included: a drive to one runs to the garage there is now. */
+  garages: ReturnType<typeof garageFronts>;
+}
+
+/** The garden of `from` put round the house `current` gives. `run` applies commands to it, and says whether they were taken. */
+export function carryGarden(from: PlanDocument, current: () => PlanDocument, run: (commands: PlanCommand[]) => boolean, { site, garages: fronts }: GardenOptions): { kept: string[]; lost: string[] } {
   const old = from.levels[0];
   const kept: string[] = [];
   const lost: string[] = [];
@@ -44,7 +50,6 @@ export function carryGarden(from: PlanDocument, current: () => PlanDocument, run
   const [was, now] = [wasFront.span(before.info.outsideRect), nowFront.span(after.info.outsideRect)];
   const across = (s: Span): [number, number] => [s.u0, s.u1];
   const out = (s: Span): [number, number] => [s.v0, s.v1];
-  const fronts = garageFronts(old);
 
   const mapped = (g: Ground): Rect => {
     const s = wasFront.span(groundRect(g));

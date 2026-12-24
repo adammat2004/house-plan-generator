@@ -1,6 +1,7 @@
 import { validateDocument } from "../commands";
 import type { RoomPick } from "../brief/rooms";
-import { withPicks, type HouseBrief, type HouseShape } from "../brief/schema";
+import { BRIEF_LIMITS, withPicks, type HouseBrief, type HouseShape } from "../brief/schema";
+import { attachGarages, plotBeside } from "../design/attachedGarage";
 import { addFilledFloor } from "../design/fillFloor";
 import type { PlotLimits } from "../design/footprint";
 import type { PlanCandidate, PlanningResult } from "../design/planner";
@@ -13,8 +14,11 @@ import { polygonArea } from "../geometry/polygons";
 import type { PlanDocument } from "../plan/types";
 import type { Site } from "../project/site";
 import type { SiteFit } from "../site/fit";
+import { garageFronts } from "../exterior/grounds";
+import { carryGarden } from "./carryGarden";
 import { carryExterior, carryInterior } from "./carryOver";
 import { runAll } from "./exteriorTools";
+import { planGarages } from "./houseGarages";
 import { missingFurniture, seatOpenPlans } from "./seating";
 import { briefForChange, countRooms, picksOfHouse, type RoomCounts, type RoomsChange } from "./houseRooms";
 
@@ -74,11 +78,16 @@ const WORTH_A_ROOM = 0.8;
 const fail = (code: string, message: string): ReplanResult => ({ ok: false, code, message });
 
 export function replanHouse(request: ReplanRequest): ReplanResult {
-  const { document, brief, change, idPrefix } = request;
-  const pinned = document.levels.flatMap((l) => Object.values(l.rooms)).filter((r) => r.locked);
+  const { brief, idPrefix } = request;
+  const pinned = request.document.levels.flatMap((l) => Object.values(l.rooms)).filter((r) => r.locked);
   if (pinned.length) return fail("room-pinned", `${pinned.map((r) => r.name).join(" and ")} ${pinned.length > 1 ? "are" : "is"} pinned, and laying the house out again would move ${pinned.length > 1 ? "them" : "it"}. Ask the user to unpin first.`);
 
-  const house = picksOfHouse(document);
+  // Garages are settled apart from the other rooms: the ones built on stay, go or are added after the layout is made.
+  const { unplanned, picks } = picksOfHouse(request.document);
+  const garages = planGarages(request.document, picks, request.change.rooms, idPrefix);
+  const document = garages.from;
+  const change = { ...request.change, rooms: garages.rooms };
+  const house = { picks: garages.picks, unplanned };
   const storeys = change.storeys ?? (Math.min(3, document.levels.length) as 1 | 2 | 3);
   const wanted = briefForChange(brief, house.picks, { ...change, storeys: storeys === 1 ? 1 : 2 });
   if (!wanted.bedrooms && !wanted.requiredSpaces.length) return fail("invalid", "The house has no rooms to lay out yet. Give the rooms it should have.");
@@ -87,6 +96,14 @@ export function replanHouse(request: ReplanRequest): ReplanResult {
   const planned = onTop
     ? briefForChange(brief, house.picks, { ...change, storeys: 2, bedrooms: Math.max(1, wanted.bedrooms - onTop), bathrooms: Math.max(1, wanted.bathrooms - 1) })
     : wanted;
+
+  // The size asked for is the house's own; a brief's covers its garages as well.
+  const asBrief = (b: HouseBrief): HouseBrief => ({
+    ...withPicks(b, { ...b.rooms, ...garages.outside }),
+    ...(b.targetArea ? { targetArea: Math.min(BRIEF_LIMITS.maxTargetArea, b.targetArea + garages.area) } : {}),
+  });
+  const sizing = request.sizing?.plot ? { ...request.sizing, plot: plotBeside(request.sizing.plot, garages.add) } : request.sizing;
+  request = { ...request, sizing };
 
   const extensions = Object.keys(document.levels[0].extensions ?? {});
   const bare = runAll(document, extensions.map((extensionId) => ({ type: "deleteExtension" as const, extensionId })), `${idPrefix}bare-`);
@@ -128,18 +145,40 @@ export function replanHouse(request: ReplanRequest): ReplanResult {
       }
       made = raised.document;
     }
-    const outside = carryExterior(document, seatOpenPlans(made, `${prefix}s`), `${prefix}o`, request.roofForm, request.site);
-    const inside = carryInterior(document, outside.document, `${prefix}i`, outside.rooms);
+    const outside = carryExterior(document, seatOpenPlans(made, `${prefix}s`), `${prefix}o`, request.roofForm);
+    // New garages go on last, so nothing carried over is fitted round them.
+    const [parked] = attachGarages([{ document: outside.document, notes: [] as string[] }], garages.add, { idPrefix: `${prefix}new`, roof: request.roofForm ?? "flat" });
+    if (!parked) {
+      problem = `There's no side of the house with room for ${garages.add.length > 1 ? "those garages" : `a ${garages.add[0].cars === 2 ? "double" : "single"} garage`}.`;
+      continue;
+    }
+    notes.push(...parked.notes);
+    // The garden goes round the house as it ends up, garages and all.
+    let grown = parked.document;
+    let step = 0;
+    const garden = carryGarden(
+      document,
+      () => grown,
+      (commands) => {
+        const put = runAll(grown, commands, `${prefix}y${step++}-`);
+        if (put.ok) grown = put.document;
+        return put.ok;
+      },
+      { site: request.site, garages: garageFronts(request.document.levels[0]) },
+    );
+    const inside = carryInterior(document, grown, `${prefix}i`, outside.rooms);
     const issues = validateDocument(inside.document);
     if (issues.length) {
       problem = issues[0].message;
       continue;
     }
-    const lost = [...house.unplanned.map((r) => `the ${r.name.toLowerCase()} (layouts can't include one)`), ...outside.lost, ...inside.lost, ...missingFurniture(document, inside.document)];
+    // Another layout may still take a new garage on the side the old one was.
+    const moved = garages.add.flatMap((g, n) => (g.side && parked.sides[n] !== g.side ? [`the garage's place on the ${g.side} (it's on the ${parked.sides[n]} now)`] : []));
+    const lost = [...house.unplanned.map((r) => `the ${r.name.toLowerCase()} (layouts can't include one)`), ...outside.lost, ...moved, ...garden.lost, ...inside.lost, ...missingFurniture(document, inside.document)];
     if (best && best.lost <= lost.length) continue;
     best = {
       lost: lost.length,
-      result: { ok: true, document: inside.document, brief: added ? withPicks(wanted, { ...wanted.rooms, [added]: 1 }) : wanted, kept: [...outside.kept, ...inside.kept], lost, notes: [...new Set(notes)], made: { ...countRooms(inside.document), storeys: inside.document.levels.length } },
+      result: { ok: true, document: inside.document, brief: asBrief(added ? withPicks(wanted, { ...wanted.rooms, [added]: 1 }) : wanted), kept: [...outside.kept, ...garden.kept, ...inside.kept], lost, notes: [...new Set(notes)], made: { ...countRooms(inside.document), storeys: inside.document.levels.length } },
     };
     if (!lost.length) break;
   }

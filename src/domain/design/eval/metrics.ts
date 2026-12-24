@@ -113,7 +113,7 @@ export function levelMetrics(level: Level, upper = false): LevelMetrics {
   const hallDoors = halls.reduce((sum, h) => sum + doorsOf(h).filter((c) => c.target.kind === "room" && !hallIds.has(c.target.roomId)).length, 0);
 
   // Depth: doors from the room the front door opens into (upstairs, from the landing).
-  const front = upper ? [] : rooms.filter((r) => doorsOf(r).some((c) => c.target.kind === "outside"));
+  const front = upper ? [] : rooms.filter((r) => doorsOf(r).some((c) => c.target.kind === "outside" && !c.garage));
   const starts = front.length ? front : halls;
   const depth = new Map<Id, number>(starts.map((r) => [r.id, 1]));
   const queue = [...depth.keys()];
@@ -166,7 +166,7 @@ export function describeIdea(doc: PlanDocument): Descriptor {
   const types = new Set(rooms.map((r) => r.type));
   const openGroup = types.has("kitchen_dining") ? (types.has("living") ? "KD" : "KLD") : types.has("kitchen") ? "K" : "none";
   const facts = factsOf(ground);
-  const entry = facts.find((r) => doorsOf(r).some((c) => c.target.kind === "outside"))?.type ?? "none";
+  const entry = facts.find((r) => doorsOf(r).some((c) => c.target.kind === "outside" && !c.garage))?.type ?? "none";
   const garden = facts
     .map((r) => ({ r, width: doorsOf(r).filter((c) => c.target.kind === "garden").reduce((sum, c) => sum + c.width, 0) }))
     .filter((x) => x.width > 0)

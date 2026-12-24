@@ -10,9 +10,7 @@ import type { EnvelopeSide } from "../geometry/envelope";
 import { roundToPrecision } from "../geometry/numeric";
 import { levelKeepOut } from "../geometry/stairs";
 import type { ExteriorElement, Id, Level, NewElement, PlanDocument, Room, RoomType, Window } from "../plan/types";
-import type { Site } from "../project/site";
 import { placeBalcony, roomTypeBehind } from "../exterior/balcony";
-import { carryGarden } from "./carryGarden";
 import { ACROSS, bayFit } from "./bays";
 import { fitOn, runAll, wallsFacing } from "./exteriorTools";
 import { frontDoorCommands } from "./frontDoor";
@@ -98,7 +96,7 @@ const windowsOn = (level: Level, side: EnvelopeSide): Window[] => {
 };
 
 /** The outside of `from` put onto `to`, a new layout of the same house with no extensions yet. */
-export function carryExterior(from: PlanDocument, to: PlanDocument, idPrefix: string, roofForm?: "flat" | "hipped" | "gabled", site?: Site): CarriedOver & { rooms: Array<{ from: Id; to: Id }> } {
+export function carryExterior(from: PlanDocument, to: PlanDocument, idPrefix: string, roofForm?: "flat" | "hipped" | "gabled"): CarriedOver & { rooms: Array<{ from: Id; to: Id }> } {
   const kept: string[] = [];
   const lost: string[] = [];
   const rooms: Array<{ from: Id; to: Id }> = [];
@@ -220,10 +218,6 @@ export function carryExterior(from: PlanDocument, to: PlanDocument, idPrefix: st
     if (t.kept) kept.push(counted(t.label, t.kept));
     for (const [reason, n] of t.lost) lost.push(`${counted(t.label, n)} ${reason}`);
   }
-
-  const garden = carryGarden(from, () => doc, run, site);
-  kept.push(...garden.kept);
-  lost.push(...garden.lost);
 
   // Wings with a roof of their own.
   from.levels.forEach((level, i) => {

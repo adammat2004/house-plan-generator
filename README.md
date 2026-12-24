@@ -111,7 +111,7 @@ House shapes:
 Start from rooms (like drafted.ai):
 
 - **Pick your rooms** on the home screen or the new-project page takes an optional maximum plot size, then opens the editor's **Rooms** step. A typical family home is picked to start with.
-- **Rooms (2)** is a list of room cards (master, double and single bedrooms, ensuite, family bathroom, WC, open-plan or separate kitchen, dining and living rooms, office, utility, garage), each with a tick and a counter. An ensuite needs a master bedroom.
+- **Rooms (2)** is a list of room cards (master, double and single bedrooms, ensuite, family bathroom, WC, open-plan or separate kitchen, dining and living rooms, office, utility, single or double garage), each with a tick and a counter. An ensuite needs a master bedroom.
   - **Presets** fill in a whole house in one go (starter, family homes, bungalow, work from home, annexe). **Inspiration** does the same from example homes.
   - **More options** holds the room sizes, accessibility, preferences and notes.
   - Beside the list, a live 3D preview of the first layout updates as you pick, with room names and areas. It switches between 3D view, 2D plan and Split; Show dimensions; Orbit, Walk, Interior and Exterior cameras; and daylight. **Render photo** turns the preview into a realistic picture with Google Gemini (one paid call, not saved).
