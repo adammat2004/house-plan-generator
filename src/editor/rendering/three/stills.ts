@@ -19,7 +19,7 @@ import { buildInteriorScene, shutDoorsOf } from "./interiorScene";
 
 /**
  * Still images of any plan from 3D, without the interactive viewer on
- * screen: a room from inside, or the house from the garden. One shared
+ * screen: a room from inside, or the house from the street. One shared
  * off-screen renderer (browsers allow only a handful of WebGL contexts) and
  * a small cache of built scenes, so a board of concept cards stays cheap.
  */

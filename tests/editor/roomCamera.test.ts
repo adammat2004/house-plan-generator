@@ -42,10 +42,10 @@ describe("room cameras", () => {
     expect(view.x * back.x + view.y * back.y).toBeGreaterThan(0);
   });
 
-  it("frames the house from the garden side", () => {
+  it("frames the house from the street side", () => {
     const lvl = plans()[0];
     const pose = exteriorCameraPose(lvl, 16 / 9);
-    expect(pose.eye.y).toBeGreaterThan(pose.target.y);
+    expect(pose.eye.y).toBeLessThan(pose.target.y);
     expect(roomCameraPose(lvl, "missing", 1)).toBeNull();
   });
 });
