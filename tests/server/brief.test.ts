@@ -11,7 +11,7 @@ const reply = (over: Partial<PromptReply> = {}): PromptReply => ({
   reply: "A four-bedroom family home.",
   bedrooms: 4,
   bathrooms: 2,
-  spaces: ["kitchen", "living", "dining"],
+  garageCars: null, spaces: ["kitchen", "living", "dining"],
   preferences: ["open_plan", "home_office"],
   roomSizes: { living: null, kitchen: null, bedrooms: null },
   houseShape: null,
@@ -44,6 +44,20 @@ describe("describe your home → brief", () => {
     // The user's words reach the model, which is given no plan or geometry.
     const request = parse.mock.calls[0] as unknown as [{ messages: { content: string }[] }];
     expect(request[0].messages[0].content).toContain("about 200 m²");
+  });
+
+  it("keeps a double garage double, and a single one single", async () => {
+    const picks = async (garageCars: number | null) => {
+      const result = await interpretBrief("a house with a garage", claudeAnswering(reply({ spaces: ["garage"], garageCars })).client);
+      if (!result.ok) throw new Error(result.message);
+      expect(houseBriefSchema.safeParse(result.brief).success).toBe(true);
+      expect(briefFromFields(fieldsOfBrief(result.brief)).rooms).toEqual(result.brief.rooms);
+      return result.brief.rooms;
+    };
+    expect(await picks(2)).toMatchObject({ double_garage: 1 });
+    expect(await picks(2)).not.toHaveProperty("garage");
+    expect(await picks(1)).toMatchObject({ garage: 1 });
+    expect(await picks(null)).toMatchObject({ garage: 1 });
   });
 
   it("clamps counts, rejects a silly area and reports what the brief can't hold", async () => {

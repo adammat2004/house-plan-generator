@@ -9,13 +9,13 @@ import { axisToOutside } from "../geometry/outline";
 import { risersFor } from "../geometry/stairs";
 import { DEFAULT_HOUSE, DOOR_PRESET, STAIR_PRESET } from "../plan/defaults";
 import { levelView, spliceLevel } from "../plan/levels";
-import { fitToSite, type SiteFit } from "../site/fit";
+import { fitToSite } from "../site/fit";
 import type { Rect } from "../geometry/vector";
 import type { PlanDocument, Point2 } from "../plan/types";
 import { assessHouseSense, type HouseSense } from "./houseSense";
 import { chargeFurniture, pickIdeas, repeats } from "./select/pick";
 import { placedBy } from "./placement";
-import type { HouseBrief } from "../brief/schema";
+import { attachGarages } from "./attachedGarage";
 import { bySense } from "./sense";
 import { shapeOf, type ShapeFamily } from "./footprint";
 import { emitLayout } from "./layoutEmitter";
@@ -174,9 +174,10 @@ function candidatesIn(shell: PlanDocument, request: PlanningRequest, prefix: str
 }
 
 /** Up to `count`, best first, a different design idea each where one is nearly as good (`pickIdeas`). */
-function pick(all: Judged[], count: number, brief?: HouseBrief, site?: SiteFit): PlanCandidate[] {
-  // On a traced site, only the layouts that fit somewhere on it, before any are picked.
-  const candidates = fitToSite(all, site);
+function pick(all: Judged[], request: PlanningRequest): PlanCandidate[] {
+  const { count, brief } = request.intent as Extract<PlanningRequest["intent"], { action: "generate_layouts" }>;
+  // With the garages on, so on a traced site only the layouts that fit somewhere on it are picked from.
+  const candidates = fitToSite(attachGarages(all, request.garages), request.site);
   // Several to show: the best few are charged for furniture that won't fit (the live preview skips it).
   return pickIdeas(count > 1 ? chargeFurniture(candidates) : candidates, count, placedBy(brief)).map((c, seed) => {
     const copy: PlanCandidate & { sense?: unknown } = { ...c };
@@ -196,7 +197,7 @@ export function planStoreyLayouts(request: PlanningRequest): PlanningResult {
     // The user's own house, from its ground floor: the floors above are planned afresh.
     const shell = shellFrom({ ...request.source, levels: [sourceLevel] }, env.info, `${request.idPrefix}-t`);
     const { candidates, problem } = shell ? candidatesIn(shell, request, `${request.idPrefix}-`, (id) => excluded.has(id)) : { candidates: [], problem: null };
-    if (candidates.length) return { candidates: pick(candidates, intent.count, intent.brief, request.site), issues: [] };
+    if (candidates.length) return { candidates: pick(candidates, request), issues: [] };
     return { candidates: [], issues: [{ code: "does-not-fit", message: `No two-storey layout fits: ${problem ?? "these rooms don't fit this house."}`, tooSmall: true }] };
   }
   const externalThickness = env.ok ? env.info.externalThickness : DEFAULT_HOUSE.externalThickness;
@@ -252,6 +253,6 @@ export function planStoreyLayouts(request: PlanningRequest): PlanningResult {
       }
     }
   }
-  if (out.length) return { candidates: pick(out, intent.count, intent.brief, request.site), issues: [] };
+  if (out.length) return { candidates: pick(out, request), issues: [] };
   return { candidates: [], issues: [{ code: "does-not-fit", message: `No two-storey layout fits: ${problem ?? "these rooms don't fit a house the planner can draw."}` }] };
 }

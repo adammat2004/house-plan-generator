@@ -4,6 +4,7 @@ import { frontDoorCommands } from "@/domain/agent/frontDoor";
 import type { HouseBrief } from "@/domain/brief/schema";
 import { compassSide, rearSideOf } from "@/domain/exterior/facing";
 import { deriveLevelGeometry } from "@/domain/geometry/derive";
+import { attachGarages, detachGarages, garagesOf } from "@/domain/design/attachedGarage";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
 import { quarterTurn } from "@/domain/geometry/quarterTurn";
 import type { Level, PlanDocument } from "@/domain/plan/types";
@@ -42,7 +43,7 @@ export function frontDoorPlace(level: Level): number | null {
   if (!env.ok) return null;
   const front = compassSide("front", rearSideOf(level));
   const walls = new Set(wallsFacing(level, front));
-  const door = Object.values(level.openings).find((o) => o.kind === "door" && walls.has(o.wallId));
+  const door = Object.values(level.openings).find((o) => o.kind === "door" && !o.garage && walls.has(o.wallId));
   if (!door) return null;
   const axis = deriveLevelGeometry(level).axes.get(door.wallId)!;
   const xs = Object.values(level.vertices).map((v) => v.x);
@@ -61,7 +62,7 @@ function withFrontDoor(document: PlanDocument, idPrefix: string, turned: boolean
   if (!turned) return made.document;
   // The way in moved to the front, so the hall's old one at the end goes.
   const sides = new Set([...wallsFacing(ground, "east"), ...wallsFacing(ground, "west")]);
-  const spare = Object.values(ground.openings).filter((o) => o.kind === "door" && sides.has(o.wallId)).slice(0, 1);
+  const spare = Object.values(ground.openings).filter((o) => o.kind === "door" && !o.garage && sides.has(o.wallId)).slice(0, 1);
   const tidied = runAll(made.document, spare.map((o) => ({ type: "deleteOpening" as const, openingId: o.id })), `${idPrefix}t-`);
   return tidied.ok ? tidied.document : made.document;
 }
@@ -95,13 +96,21 @@ export function photoLayouts(brief: HouseBrief, options: Options, reading: Photo
       }
     }
   }
+  const garages = garagesOf(brief);
   const candidates = made
     .flatMap(({ project, plain }) => project.plans.filter((p) => p.origin.kind === "generated").map((plan) => ({ plan, plain })))
     // A wing's place is part of its shape, so only plain houses turn.
     .flatMap(({ plan, plain }) => (plain && reading.frontage ? ([0, 1, -1] as const) : ([0] as const)).map((turns) => ({ plan, plain, turns })))
-    .map(({ plan, plain, turns }, i) => {
-      const document = withFrontDoor(turns ? quarterTurn(plan.document, turns) : plan.document, `${options.idPrefix}front${i}-`, turns !== 0);
-      return { plan, document, off: distance(document, reading) + (plain ? wingless : 0) };
+    .flatMap(({ plan, plain, turns }, i) => {
+      const prefix = `${options.idPrefix}front${i}-`;
+      let document = withFrontDoor(turns ? quarterTurn(detachGarages(plan.document), turns) : plan.document, prefix, turns !== 0);
+      // A garage comes off to turn the house and goes back on facing the street.
+      if (turns && Object.keys(plan.document.levels[0].extensions ?? {}).length) {
+        const [again] = attachGarages([{ document: { ...document, id: `${prefix}plan` }, notes: [] }], garages);
+        if (!again) return [];
+        document = again.document;
+      }
+      return [{ plan, document, off: distance(document, reading) + (plain ? wingless : 0) }];
     })
     .sort((a, b) => a.off - b.off);
 

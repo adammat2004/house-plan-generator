@@ -4,6 +4,7 @@ import type { AgentPhoto } from "@/domain/agent/request";
 import { matchPhoto, photoReadingSchema, type PhotoReading } from "@/domain/agent/photoMatch";
 import { runAll } from "@/domain/agent/exteriorTools";
 import { houseBriefSchema, type HouseBrief } from "@/domain/brief/schema";
+import { matchGarageRoofs } from "@/domain/design/attachedGarage";
 import { LIMITS } from "@/domain/plan/defaults";
 import type { PlanDocument } from "@/domain/plan/types";
 import { projectFromRooms } from "@/domain/project/fromRooms";
@@ -99,11 +100,11 @@ export function homeProject(start: Pick<HomeStart, "preset">, brief: HouseBrief,
   if (reshaped) made = planFor({ ...sized, houseShape: brief.houseShape }, { ...ids, name, count: LAYOUTS });
   if (!made.ok) throw new Error(made.message);
   const appearance = start.preset ? applyExteriorPreset(NEW_PROJECT_APPEARANCE, start.preset) : NEW_PROJECT_APPEARANCE;
-  if (!reading) return { project: { ...made.project, appearance } };
+  if (!reading) return { project: { ...made.project, plans: made.project.plans.map((p) => ({ ...p, document: matchGarageRoofs(p.document, appearance.roofForm) })), appearance } };
   const floors = Math.min(reading.storeys ?? 0, LIMITS.maxLevels);
   // Every layout wears the photo's outside, so picking another keeps the look.
   const matches = made.project.plans.map((plan, i) => matchPhoto(raiseTo(plan.document, floors, `${ids.idPrefix}floor${i}-`), appearance, reading, `${ids.idPrefix}photo${i}-`));
-  const plans = made.project.plans.map((plan, i) => ({ ...plan, document: matches[i].document }));
+  const plans = made.project.plans.map((plan, i) => ({ ...plan, document: matchGarageRoofs(matches[i].document, matches[i].appearance.roofForm) }));
   const active = matches[Math.max(0, made.project.plans.findIndex((p) => p.id === made.project.activePlanId))];
   const built = active.document.levels.length;
   // Floors are matched by making the house with them, so that's only a gap when there are too many.
