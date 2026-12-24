@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { COLOR } from "@/design/tokens";
 import { OPPOSITE_SIDE } from "@/domain/geometry/outline";
@@ -215,6 +216,7 @@ const FURNITURE: Record<FurnitureTone, { color: string; roughness: number }> = {
   duvet: { color: "#b9c6cf", roughness: 0.95 },
   glass: { color: "#a9c7da", roughness: 0.05 },
   paint: { color: "#8d969d", roughness: 0.35 },
+  steel: { color: "#c3c6c7", roughness: 0.34 },
 };
 
 const LIGHTS: Record<Lighting, { azimuth: number; elevation: number; sun: string; sunPower: number; sky: string; ground: string; hemi: number; background: string }> = {
@@ -300,8 +302,10 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
     ? new THREE.MeshPhysicalMaterial({ color: "#c4d2d6", transparent: true, opacity: 0.12, roughness: 0.02, metalness: 0, reflectivity: 0.5, depthWrite: false })
     : new THREE.MeshStandardMaterial({ color: "#8fa9b8", transparent: true, opacity: 0.4, roughness: 0.05, metalness: 0.2, depthWrite: false });
   const outerGlass = textures.detail ? daylitGlass() : glass;
+  // A glazed door is one sheet seen from both sides, so it has glass of its own to clear from inside.
+  const doorGlass = textures.detail ? daylitGlass() : glass;
   // Marked so the view from inside can clear its tint; a shower's or a car's glass is its own.
-  glass.userData.windowGlass = true;
+  glass.userData.windowGlass = doorGlass.userData.windowGlass = true;
   const clearGlass = std("#cfdde2", { transparent: true, opacity: 0.22, roughness: 0.05, depthWrite: false });
   const door = std("#f1eee7", { roughness: 0.5 });
   const handle = std("#a9a59d", { roughness: 0.32, metalness: 0.85 });
@@ -335,7 +339,7 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
       const { color, roughness } = FURNITURE[tone];
       // Woods, fabrics and bedding follow the interior style, the room's own where it has one.
       const map = tone === "wood" ? textures.keep("inside:wood", woodTexture) : null;
-      furniture.set(key, tone === "glass" ? clearGlass : std(modelFurnitureColour(style, tone) ?? color, { roughness, ...(map ? { map } : {}) }));
+      furniture.set(key, tone === "glass" ? clearGlass : std(modelFurnitureColour(style, tone) ?? color, { roughness, ...(tone === "steel" ? { metalness: 0.6 } : {}), ...(map ? { map } : {}) }));
     }
     return furniture.get(key)!;
   };
@@ -382,10 +386,12 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
     if ((box.kind === "roof" && !box.openingId) || box.kind === "parapet") mesh.userData.roof = true;
     if (box.section) mesh.userData.section = box.section;
     if (box.openingId) mesh.userData.openingId = box.openingId;
+    // An inside door, which the view from a room shuts.
+    if (box.kind === "door" && box.wallId && !model.externalWallIds?.has(box.wallId)) mesh.userData.leaf = true;
     group.add(mesh);
     if (!textures.detail) continue;
     if (box.kind === "door" && box.wallId && model.externalWallIds?.has(box.wallId)) {
-      if (glazedDoor(box)) mesh.material = outerGlass;
+      if (glazedDoor(box)) mesh.material = doorGlass;
       dressDoor(mesh, box, { frame, leaf: frontDoor, metal: handle });
     } else if (box.outward) dressWall(details, box, dressing(box.finish?.exterior ?? appearance.exterior), box.kind === "sill" && atWindow(box));
   }
@@ -668,6 +674,22 @@ function glassFaces(box: Box, inner: THREE.Material, outer: THREE.Material): THR
 /** A lever handle on each side of a door leaf, at the edge away from its hinge (a leaf's box starts at the hinge). */
 function addHandles(leaf: THREE.Mesh, box: Box, model: HouseModel, material: THREE.Material) {
   if (box.height < 1.8 || box.length < 0.5 || !model.floors.length) return;
+  // Inside doors have a tall panel over a short one, framed by raised rails.
+  if (!Array.isArray(leaf.material) && box.wallId && !model.externalWallIds?.has(box.wallId)) {
+    const [w, h] = [box.length, box.height];
+    const rail = 0.11;
+    const bars: Array<[number, number, number, number]> = [
+      [-w / 2, -w / 2 + rail, 0, h],
+      [w / 2 - rail, w / 2, 0, h],
+      [-w / 2 + rail, w / 2 - rail, 0, 0.2],
+      [-w / 2 + rail, w / 2 - rail, 0.82, 0.96],
+      [-w / 2 + rail, w / 2 - rail, h - rail, h],
+    ];
+    const raised = mergeGeometries([-1, 1].flatMap((side) => bars.map(([x0, x1, y0, y1]) => new THREE.BoxGeometry(x1 - x0, y1 - y0, 0.01).translate((x0 + x1) / 2, (y0 + y1) / 2 - h / 2, side * (box.depth / 2 + 0.004)))));
+    const rails = new THREE.Mesh(raised, leaf.material);
+    rails.castShadow = rails.receiveShadow = true;
+    leaf.add(rails);
+  }
   for (const side of [-1, 1]) {
     const lever = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.016, 0.016), material);
     const rose = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.008, 20).rotateX(Math.PI / 2), material);
@@ -772,6 +794,11 @@ function boxMesh(
   }
   // Furniture's wood grain keeps its size, and runs along the piece.
   if (box.kind === "furniture" && box.tone === "wood") worldUVs(geometry, new THREE.Matrix4(), [1, 1]);
+  // Up it, for an upright board.
+  if (box.kind === "furniture" && box.tone === "wood" && box.height > 1 && Math.min(box.length, box.depth) < 0.05) {
+    const uv = geometry.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i), uv.getX(i));
+  }
   mesh.castShadow = box.kind !== "glass" && box.tone !== "glass" && !(box.kind === "door" && glazedDoor(box));
   mesh.receiveShadow = true;
   return mesh;
