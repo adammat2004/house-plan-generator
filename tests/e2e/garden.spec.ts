@@ -35,6 +35,9 @@ test("every handle of a driveway, patio and garage can be reached in the view ea
     await expect(page.getByTestId("ground-settings")).toBeVisible();
     await expect.poll(() => outOfReach(page), { message: `${kind} as it lands` }).toEqual([]);
     await page.screenshot({ path: `test-results/visual/handles-${kind}.png` });
+    // Nothing hides it either: its own middle can be grabbed.
+    const landed = (await one(page, kind)).id;
+    expect(await page.evaluate((g) => window.__floorPlanEditor!.partOnScreen(g), landed), kind).not.toBeNull();
     await page.getByTestId("exterior-view-aerial").click();
     await expect.poll(() => outOfReach(page), { message: `${kind} from above` }).toEqual([]);
     await page.screenshot({ path: `test-results/visual/handles-${kind}-aerial.png` });
@@ -45,17 +48,11 @@ test("every handle of a driveway, patio and garage can be reached in the view ea
   }
 });
 
-test("a patio, driveway, garage and balcony are added, moved, resized and removed in Exterior", async ({ page }) => {
+test("a patio, driveway and garage are added, moved, resized and removed in Exterior", async ({ page }) => {
   await freshEditor(page);
   await createHouse(page, { width: "12", depth: "9" });
   await page.getByTestId("mode-exterior").click();
   await expect(page.getByTestId("three-view")).toBeVisible();
-
-  // A balcony needs an upstairs, and says so.
-  await page.getByTestId("add-outside-balcony").click();
-  await expect(page.getByTestId("add-outside")).toContainText("Add a storey first");
-  await page.getByTestId("storey-add").click();
-  await expect(page.getByTestId("storey-count")).toHaveText("2");
 
   // Clicked in the bar, each goes where one usually does and is picked.
   await page.getByTestId("add-outside-garage").click();
@@ -88,8 +85,23 @@ test("a patio, driveway, garage and balcony are added, moved, resized and remove
   await page.getByTestId("extension-remove").click();
   await expect.poll(() => kinds(page)).toEqual(["driveway", "garage"]);
   await expect(page.getByTestId("outside-terrace")).toHaveCount(0);
+});
 
-  // Upstairs, a balcony comes with doors onto it, and both go in one undo.
+test("a balcony is added upstairs with doors onto it, restyled and removed in Exterior", async ({ page }) => {
+  // The furnished storey is slow to draw on GitHub's machines, which have no graphics card.
+  test.setTimeout(240_000);
+  await freshEditor(page);
+  await createHouse(page, { width: "12", depth: "9" });
+  await page.getByTestId("mode-exterior").click();
+  await expect(page.getByTestId("three-view")).toBeVisible();
+
+  // It needs an upstairs, and says so.
+  await page.getByTestId("add-outside-balcony").click();
+  await expect(page.getByTestId("add-outside")).toContainText("Add a storey first");
+  await page.getByTestId("storey-add").click();
+  await expect(page.getByTestId("storey-count")).toHaveText("2");
+
+  // It comes with doors onto it, and both go in one undo.
   const upstairs = async () => (await getDoc(page)).levels[1] as unknown as { elements?: Record<string, Element>; openings: Record<string, { kind: string }> };
   const openings = (await upstairs()).openings;
   const added = async () => Object.entries((await upstairs()).openings).filter(([id]) => !openings[id]).map(([, o]) => o.kind);

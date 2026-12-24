@@ -660,6 +660,12 @@ export class HouseViewer {
       this.camera.position.add(by);
       this.controls.target.add(by);
     };
+    if (this.mode === "exterior") {
+      // From eye height the hedge hides what lies on the ground, and its handles bunch together: look down on it.
+      const from = this.camera.position.clone().sub(this.controls.target);
+      this.camera.position.y = Math.max(this.camera.position.y, this.controls.target.y + Math.hypot(from.x, from.z) * Math.tan(THREE.MathUtils.degToRad(32)));
+      this.camera.lookAt(this.controls.target);
+    }
     for (let i = 0; i < 30; i++) {
       this.camera.updateMatrixWorld();
       this.camera.matrixWorld.extractBasis(across, up, ahead);
