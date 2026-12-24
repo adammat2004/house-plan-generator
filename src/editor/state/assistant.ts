@@ -2,13 +2,14 @@ import { createStore } from "zustand/vanilla";
 import type { AgentChange, AgentFailure, AgentStreamEvent, AgentUnsupported } from "@/domain/agent/types";
 import type { AgentContext, AgentPhoto } from "@/domain/agent/request";
 import type { Id, PlanDocument } from "@/domain/plan/types";
+import { validateDocument } from "@/domain/commands";
 import type { Appearance } from "@/domain/project/schema";
 import { levelOf } from "@/domain/plan/levels";
 import type { EditorActions, EditorStores } from "./stores";
 
 /**
  * The editor's side of the assistant: the chat, kept across turns, and what
- * each turn did to the plan. A turn's changes land as one history step, so
+ * each turn did to the plan. A turn's changes wait as a preview on the canvas; accepting them lands them as one history step, so
  * the ordinary undo and redo (and this panel's Undo) step over a whole turn.
  * The server holds no state; every turn sends the plan and the chat.
  */
@@ -29,12 +30,16 @@ export interface AssistantTurn {
   changes: AgentChange[];
   failures: AgentFailure[];
   unsupported: AgentUnsupported[];
+  /** Changes wait on the canvas as a preview until accepted; nothing is in the history before that. */
+  decision: "pending" | "accepted" | "discarded";
   /** The plan the turn started from and the one it made; set when it changed the plan. */
   before?: PlanDocument;
   after?: PlanDocument;
   /** The house-wide look before and after; set when the turn changed it (the roof, the overall colours). */
   lookBefore?: Appearance;
   lookAfter?: Appearance;
+  /** A look change that waits with the plan preview and lands when it's accepted. */
+  lookPending?: Appearance;
   /** The user has accepted it, so the buttons go away. */
   kept: boolean;
   /** A photo sent with the request, as a data URL to show in the chat. */
@@ -50,7 +55,7 @@ export interface AssistantState {
 }
 
 /** Where a turn's changes stand against the plan as it is now. */
-export type TurnStatus = "none" | "applied" | "reverted" | "moved-on";
+export type TurnStatus = "none" | "pending" | "discarded" | "applied" | "reverted" | "moved-on";
 
 /** A version's name from the request that made it: its first line, sentence-cased, at most 60 characters. */
 export function versionLabel(text: string): string {
@@ -62,6 +67,14 @@ export function versionLabel(text: string): string {
 /** Longer than the server's own 50 s limit, so its answer arrives first. */
 export const ASSISTANT_TIMEOUT_MS = 65_000;
 const HISTORY_TURNS = 8;
+
+/** The staged preview of a turn, as the canvas knows it. */
+export const stageId = (turnId: number) => `assistant-${turnId}`;
+/** The turn a staged preview belongs to, or null for any other staged option. */
+export const assistantTurnOf = (proposalId: string): number | null => {
+  const m = /^assistant-(\d+)$/.exec(proposalId);
+  return m ? Number(m[1]) : null;
+};
 
 export function createAssistant(
   stores: EditorStores,
@@ -78,6 +91,11 @@ export function createAssistant(
   const patchTurn = (id: number, patch: (turn: AssistantTurn) => Partial<AssistantTurn>) =>
     store.setState((s) => ({ turns: s.turns.map((t) => (t.id === id ? { ...t, ...patch(t) } : t)) }));
   const present = () => stores.documents.getState().history.present;
+  /** The turn's preview, while it is still on the canvas over the plan it was made from. */
+  const stagedFor = (turn: AssistantTurn) => {
+    const staged = stores.documents.getState().staged;
+    return staged?.proposalId === stageId(turn.id) && staged.source === present();
+  };
   const look = () => stores.project.getState().appearance;
 
   /** Reads the response's lines as they arrive. */
@@ -131,9 +149,10 @@ export function createAssistant(
           { role: "user" as const, text: t.text },
           { role: "assistant" as const, text: t.reply! },
         ]);
-      store.setState((s) => ({ running: true, turns: [...s.turns, { id, text: request, status: "running", steps: [], changes: [], failures: [], unsupported: [], kept: false, ...(photo ? { photoUrl: `data:${photo.mediaType};base64,${photo.data}` } : {}) }] }));
+      store.setState((s) => ({ running: true, turns: [...s.turns, { id, text: request, status: "running", steps: [], changes: [], failures: [], unsupported: [], kept: false, decision: "accepted", ...(photo ? { photoUrl: `data:${photo.mediaType};base64,${photo.data}` } : {}) }] }));
       try {
         const session = stores.session.getState();
+        if (actions.hasPending()) return fail("Accept or discard the pending changes first, then ask again.");
         if (stores.documents.getState().staged) return fail("Leave the option you're previewing first, then ask again.");
         if (session.readOnly) return fail("This plan is read-only.");
         const source = present();
@@ -176,6 +195,19 @@ export function createAssistant(
           return patchTurn(id, () => ({ ...done, changes: [], error: "The house changed while I was working, so I left it alone. Ask again." }));
         }
         const planChanged = JSON.stringify(result.document) !== JSON.stringify(source);
+        const roomIds = [...new Set(result.changes.flatMap((c) => c.roomIds))];
+        const first = roomIds[0];
+        if (planChanged && !photo) {
+          const issue = validateDocument(result.document)[0];
+          if (issue) return patchTurn(id, () => ({ ...done, changes: [], error: issue.message || "That change couldn't be applied." }));
+          // The result waits as a preview on the canvas; the history only changes when it's accepted.
+          patchTurn(id, () => ({ ...done, before: source, after: result.document, decision: "pending" as const, ...(result.appearance ? { lookPending: result.appearance } : {}) }));
+          editor.stage({ proposalId: stageId(id), document: result.document, source, roomIds, title: "Assistant's changes", delta: null });
+          const level = first ? levelOf(result.document, first) : undefined;
+          if (level && first) editor.setActiveLevel(result.document.levels[0].id === level.id ? null : level.id);
+          return;
+        }
+        // A photo is a direct request to build the room, so it lands as one step without a preview.
         if (planChanged) {
           const applied = editor.dispatch({ type: "replaceDocument", document: result.document });
           if (!applied.ok) return patchTurn(id, () => ({ ...done, changes: [], error: applied.issues[0]?.message ?? "That change couldn't be applied." }));
@@ -189,7 +221,6 @@ export function createAssistant(
         }
         const after = present();
         patchTurn(id, () => ({ ...done, ...(planChanged ? { before: source, after } : {}), ...lookPatch }));
-        const first = result.changes.flatMap((c) => c.roomIds)[0];
         const level = first ? levelOf(after, first) : undefined;
         if (level && first) {
           editor.setActiveLevel(after.levels[0].id === level.id ? null : level.id);
@@ -205,11 +236,54 @@ export function createAssistant(
 
     /** Where a turn's changes stand now, read from the history so the editor's own undo and redo agree. */
     statusOf(turn: AssistantTurn): TurnStatus {
-      const plan = !turn.after || !turn.before ? "none" : present() === turn.after ? "applied" : present() === turn.before ? "reverted" : "moved-on";
-      const outside = !turn.lookAfter || !turn.lookBefore ? "none" : look() === turn.lookAfter ? "applied" : look() === turn.lookBefore ? "reverted" : "moved-on";
+      if (turn.decision === "pending") return stagedFor(turn) ? "pending" : "discarded";
+      if (turn.decision === "discarded") return "discarded";
+      const plan: TurnStatus = !turn.after || !turn.before ? "none" : present() === turn.after ? "applied" : present() === turn.before ? "reverted" : "moved-on";
+      const outside: TurnStatus = !turn.lookAfter || !turn.lookBefore ? "none" : look() === turn.lookAfter ? "applied" : look() === turn.lookBefore ? "reverted" : "moved-on";
       if (plan === "none") return outside;
       if (outside === "none" || outside === plan) return plan;
       return "moved-on";
+    },
+
+    /** Whether a turn's preview is on the canvas waiting for a decision. */
+    hasPending(): boolean {
+      return store.getState().turns.some((t) => t.decision === "pending" && t.status === "done" && stagedFor(t));
+    },
+
+    /** Puts the whole turn into the plan as one history step, so one undo takes all of it back. */
+    accept(turnId: number): boolean {
+      const turn = store.getState().turns.find((t) => t.id === turnId);
+      if (!turn || turn.decision !== "pending" || !turn.after) return false;
+      if (!stagedFor(turn)) {
+        patchTurn(turnId, () => ({ decision: "discarded" }));
+        return false;
+      }
+      editor.unstage();
+      const applied = editor.dispatch({ type: "replaceDocument", document: turn.after });
+      if (!applied.ok) {
+        patchTurn(turnId, () => ({ decision: "discarded", error: applied.issues[0]?.message ?? "That change couldn't be applied." }));
+        return false;
+      }
+      const lookPatch: Partial<AssistantTurn> = {};
+      if (turn.lookPending) {
+        const lookBefore = look();
+        editor.replaceLook(turn.lookPending);
+        const lookAfter = look();
+        if (lookAfter !== lookBefore && lookBefore && lookAfter) Object.assign(lookPatch, { lookBefore, lookAfter });
+      }
+      patchTurn(turnId, () => ({ decision: "accepted", after: present(), lookPending: undefined, ...lookPatch }));
+      const first = actions.roomsOf(turn)[0];
+      if (first && levelOf(present(), first)) editor.select({ kind: "room", id: first });
+      return true;
+    },
+
+    /** Drops the preview; the plan was never changed. */
+    discard(turnId: number): boolean {
+      const turn = store.getState().turns.find((t) => t.id === turnId);
+      if (!turn || turn.decision !== "pending") return false;
+      if (stagedFor(turn)) editor.unstage();
+      patchTurn(turnId, () => ({ decision: "discarded" }));
+      return true;
     },
 
     /** Takes the turn back (the plan with one undo, and the look), while it's the latest change. */
@@ -262,6 +336,7 @@ export function createAssistant(
         changes: (options.changes ?? []).map((summary) => ({ tool: "match_photo", summary: sentence(summary), roomIds: [] })),
         failures: [],
         unsupported: (options.unsupported ?? []).map((request) => ({ request: sentence(request), reason: "" })),
+        decision: "accepted",
         kept: true,
         ...(options.photo ? { photoUrl: `data:${options.photo.mediaType};base64,${options.photo.data}` } : {}),
       };
