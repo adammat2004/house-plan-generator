@@ -46,6 +46,8 @@ export interface EmitOptions {
   doorAvoid?: Rect[];
   /** Where people arrive, which corner doors sit nearer to: the entrance by default, the top of the stairs on an upper floor. */
   wayIn?: Point2;
+  /** The windows are put in afterwards, so the street front is left alone. */
+  windowsLater?: boolean;
 }
 
 export type EmitResult = { ok: true; document: PlanDocument; notes: string[] } | { ok: false; reason: string };
@@ -310,7 +312,7 @@ export function emitLayout(shell: PlanDocument, plan: LayoutPlan, opts: EmitOpti
   for (const o of hallOuts) if (o !== entrance && o !== garden && o.hi - o.lo >= 3) place("window", o, 1.2, 0.6);
   if (skipped) notes.push(`${skipped} door${skipped > 1 ? "s or windows" : " or window"} didn't fit and ${skipped > 1 ? "were" : "was"} left out.`);
 
-  doc = dressFront(doc, opts.prefix);
+  if (!opts.windowsLater) doc = dressFront(doc, opts.prefix);
   const issues = validateDocument(doc);
   if (issues.length) return { ok: false, reason: issues[0].message };
   return { ok: true, document: doc, notes };

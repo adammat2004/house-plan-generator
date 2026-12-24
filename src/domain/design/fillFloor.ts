@@ -232,6 +232,7 @@ function build(doc: PlanDocument, climb: Climb, plan: LayoutPlan, prefix: string
     naturalLight: false,
     upper: true,
     doorAvoid: climb.plan.footprint,
+    windowsLater: true,
     wayIn: { x: (a.minX + a.maxX) / 2, y: (a.minY + a.maxY) / 2 },
   });
   if (!emitted.ok) return null;

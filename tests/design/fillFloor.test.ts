@@ -148,3 +148,23 @@ describe("a new floor comes with rooms", () => {
     expect(bedrooms(fill(generated(1, "rectangle"), { bedrooms: count }).document, 1)).toBe(count);
   });
 });
+
+describe("a new floor's street front", () => {
+  it.each(["rectangle", "L"] as const)("stands its windows over the windows and door below, bar one in a room that got none: %s", (shape) => {
+    const { document } = fill(generated(1, shape));
+    const [ground, top] = document.levels;
+    const front = (level: Level, kinds = ["window"]) => Object.keys(level.rooms).flatMap((id) => roomConnections(level, id).filter((c) => kinds.includes(c.kind) && c.side === "south" && c.target.kind !== "room").map((c) => ({ id, o: level.openings[c.openingId] })));
+    const centre = (level: Level, o: { wallId: string; offset: number; width: number }) => {
+      const wall = level.walls[o.wallId];
+      const [a, b] = [level.vertices[wall.startVertexId], level.vertices[wall.endVertexId]];
+      return a.x + Math.sign(b.x - a.x) * (o.offset + o.width / 2);
+    };
+    const below = front(ground, ["window", "door"]).map((w) => centre(ground, w.o));
+    const above = front(top);
+    expect(above.length).toBeGreaterThan(0);
+    const adrift = above.filter((w) => !below.some((x) => Math.abs(x - centre(top, w.o)) < 0.05));
+    // A room given a window of its own had none from below.
+    for (const w of adrift) expect(above.filter((x) => x.id === w.id)).toHaveLength(1);
+    expect(adrift.length).toBeLessThan(above.length);
+  });
+});
