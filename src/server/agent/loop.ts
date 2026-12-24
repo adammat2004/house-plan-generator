@@ -6,6 +6,7 @@ import { planSummary } from "@/domain/agent/summary";
 import type { AgentContext, AgentPhoto } from "@/domain/agent/request";
 import type { AgentChange, AgentEvent, AgentFailure, AgentTurnResult, AgentUnsupported } from "@/domain/agent/types";
 import type { Id, PlanDocument } from "@/domain/plan/types";
+import { plainText } from "./plainText";
 import { DEFAULT_APPEARANCE, type Appearance } from "@/domain/project/schema";
 
 /**
@@ -65,7 +66,7 @@ How you work:
 - Paint, floors and interior style change with set_room_finishes, and the colours of furniture, kitchen units and worktops with set_furniture_colour.
 - The summary's workingOn says which tab the user is in (plan, exterior or interior) and what they have picked. "This wall", "this room" or "here" means the picked thing; an outside wall's side is given so you can pass it to the exterior tools.
 
-Your final message is shown to the user beside a list of exactly the changes your tools made. Keep it to one to three short, friendly sentences in plain language: what you changed and anything you couldn't do. No markdown, no lists, no ids.`;
+Your final message is shown to the user beside a list of exactly the changes your tools made. Keep it to one to three short, friendly sentences in plain language: what you changed and anything you couldn't do. No markdown, no asterisks, no lists, no ids. Talk about the house, never about tools or their results, and don't list things you didn't check or that didn't happen unless the user asked about them.`;
 
 export type { AgentEvent, AgentTurnResult };
 
@@ -155,7 +156,7 @@ export async function runAgentTurn(input: AgentTurnInput): Promise<AgentTurnResu
     usedModel = response.model ?? usedModel;
     const uses = response.content.filter((b) => b.type === "tool_use");
     if (response.stop_reason !== "tool_use" || !uses.length) {
-      const reply = textOf(response.content);
+      const reply = plainText(textOf(response.content));
       if (response.stop_reason === "max_tokens" || !reply) return finish(stoppedReply("My answer got cut off", changes), "done", iteration);
       return finish(reply, "done", iteration);
     }

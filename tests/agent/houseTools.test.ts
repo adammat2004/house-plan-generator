@@ -159,6 +159,14 @@ describe("replan_house", () => {
     expect(out.summary).toContain("The furniture is laid out afresh.");
   });
 
+  it("gives the size of the same part of the house as the area", () => {
+    const doc = changed(call(made(), "add_extension", { side: "north", widthM: 3.6, depthM: 3, roof: "gabled" })).document;
+    const out = changed(call(doc, "replan_house", { bedrooms: 5, storeys: 2 }));
+    const [, w, d] = out.summary.match(/([\d.]+) × ([\d.]+) m outside without what's built on/)!.map(Number);
+    const [, area] = out.summary.match(/ground floor is \w+: (\d+) m²/)!.map(Number);
+    expect(Math.abs(w * d - area)).toBeLessThanOrEqual(1);
+  });
+
   it("says which main pieces of furniture a new layout has none of", () => {
     const doc = made();
     const bare = { ...doc, levels: doc.levels.map((l) => ({ ...l, furniture: {} })) };

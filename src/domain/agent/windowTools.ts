@@ -73,6 +73,8 @@ const resizeWindows: AgentTool<typeof input> = {
     const width = widthM ?? target.width;
     const touched = new Set<string>();
     const left = new Set<string>();
+    /** Halls with no window on that side, which don't get one. */
+    const bare = new Set<string>();
     let doc: PlanDocument = document;
     let made = 0;
     let added = 0;
@@ -111,9 +113,13 @@ const resizeWindows: AgentTool<typeof input> = {
       if (size !== "large" || (!side && !roomId)) continue;
       // A lived-in room on that side with no window there has nothing to enlarge, so it gets one.
       for (const room of Object.values(level.rooms)) {
-        if (roomId ? room.id !== roomId : !LIVED_IN.has(room.type) || room.type === "hall") continue;
+        if (roomId ? room.id !== roomId : !LIVED_IN.has(room.type)) continue;
         const facing = roomWalls(level, room.id).filter((w) => w.external && walls.has(w.wallId) && (!side || w.side === side));
         if (!facing.length || Object.values(level.openings).some((o) => rooms.get(o.id) === room.id && walls.has(o.wallId))) continue;
+        if (!roomId && room.type === "hall") {
+          bare.add(room.name);
+          continue;
+        }
         const [longest] = facing.sort((a, b) => b.to - b.from - (a.to - a.from));
         const spot = firstFit(now(), longest.wallId, longest.from, longest.to, [width, 1.8, 1.2]);
         const sillHeight = WORKTOPS.has(room.type) ? WINDOW_PRESET.sillHeight : target.sillHeight;
@@ -126,10 +132,11 @@ const resizeWindows: AgentTool<typeof input> = {
       }
     }
     const kept = left.size ? ` ${[...left].join(", ")} kept ${left.size > 1 ? "their" : "its"} own.` : "";
+    const none = bare.size ? ` ${[...bare].join(", ")} had no window there and ${bare.size > 1 ? "were" : "was"} left without.` : "";
     if (!made && !added) return fail("no-change", left.size ? `The only windows there are in ${[...left].join(", ")}, which keep theirs small.` : "No window there could change: they're already that size, or there's no wall to spare.");
     const names = [...touched].map((id) => doc.levels.flatMap((l) => Object.values(l.rooms)).find((r) => r.id === id)!.name);
     const did = [made ? `Made ${made} window${made > 1 ? "s" : ""} ${size === "usual" ? "the usual size" : size}` : "", added ? `${made ? "added" : "Added"} ${added} large window${added > 1 ? "s" : ""}` : ""].filter(Boolean).join(" and ");
-    return { ok: true, kind: "change", document: doc, summary: `${did}, up to ${m(width)} m wide (${names.join(", ")}).${kept}`, roomIds: [...touched] };
+    return { ok: true, kind: "change", document: doc, summary: `${did}, up to ${m(width)} m wide (${names.join(", ")}).${kept}${none}`, roomIds: [...touched] };
   },
 };
 

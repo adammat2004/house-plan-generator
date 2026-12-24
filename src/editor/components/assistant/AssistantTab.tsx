@@ -141,7 +141,7 @@ export function Turn({ turn }: { turn: AssistantTurn }) {
         )}
         {turn.status === "done" && (
           <>
-            <p data-testid="assistant-reply">{turn.reply}</p>
+            <p className="assistant-reply" data-testid="assistant-reply">{turn.reply}</p>
             {turn.changes.length > 0 ? (
               <div className={`assistant-changes is-${status}`} data-testid="assistant-changes">
                 <ul>

@@ -190,12 +190,11 @@ function sprawls(document: PlanDocument): boolean {
   return env.ok && Math.max(env.info.width, env.info.depth) > LONG * Math.min(env.info.width, env.info.depth);
 }
 
-/** The outside size of a house's own ground floor, in words. */
+/** The outside size of a house's own ground floor, extensions and garages built on left out as in `groundArea`, in words. */
 export function houseSize(document: PlanDocument): string | null {
-  const env = analyzeEnvelope(document.levels[0]);
-  if (!env.ok) return null;
-  const xs = env.info.outsideRing.map((p) => p.x);
-  const ys = env.info.outsideRing.map((p) => p.y);
+  const outline = houseOutline(document.levels[0]);
+  if (!outline) return null;
+  const xs = outline.ring.map((p) => p.x);
+  const ys = outline.ring.map((p) => p.y);
   return `${(Math.max(...xs) - Math.min(...xs)).toFixed(1)} × ${(Math.max(...ys) - Math.min(...ys)).toFixed(1)} m`;
 }
-

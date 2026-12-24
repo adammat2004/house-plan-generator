@@ -52,11 +52,13 @@ const replanTool: AgentTool<typeof input> = {
     const before = countRooms(document);
     const { made, kept, lost } = result;
     const size = houseSize(result.document);
+    // The size and the areas are both of the house itself.
+    const apart = Object.keys(result.document.levels[0].extensions ?? {}).length ? " without what's built on" : "";
     const short = change.bedrooms !== undefined && made.bedrooms !== change.bedrooms ? ` ${plural(change.bedrooms, "bedroom")} were asked for, but ${made.bedrooms} is what fits.` : "";
     const [was, is] = [groundArea(document), groundArea(result.document)].map(Math.round);
     const footprint = is > was * NOTICEABLE ? `The ground floor is bigger: ${is} m², from ${was} m².` : is < was / NOTICEABLE ? `The ground floor is smaller: ${is} m², from ${was} m².` : null;
     const summary = [
-      `Laid the house out again: ${rooms(made)} on ${FLOORS[made.storeys]}${size ? `, ${size} outside` : ""} (it had ${rooms(before)} on ${FLOORS[document.levels.length] ?? `${document.levels.length} floors`}).${short}`,
+      `Laid the house out again: ${rooms(made)} on ${FLOORS[made.storeys]}${size ? `, ${size} outside${apart}` : ""} (it had ${rooms(before)} on ${FLOORS[document.levels.length] ?? `${document.levels.length} floors`}).${short}`,
       ...(footprint ? [footprint] : []),
       ...(kept.length ? [`Kept ${roomList(kept)}.`] : []),
       ...(lost.length ? [`Couldn't keep ${roomList(lost)}.`] : []),
