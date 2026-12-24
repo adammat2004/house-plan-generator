@@ -8,7 +8,8 @@ import { deriveRoomRegions, roomFaceIndices } from "@/domain/geometry/derive";
 import { formatArea } from "@/domain/geometry/numeric";
 import { isGeneratedRoomName, ROOM_TYPE_LABEL, suggestRoomName } from "@/domain/plan/rooms";
 import { CIRCULATION_LABEL } from "@/domain/design/circulation";
-import { EXTERNAL_WALL_PREFERENCES, FLOOR_MATERIALS, ROOM_TYPES, PAINT_COLOURS } from "@/domain/plan/schema";
+import { EXTERNAL_WALL_PREFERENCES, FLOOR_MATERIALS, FLOOR_TONES, ROOM_TYPES, PAINT_COLOURS } from "@/domain/plan/schema";
+import { FLOOR_TONE_SWATCH, takesFloorTone } from "@/domain/interior/furnitureColours";
 import { PAINT_SWATCH } from "@/domain/interior/paint";
 import type { ExternalWallPreference, FloorMaterial, Level, Room, RoomType } from "@/domain/plan/types";
 import { describeEntity } from "@/domain/commands";
@@ -39,11 +40,13 @@ import {
 import { MATERIAL_SWATCH } from "../../rendering/konva/theme";
 import { design, editor, useDocumentState, useProjectState, useSessionState } from "../../state/editor";
 import type { InspectorTab } from "../../state/stores";
+import { RoomPhotoButton } from "../assistant/RoomPhotoButton";
 import { FurnitureArt } from "../furniture/FurnitureArt";
 import { StyleNote } from "../furniture/FurnishInStyleDialog";
 import { AiOptions, QuickActions } from "./RoomOptions";
 import { pickFurniture } from "../shell/tools";
 import { InspectorFrame, MoreSettings, run, Section } from "./frame";
+import { SwatchDots } from "./SwatchDots";
 
 export const ROOM_TYPE_OPTIONS: ReadonlyArray<{ value: RoomType; label: string }> = ROOM_TYPES.map((value) => ({
   value,
@@ -325,6 +328,7 @@ function StyleAndFinishes({ roomId, room }: { roomId: string; room: Room }) {
   const shown = room.interiorStyle ?? houseStyle;
   return (
     <Section title="Style and finishes">
+      {!room.locked && <RoomPhotoButton roomName={room.name} />}
       <SelectField
         label="House style"
         value={houseStyle}
@@ -371,7 +375,7 @@ function StyleAndFinishes({ roomId, room }: { roomId: string; room: Room }) {
             role="radio"
             aria-checked={floor === m}
             className={floor === m ? "is-active" : undefined}
-            onClick={() => run({ type: "updateRoom", roomId, changes: { floorMaterial: floor === m ? null : m } })}
+            onClick={() => run({ type: "updateRoom", roomId, changes: { floorMaterial: floor === m ? null : m, ...(floor === m || !takesFloorTone(m) ? { floorTone: null } : {}) } })}
             data-testid={`finish-${m}`}
           >
             <span className="swatch" style={{ background: MATERIAL_SWATCH[m] }} aria-hidden />
@@ -379,6 +383,16 @@ function StyleAndFinishes({ roomId, room }: { roomId: string; room: Room }) {
           </button>
         ))}
       </div>
+      {takesFloorTone(floor) && (
+        <SwatchDots
+          label="Wood tone"
+          testId="floor-tone"
+          value={room.floorTone ?? null}
+          usual="Natural"
+          options={FLOOR_TONES.map((t) => ({ value: t, label: FLOOR_TONE_SWATCH[t].label, shade: FLOOR_TONE_SWATCH[t].dot }))}
+          onChange={(floorTone) => run({ type: "updateRoom", roomId, changes: { floorTone } })}
+        />
+      )}
       {!floor && <p className="field-hint">Not chosen yet: the plan shows the floor this kind of room usually has.</p>}
     </Section>
   );

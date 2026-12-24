@@ -27,6 +27,19 @@ const TONES: Record<Exclude<DetailTone, "front" | "wood">, THREE.MeshStandardMat
   art: { color: "#ffffff", roughness: 0.85 },
 };
 
+/** Shuts the doors of the room being looked at, which would otherwise stand half across the view, and opens the rest as drawn. */
+export function shutDoorsOf(house: THREE.Object3D, room: RoomInterior | null) {
+  const shut = new Map((room?.doors ?? []).map((d) => [d.openingId, d]));
+  for (const leaf of house.children) {
+    if (!leaf.userData.leaf) continue;
+    const open = (leaf.userData.open ??= { x: leaf.position.x, z: leaf.position.z, turn: leaf.rotation.y });
+    const to = shut.get(leaf.userData.openingId);
+    leaf.position.x = to ? to.at.x : open.x;
+    leaf.position.z = to ? -to.at.y : open.z;
+    leaf.rotation.y = to ? to.angle : open.turn;
+  }
+}
+
 /** The parts of a house's interior the viewer switches on and off. */
 export interface InteriorGroup {
   group: THREE.Group;
@@ -114,23 +127,23 @@ export function buildInteriorScene(
   const std = (p: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial(p);
   const metres = (key: string, make: () => THREE.Texture | null) => textures.keep(`inside:${key}`, make);
 
-  const boxes = new Map<string, { tone: DetailTone; style?: InteriorStyle; parts: THREE.BufferGeometry[] }>();
+  const boxes = new Map<string, { tone: DetailTone; style?: InteriorStyle; colour?: string; parts: THREE.BufferGeometry[] }>();
   const put = (d: Detail) => {
     if (d.rect.maxX - d.rect.minX < 1e-4 || d.rect.maxY - d.rect.minY < 1e-4 || d.z1 - d.z0 < 1e-4) return;
     const styled = d.tone === "front" || d.tone === "wood";
     const style = styled ? (d.style ?? opts.style) : undefined;
-    const key = `${d.tone}/${style ?? ""}`;
-    if (!boxes.has(key)) boxes.set(key, { tone: d.tone, style, parts: [] });
+    const key = `${d.tone}/${d.colour ?? style ?? ""}`;
+    if (!boxes.has(key)) boxes.set(key, { tone: d.tone, style, colour: d.colour, parts: [] });
     boxes.get(key)!.parts.push(box(d.rect, d.z0, d.z1, d.tone === "wood"));
   };
   for (const room of rooms) {
     room.fittings.forEach(put);
     if (opts.furnished) room.decor.filter((d) => d.tone !== "art").forEach(put);
   }
-  for (const { tone, style, parts } of boxes.values()) {
+  for (const { tone, style, colour, parts } of boxes.values()) {
     const map = tone === "tile" ? metres("tile", () => tileTexture(0.2, 0.2)) : tone === "splash" ? metres("splash", () => tileTexture(0.2, 0.075, true)) : tone === "wood" ? metres("wood", woodTexture) : null;
     const base =
-      tone === "front" ? { color: modelFurnitureColour(style, "cabinet"), roughness: 0.55 } : tone === "wood" ? { color: modelFurnitureColour(style, "wood"), roughness: 0.6 } : TONES[tone];
+      tone === "front" ? { color: colour ?? modelFurnitureColour(style, "cabinet"), roughness: 0.55 } : tone === "wood" ? { color: modelFurnitureColour(style, "wood"), roughness: 0.6 } : TONES[tone];
     add(merged(parts, std({ ...base, ...(map ? { map } : {}) }), tone !== "trim" && tone !== "glass"));
   }
 
@@ -164,7 +177,7 @@ export function buildInteriorScene(
     }
 
     const lamps = rooms.flatMap((r) => r.lamps);
-    const glow = std({ color: "#f3e8d6", emissive: WHITE_GLOW, emissiveIntensity: 0.35, roughness: 0.9, side: THREE.DoubleSide });
+    const glow = std({ color: "#f3e8d6", emissive: WHITE_GLOW, emissiveIntensity: 0.75, roughness: 0.9, side: THREE.DoubleSide });
     add(merged(lamps.map((l) => at(lathe([[0.075, 0.36], [0.115, 0.2]]), l.at, l.z)), glow, false));
     const ceramic = std({ color: "#d9d0c2", roughness: 0.45 });
     add(

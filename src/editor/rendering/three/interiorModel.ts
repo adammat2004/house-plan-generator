@@ -6,8 +6,12 @@ import { intersection, pointInPolygon, type MultiPolygon } from "@/domain/geomet
 import type { Rect } from "@/domain/geometry/vector";
 import { pointAtParam } from "@/domain/geometry/walls";
 import { itemRoomStyles } from "@/domain/interior/itemStyles";
-import type { Furniture, Id, Level, PlanDocument, Point2, RoomType } from "@/domain/plan/types";
+import { FLOOR_TONE_SWATCH, takesFloorTone } from "@/domain/interior/furnitureColours";
+import { PAINT_SWATCH } from "@/domain/interior/paint";
+import type { FloorTone, Furniture, Id, Level, PlanDocument, Point2, RoomType } from "@/domain/plan/types";
 import type { InteriorStyle } from "@/domain/project/schema";
+import { ownShade } from "./furnitureModel";
+import { FINISH_TONE, roomFinish } from "../scene/finishes";
 import { furnitureRug } from "../scene/furnitureSymbols";
 
 /**
@@ -28,6 +32,8 @@ export interface Detail {
   z1: number;
   tone: DetailTone;
   style?: InteriorStyle;
+  /** The shade of a piece with its own colour. */
+  colour?: string;
 }
 
 /** A pair of curtains' panel: hanging along a wall face, folding into the room. */
@@ -59,6 +65,13 @@ export interface Daylight {
   z1: number;
 }
 
+/** A door leaf shut in its frame: its middle, and the way it runs from its hinge. */
+export interface Shut {
+  openingId: Id;
+  at: Point2;
+  angle: number;
+}
+
 export interface Rug {
   shape: MultiPolygon;
   z: number;
@@ -73,7 +86,11 @@ export interface RoomInterior {
   bounds: Rect;
   floorZ: number;
   ceilingZ: number;
+  /** The floor's and walls' overall colours, which tint the light they throw back. */
+  tones: { floor: string; walls: string };
   windows: Daylight[];
+  /** Its inside doors, as they stand when shut. */
+  doors: Shut[];
   /** Part of the building: there with or without furniture. */
   fittings: Detail[];
   lights: Lamp[];
@@ -92,6 +109,7 @@ const TILE_DEPTH = 0.01;
 const WORKTOP_Z = 0.9;
 const WALL_UNIT = { z0: 1.45, z1: 2.15, depth: 0.34 };
 const CURTAINED = new Set<RoomType>(["living", "dining", "bedroom", "primary_bedroom", "office"]);
+const SOFA: ReadonlySet<string> = new Set(["sofa_3", "sofa_2"]);
 const TILED = new Set<RoomType>(["bathroom", "ensuite", "wc"]);
 const PENDANT = new Set<RoomType>(["living", "dining", "kitchen_dining", "bedroom", "primary_bedroom", "office"]);
 
@@ -159,11 +177,12 @@ function holesOf(level: Level, edge: RoomEdge): Hole[] {
 function fronts(item: Furniture, span: Span, z: Span, face: number, unit: number, style: InteriorStyle | undefined, handleAt: "top" | "middle" | "bottom"): Detail[] {
   const n = Math.max(1, Math.round((span[1] - span[0]) / unit));
   const w = (span[1] - span[0]) / n;
+  const own = ownShade(item, "white") ?? {};
   const out: Detail[] = [];
   for (let i = 0; i < n; i++) {
     const x0 = span[0] + i * w + 0.002;
     const x1 = span[0] + (i + 1) * w - 0.002;
-    out.push({ rect: local(item, x0, x1, face - 0.02, face), z0: z[0] + 0.002, z1: z[1] - 0.002, tone: "front", style });
+    out.push({ rect: local(item, x0, x1, face - 0.02, face), z0: z[0] + 0.002, z1: z[1] - 0.002, tone: "front", style, ...own });
     if (handleAt === "middle") {
       // Tall doors open from the middle of each pair.
       const x = i % 2 === 0 ? x1 - 0.05 : x0 + 0.05;
@@ -189,9 +208,10 @@ function fitOut(item: Furniture, style: InteriorStyle | undefined): Detail[] {
     case "worktop": {
       const out = fronts(item, [-x, x], [0.1, h - 0.045], -y + 0.05, 0.6, style, "top");
       if (item.kind === "kitchen_island") {
+        const own = ownShade(item, "white") ?? {};
         // Panels on the back and ends, as you see an island from all round.
-        out.push({ rect: local(item, -x, x, y, y + 0.012), z0: 0.1, z1: h - 0.045, tone: "front", style });
-        for (const s of [-1, 1]) out.push({ rect: local(item, s * x, s * (x + 0.012), -y + 0.05, y + 0.012), z0: 0.1, z1: h - 0.045, tone: "front", style });
+        out.push({ rect: local(item, -x, x, y, y + 0.012), z0: 0.1, z1: h - 0.045, tone: "front", style, ...own });
+        for (const s of [-1, 1]) out.push({ rect: local(item, s * x, s * (x + 0.012), -y + 0.05, y + 0.012), z0: 0.1, z1: h - 0.045, tone: "front", style, ...own });
       }
       if (item.kind === "kitchen_run") {
         // A swan-neck tap over the sink (furnitureModel puts the sink here).
@@ -242,6 +262,7 @@ function roomInterior(level: Level, roomId: Id, styles: Map<Id, InteriorStyle>):
   const items = furnitureInRoom(level, roomId);
   const tiled = TILED.has(room.type);
   const style = room.interiorStyle ?? undefined;
+  const finish = roomFinish({ floorMaterial: room.floorMaterial, type: room.type });
   const fittings: Detail[] = [];
   const decor: Detail[] = [];
   const curtains: Curtain[] = [];
@@ -322,6 +343,13 @@ function roomInterior(level: Level, roomId: Id, styles: Map<Id, InteriorStyle>):
       const shape = ctx.clear.flatMap((floor) => intersection({ outer: ring, holes: [] }, floor));
       if (shape.length) rugs.push({ shape, z: base, ...(own ? { style: own } : {}) });
     }
+    // A sofa with no table before it still has a rug to put your feet on.
+    if (!ring && SOFA.has(item.kind) && !items.some((i) => i.kind === "coffee_table")) {
+      const r = local(item, -item.width / 2 - 0.15, item.width / 2 + 0.15, -item.depth / 2 - 1.45, -item.depth / 2 + 0.25);
+      const outer = [{ x: r.minX, y: r.minY }, { x: r.maxX, y: r.minY }, { x: r.maxX, y: r.maxY }, { x: r.minX, y: r.maxY }];
+      const shape = ctx.clear.flatMap((floor) => intersection({ outer, holes: [] }, floor));
+      if (shape.length) rugs.push({ shape, z: base, ...(own ? { style: own } : {}) });
+    }
     if (item.kind === "bedside_table") lamps.push({ kind: "table", at: item.position, z: base + item.height });
     if (item.kind === "sideboard") lamps.push({ kind: "table", at: toPlan(item, { x: item.width * 0.36, y: 0 }), z: base + item.height });
     if (item.kind === "dining_set_4" || item.kind === "dining_set_6") vases.push({ at: item.position, z: base + item.height });
@@ -379,7 +407,9 @@ function roomInterior(level: Level, roomId: Id, styles: Map<Id, InteriorStyle>):
     bounds: ctx.bounds,
     floorZ: base,
     ceilingZ: top,
+    tones: { floor: toned(finish ? FINISH_TONE[finish] : "#e6d5bb", takesFloorTone(room.floorMaterial) ? room.floorTone : undefined), walls: room.wallColour ? PAINT_SWATCH[room.wallColour].shade : "#f6f4ef" },
     windows,
+    doors: shutDoors(level, ctx.edges),
     fittings: fittings.map(lift),
     lights,
     decor: decor.map(lift),
@@ -414,6 +444,7 @@ function lining(edge: RoomEdge, h: Hole, upTo: number, out: Detail[]) {
 /** Splashback, wall units and an extractor hood over a run of kitchen units, clear of windows, doors and the fridge. */
 function kitchenWall(edge: RoomEdge, item: Furniture, holes: Hole[], items: Furniture[], ceiling: number, style: InteriorStyle | undefined, out: Detail[]) {
   const [a, b] = alongOf(edge, furnitureRect(item)).map((s) => Math.max(edge.from, Math.min(edge.to, s)));
+  const own = ownShade(item, "white") ?? {};
   const { z0: low, depth } = WALL_UNIT;
   const high = Math.min(WALL_UNIT.z1, ceiling - 0.1);
   const cuts = holes.filter((h) => h.z1 > WORKTOP_Z).map((h): Span => [h.from, h.to]);
@@ -432,18 +463,42 @@ function kitchenWall(edge: RoomEdge, item: Furniture, holes: Hole[], items: Furn
   const tall = items.filter((i) => i.id !== item.id && i.height > low && edgeTouches(edge, furnitureRect(i))).map((i) => alongOf(edge, furnitureRect(i)));
   for (const [s0, s1] of without([[a, b]], [...windowed, ...tall, ...(hooded ? [[h - 0.32, h + 0.32] as Span] : [])])) {
     if (s1 - s0 < 0.3) continue;
-    out.push({ rect: against(edge, s0, s1, 0, depth), z0: low, z1: high, tone: "front", style });
+    out.push({ rect: against(edge, s0, s1, 0, depth), z0: low, z1: high, tone: "front", style, ...own });
     const n = Math.max(1, Math.round((s1 - s0) / 0.5));
     const w = (s1 - s0) / n;
     for (let i = 0; i < n; i++) {
-      out.push({ rect: against(edge, s0 + i * w + 0.002, s0 + (i + 1) * w - 0.002, depth, depth + 0.02), z0: low - 0.01, z1: high, tone: "front", style });
+      out.push({ rect: against(edge, s0 + i * w + 0.002, s0 + (i + 1) * w - 0.002, depth, depth + 0.02), z0: low - 0.01, z1: high, tone: "front", style, ...own });
       const m = s0 + (i + 0.5) * w;
       out.push({ rect: against(edge, m - 0.08, m + 0.08, depth + 0.02, depth + 0.042), z0: low + 0.04, z1: low + 0.052, tone: "metal" });
     }
   }
 }
 
+/** The doors in the walls round a room, shut. Outside doors always are. */
+function shutDoors(level: Level, edges: RoomEdge[]): Shut[] {
+  const { axes } = deriveLevelGeometry(level);
+  return Object.values(level.openings).flatMap((o): Shut[] => {
+    const axis = axes.get(o.wallId);
+    if (o.kind !== "door" || !axis || axis.wall.role === "external") return [];
+    const at = pointAtParam(axis, o.offset + o.width / 2);
+    const beside = edges.some((e) => {
+      if (e.horizontal !== (axis.orientation === "horizontal")) return false;
+      const [across, along] = e.horizontal ? [at.y, at.x] : [at.x, at.y];
+      return Math.abs(across - e.line) < axis.wall.thickness / 2 + 0.02 && along > e.from && along < e.to;
+    });
+    const way = o.hinge === "end" ? -1 : 1;
+    return beside ? [{ openingId: o.id, at, angle: Math.atan2(axis.dir.y * way, axis.dir.x * way) }] : [];
+  });
+}
+
 const cache = new WeakMap<Level, RoomInterior[]>();
+
+/** A floor's colour with its wood tone over it, as the scene tints the boards. */
+function toned(floor: string, tone: FloorTone | undefined): string {
+  if (!tone) return floor;
+  const at = (hex: string, i: number) => parseInt(hex.slice(i, i + 2), 16);
+  return `#${[1, 3, 5].map((i) => Math.round((at(floor, i) * at(FLOOR_TONE_SWATCH[tone].tint, i)) / 255).toString(16).padStart(2, "0")).join("")}`;
+}
 
 /** Every room of the plan, dressed, up to a floor (all of them when absent). */
 export function buildInteriors(plan: PlanDocument, upTo?: Id | null): RoomInterior[] {

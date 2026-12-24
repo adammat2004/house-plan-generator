@@ -24,4 +24,5 @@ export const PAINT_SWATCH: Record<RoomPaint, Paint> = {
   ochre: { label: "Ochre", shade: "#d3a94f", words: "warm ochre yellow" },
   navy: { label: "Deep navy", shade: "#34455e", words: "deep navy blue" },
   charcoal: { label: "Charcoal", shade: "#4a4c4f", words: "dark charcoal grey" },
+  forest: { label: "Forest green", shade: "#46584a", words: "deep forest green" },
 };

@@ -181,6 +181,7 @@ test.describe("Home screen and project library", () => {
   test("Design it builds the house from a photo it reads first, then sends the words", async ({ page }) => {
     const reading = {
       isHouse: true,
+      isRoom: false,
       summary: "A two-storey farmhouse in white weatherboard with a red door.",
       storeys: 2,
       shape: "rectangle",

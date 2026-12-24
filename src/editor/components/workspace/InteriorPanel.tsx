@@ -8,6 +8,7 @@ import { SofaIcon } from "@/components/ui/icons";
 import { useAreaText } from "@/components/units";
 import { roomRegion } from "@/domain/design/analysis";
 import { editor, useDocumentState, useSessionState } from "../../state/editor";
+import { RoomPhotoButton } from "../assistant/RoomPhotoButton";
 import { toolController } from "../../tools/instance";
 import { MATERIAL_LABEL } from "../inspector/RoomInspector";
 
@@ -58,6 +59,7 @@ export function InteriorPanel() {
           </ul>
         </section>
       ))}
+      {!readOnly && <RoomPhotoButton />}
       {!readOnly && (
         <Button className="btn-block" onClick={() => editor.openFurnishDialog()} data-testid="interior-furnish-style">
           <SofaIcon width={16} height={16} /> Furnish the house in a style

@@ -1,6 +1,6 @@
 import { applyCommand } from "../commands/apply";
 import type { PlanCommand } from "../commands/types";
-import type { FloorMaterial, Id, PlanDocument, Room, RoomInteriorStyle, RoomPaint } from "../plan/types";
+import type { FloorMaterial, FloorTone, Id, PlanDocument, Room, RoomInteriorStyle, RoomPaint } from "../plan/types";
 
 /**
  * Per-room finishes: the paint on the walls, the floor, and an optional
@@ -13,6 +13,7 @@ export interface RoomFinishes {
   /** A paint from `PAINT_COLOURS`; `null` goes back to the house's off-white. */
   wallColour?: RoomPaint | null;
   floorMaterial?: FloorMaterial | null;
+  floorTone?: FloorTone | null;
   /** The room's own interior style; `null` follows the project's. */
   interiorStyle?: RoomInteriorStyle | null;
 }
@@ -22,6 +23,7 @@ export function setRoomFinishesCommand(roomId: Id, finishes: RoomFinishes): Plan
   const changes: RoomFinishes = {};
   if (finishes.wallColour !== undefined) changes.wallColour = finishes.wallColour;
   if (finishes.floorMaterial !== undefined) changes.floorMaterial = finishes.floorMaterial;
+  if (finishes.floorTone !== undefined) changes.floorTone = finishes.floorTone;
   if (finishes.interiorStyle !== undefined) changes.interiorStyle = finishes.interiorStyle;
   return { type: "updateRoom", roomId, changes };
 }

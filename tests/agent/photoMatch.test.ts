@@ -33,6 +33,7 @@ function house(): PlanDocument {
 
 const reading = (patch: Partial<PhotoReading> = {}): PhotoReading => ({
   isHouse: true,
+  isRoom: false,
   summary: "A brick farmhouse.",
   storeys: 2,
   shape: null,
@@ -222,6 +223,7 @@ describe("look tools", () => {
   it("matches a photo in one call, and the summary shows the look", () => {
     const input: Partial<PhotoReading> = reading();
     delete input.isHouse;
+    delete input.isRoom;
     delete input.summary;
     const out = run("match_photo", input);
     if (!out.ok || out.kind !== "change") throw new Error("failed");

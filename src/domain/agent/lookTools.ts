@@ -69,9 +69,9 @@ const matchPhotoTool = tool({
   name: "match_photo",
   description:
     "Make the outside of the house match a photo the user attached, in one go: roof, wall facings floor by floor and side by side, frames, front door, windows (their style and how many across the front), porch, bay windows, garage, chimneys and dormers. It replaces the house's own wall finishes, front windows, porches, chimneys and dormers with the photo's. Look carefully and fill in every field; use null where the photo doesn't show something. Sides are as seen standing in front of the house: left and right are the viewer's.",
-  input: photoReadingSchema.omit({ isHouse: true, summary: true, shape: true, frontage: true, frontDoorAt: true }),
+  input: photoReadingSchema.omit({ isHouse: true, isRoom: true, summary: true, shape: true, frontage: true, frontDoorAt: true }),
   run({ document, appearance, idPrefix }, reading) {
-    const result = matchPhoto(document, appearance, { ...reading, isHouse: true, summary: "", shape: null, frontage: null, frontDoorAt: null }, idPrefix);
+    const result = matchPhoto(document, appearance, { ...reading, isHouse: true, isRoom: false, summary: "", shape: null, frontage: null, frontDoorAt: null }, idPrefix);
     const summary = `Matched the photo: ${result.matched.join(", ")}.`;
     return {
       ok: true,

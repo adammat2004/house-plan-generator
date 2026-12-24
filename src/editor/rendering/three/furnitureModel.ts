@@ -1,4 +1,6 @@
 import { toPlan } from "@/domain/furniture/geometry";
+import { COLOURED_PART } from "@/domain/furniture/catalog";
+import { FURNITURE_COLOUR_SWATCH, WORKTOP_SWATCH } from "@/domain/interior/furnitureColours";
 import type { Furniture } from "@/domain/plan/types";
 import type { Box } from "./houseModel";
 
@@ -8,7 +10,7 @@ import type { Box } from "./houseModel";
  * glance. Pure data in the house model's frame, like the rest of it.
  */
 
-export type FurnitureTone = "fabric" | "cushion" | "wood" | "white" | "dark" | "worktop" | "water" | "leaf" | "linen" | "duvet" | "glass" | "paint";
+export type FurnitureTone = "fabric" | "cushion" | "wood" | "white" | "dark" | "worktop" | "water" | "leaf" | "linen" | "duvet" | "glass" | "paint" | "steel";
 
 type Piece = [x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, tone: FurnitureTone];
 
@@ -44,12 +46,36 @@ function pieces(item: Furniture): Piece[] {
         [-0.15, 0.15, y - 0.2, y - 0.02, h, h + 0.05, "dark"],
       ];
     }
+    case "shelving": {
+      // An open unit with a few boxes and folded things on it.
+      const t = 0.025;
+      const out: Piece[] = [
+        [-x, -x + t, -y, y, 0, h, "wood"],
+        [x - t, x, -y, y, 0, h, "wood"],
+        [-x + t, x - t, y - 0.012, y, 0.06, h, "white"],
+      ];
+      const levels = Math.max(2, Math.round(h / 0.42));
+      const rise = (h - 0.08 - t) / levels;
+      for (let i = 0; i <= levels; i++) out.push([-x + t, x - t, -y, y - 0.012, 0.08 + i * rise, 0.08 + i * rise + t, "wood"]);
+      const across = Math.max(1, Math.floor((item.width - 0.1) / 0.42));
+      const pitch = (item.width - 2 * t) / across;
+      for (let i = 0; i < levels; i++)
+        for (let j = 0; j < across; j++) {
+          // The same few things in the same places every time, with a gap here and there.
+          const n = (i * 5 + j * 3) % 7;
+          if (n === 4) continue;
+          const [w, tall] = n % 2 ? [0.3, 0.2] : [0.34, 0.12];
+          const [cx, z] = [-x + t + (j + 0.5) * pitch, 0.08 + i * rise + t];
+          const half = Math.min(w, pitch - 0.04) / 2;
+          out.push([cx - half, cx + half, -y + 0.05, y - 0.05, z, z + Math.min(tall, rise - 0.07), (["cushion", "linen", "fabric", "linen"] as const)[n % 4]]);
+        }
+      return out;
+    }
     case "bookcase":
-    case "shelving":
     case "wardrobe":
     case "sideboard":
     case "chest_of_drawers":
-      return [[-x, x, -y, y, 0, h, item.kind === "shelving" ? "white" : "wood"]];
+      return [[-x, x, -y, y, 0, h, "wood"]];
     case "dining_set_4":
     case "dining_set_6": {
       const perSide = item.kind === "dining_set_6" ? 3 : 2;
@@ -83,14 +109,36 @@ function pieces(item: Furniture): Piece[] {
     case "kitchen_island":
     case "worktop": {
       const top = h;
+      if (item.kind !== "kitchen_run")
+        return [
+          [-x, x, -y + 0.05, y, 0.1, top - 0.04, "white"],
+          [-x, x, -y + 0.1, y, 0, 0.1, "dark"],
+          [-x, x, -y, y, top - 0.04, top, "worktop"],
+        ];
+      // The worktop and the unit under it are built round a bowl let into them.
+      const sinkX = item.width >= 1.8 ? -x + item.width * 0.3 : 0;
+      const [s0, s1, f, b] = [Math.max(-x + 0.05, sinkX - 0.27), Math.min(x - 0.05, sinkX + 0.27), -y + 0.1, y - 0.13];
+      const base = top - 0.19;
+      const lip = 0.012;
       const out: Piece[] = [
-        [-x, x, -y + 0.05, y, 0.1, top - 0.04, "white"],
+        [-x, s0, -y + 0.05, y, 0.1, top - 0.04, "white"],
+        [s1, x, -y + 0.05, y, 0.1, top - 0.04, "white"],
+        [s0, s1, -y + 0.05, y, 0.1, base - 0.01, "white"],
+        [s0, s1, -y + 0.05, f, base - 0.01, top - 0.04, "white"],
+        [s0, s1, b, y, base - 0.01, top - 0.04, "white"],
         [-x, x, -y + 0.1, y, 0, 0.1, "dark"],
-        [-x, x, -y, y, top - 0.04, top, "worktop"],
+        [-x, s0, -y, y, top - 0.04, top, "worktop"],
+        [s1, x, -y, y, top - 0.04, top, "worktop"],
+        [s0, s1, -y, f, top - 0.04, top, "worktop"],
+        [s0, s1, b, y, top - 0.04, top, "worktop"],
+        [s0, s1, f, b, base - 0.01, base, "steel"],
+        [s0, s0 + lip, f, b, base, top + 0.003, "steel"],
+        [s1 - lip, s1, f, b, base, top + 0.003, "steel"],
+        [s0 + lip, s1 - lip, f, f + lip, base, top + 0.003, "steel"],
+        [s0 + lip, s1 - lip, b - lip, b, base, top + 0.003, "steel"],
+        [sinkX - 0.035, sinkX + 0.035, (f + b) / 2 - 0.035, (f + b) / 2 + 0.035, base, base + 0.006, "dark"],
       ];
-      if (item.kind === "kitchen_run") {
-        const sinkX = item.width >= 1.8 ? -x + item.width * 0.3 : 0;
-        out.push([sinkX - 0.28, sinkX + 0.28, -y + 0.1, y - 0.1, top, top + 0.005, "water"]);
+      {
         if (item.width >= 1.8) {
           const hobX = -x + item.width * 0.72;
           out.push([hobX - 0.29, hobX + 0.29, -y + 0.06, y - 0.06, top, top + 0.01, "dark"]);
@@ -168,6 +216,23 @@ function pieces(item: Furniture): Piece[] {
   }
 }
 
+/** The parts of a piece its own colour covers. */
+const COVERS: Record<NonNullable<(typeof COLOURED_PART)[Furniture["kind"]]>, readonly FurnitureTone[]> = {
+  fabric: ["fabric", "cushion", "duvet"],
+  fronts: ["white", "wood"],
+  wood: ["wood", "white"],
+  body: ["white"],
+};
+
+/** The shade one part of a piece is drawn in when the piece has its own colour or worktop. */
+export function ownShade(item: Pick<Furniture, "kind" | "colour" | "top">, tone: FurnitureTone): { colour: string; roughness?: number } | null {
+  if (tone === "worktop" && item.top) return { colour: WORKTOP_SWATCH[item.top].shade, roughness: WORKTOP_SWATCH[item.top].roughness };
+  const part = COLOURED_PART[item.kind];
+  // A bedside table's lamp and a basin's bowl stay white.
+  const white = tone === "white" && (item.kind === "bedside_table" || item.kind === "basin");
+  return item.colour && part && COVERS[part].includes(tone) && !white ? { colour: FURNITURE_COLOUR_SWATCH[item.colour].shade } : null;
+}
+
 /** Boxes for one piece; in a cutaway nothing rises above the cut. */
 export function furnitureBoxes(item: Furniture, cap = Infinity): Box[] {
   const angle = (item.rotation * Math.PI) / 180;
@@ -185,6 +250,7 @@ export function furnitureBoxes(item: Furniture, cap = Infinity): Box[] {
       height: z1 - z0,
       angle,
       furnitureId: item.id,
+      ...ownShade(item, tone),
     });
   }
   return out;

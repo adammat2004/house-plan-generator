@@ -3,8 +3,6 @@ import { FURNITURE_CATALOG } from "@/domain/furniture/catalog";
 import { backDirection, furnitureRect, rectOverlapArea } from "@/domain/furniture/geometry";
 import { furnitureInRoom, roomContext, type RoomEdge } from "@/domain/furniture/layout";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
-import { deriveLevelGeometry } from "@/domain/geometry/derive";
-import { pointAtParam } from "@/domain/geometry/walls";
 import { pointInPolygon, type MultiPolygon } from "@/domain/geometry/polygons";
 import type { FurnitureKind, Id, Level, Point2 } from "@/domain/plan/types";
 
@@ -29,8 +27,6 @@ export interface CameraPose {
   vfov: number;
 }
 
-/** How far houseModel shows a door open. */
-const DOOR_OPEN = Math.PI / 6;
 const EYE_HEIGHT = 1.45;
 const TARGET_HEIGHT = 1.1;
 const CLEARANCE = 0.3;
@@ -94,28 +90,12 @@ function score(level: Level, roomId: Id, edge: RoomEdge, windows: Array<{ minX: 
   return total;
 }
 
-/** Door leaves as 3D shows them inside, a little open on their hinges (houseModel): from close by they'd fill the picture. */
-function doorLeaves(level: Level): Array<[Point2, Point2]> {
-  const { axes } = deriveLevelGeometry(level);
-  return Object.values(level.openings).flatMap((o): Array<[Point2, Point2]> => {
-    const axis = axes.get(o.wallId);
-    if (o.kind !== "door" || !axis || axis.wall.role === "external") return [];
-    const atStart = o.hinge !== "end";
-    const hinge = pointAtParam(axis, atStart ? o.offset : o.offset + o.width);
-    const along = atStart ? 1 : -1;
-    const side = o.swingSide === "right" ? -1 : 1;
-    const [c, s] = [Math.cos(DOOR_OPEN) * along, Math.sin(DOOR_OPEN) * side];
-    const from = { x: hinge.x + (axis.normal.x * side * axis.wall.thickness) / 2, y: hinge.y + (axis.normal.y * side * axis.wall.thickness) / 2 };
-    return [[from, { x: from.x + (axis.dir.x * c + axis.normal.x * s) * o.width, y: from.y + (axis.dir.y * c + axis.normal.y * s) * o.width }]];
+/** The clear strips inside a room's own windows; the context lists the whole floor's, on both sides. */
+const windowsOf = (ctx: NonNullable<ReturnType<typeof roomContext>>) =>
+  ctx.windows.map((w) => w.rect).filter((r) => {
+    const [x, y] = [(r.minX + r.maxX) / 2, (r.minY + r.maxY) / 2];
+    return inside(ctx.clear, { x, y });
   });
-}
-
-/** How far a point is from a line between two others. */
-function distanceTo([a, b]: [Point2, Point2], p: Point2): number {
-  const [dx, dy] = [b.x - a.x, b.y - a.y];
-  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
-  return Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t);
-}
 
 /** Rooms narrower than this, with no bed or sofa to look at, are seen along their length or across a corner. */
 const SMALL = 2.7;
@@ -124,15 +104,15 @@ const SEATED: ReadonlySet<FurnitureKind> = new Set(["bed_king", "bed_double", "b
 /**
  * Where to stand in a hall, bathroom, utility or cupboard: square on to a wall
  * there's nothing to see but the wall, so look the way that shows the most
- * floor and the most fittings, past nothing tall and out of the doors' swing.
+ * floor and the most fittings, past nothing tall. The room's own doors are shown shut.
  */
 function smallRoomPose(level: Level, roomId: Id, ctx: NonNullable<ReturnType<typeof roomContext>>, aspect: number): CameraPose | null {
   const items = furnitureInRoom(level, roomId);
   const rects = items.map((item) => ({ item, r: furnitureRect(item), tall: item.height > 1.3 }));
   const within = (r: { minX: number; minY: number; maxX: number; maxY: number }, p: Point2, by = 0) => p.x > r.minX - by && p.x < r.maxX + by && p.y > r.minY - by && p.y < r.maxY + by;
-  const leaves = doorLeaves(level);
   const longest = level.rooms[roomId]?.type === "hall" ? 7 : 3;
   const { bounds: b } = ctx;
+  const windows = windowsOf(ctx);
   let best: { eye: Point2; dir: Point2; far: number } | null = null;
   let top = -Infinity;
   const step = Math.max(0.2, Math.min(0.4, Math.max(b.maxX - b.minX, b.maxY - b.minY) / 24));
@@ -140,24 +120,16 @@ function smallRoomPose(level: Level, roomId: Id, ctx: NonNullable<ReturnType<typ
     for (let y = b.minY + 0.3; y <= b.maxY - 0.299; y += step) {
       const eye = { x, y };
       if (!standable(ctx.clear, rects.map((r) => r.r), eye)) continue;
-      if (leaves.some((leaf) => distanceTo(leaf, eye) < 0.3)) continue;
-      const near = leaves.filter((leaf) => distanceTo(leaf, eye) < 1.6);
       for (let k = 0; k < 16; k++) {
         const angle = (k * Math.PI) / 8;
         const dir = { x: Math.cos(angle), y: Math.sin(angle) };
         let far = 0;
         while (far < 9) {
           const p = { x: x + dir.x * (far + 0.1), y: y + dir.y * (far + 0.1) };
-          if (!inside(ctx.clear, p) || rects.some((r) => r.tall && within(r.r, p)) || leaves.some((leaf) => distanceTo(leaf, p) < 0.06)) break;
+          if (!inside(ctx.clear, p) || rects.some((r) => r.tall && within(r.r, p))) break;
           far += 0.1;
         }
         let total = Math.min(far, longest) * 0.6;
-        // A leaf ahead and close by hides the room behind it.
-        for (const [m, n] of near)
-          for (const q of [m, { x: (m.x + n.x) / 2, y: (m.y + n.y) / 2 }, n]) {
-            const d = Math.hypot(q.x - x, q.y - y) || 1;
-            if (((q.x - x) * dir.x + (q.y - y) * dir.y) / d > 0.68) total -= 0.9 / Math.max(d, 0.35);
-          }
         for (const { item, r, tall } of rects) {
           const to = { x: (r.minX + r.maxX) / 2 - x, y: (r.minY + r.maxY) / 2 - y };
           const d = Math.hypot(to.x, to.y);
@@ -167,7 +139,7 @@ function smallRoomPose(level: Level, roomId: Id, ctx: NonNullable<ReturnType<typ
           else if (d > 0.7) total += (d > 1.1 ? 1 : 0.5) + 0.1 * (FEATURE[item.kind] ?? 1);
         }
         // Daylight ahead makes the picture.
-        if (ctx.windows.some(({ rect: w }) => {
+        if (windows.some((w) => {
           const to = { x: (w.minX + w.maxX) / 2 - x, y: (w.minY + w.maxY) / 2 - y };
           const d = Math.hypot(to.x, to.y) || 1;
           return d > 1 && d < far + 1.2 && (to.x * dir.x + to.y * dir.y) / d > 0.85;
@@ -186,6 +158,64 @@ function smallRoomPose(level: Level, roomId: Id, ctx: NonNullable<ReturnType<typ
   };
 }
 
+/** Across the picture in a room with a bed or sofa, degrees. */
+const ROOM_LENS = 74;
+
+/**
+ * Where to stand in a room with a bed or sofa: near a wall, looking the way
+ * that takes in the most of the furniture whole and from its front, with a
+ * window in the picture where there is one.
+ */
+function furnishedPose(level: Level, roomId: Id, ctx: NonNullable<ReturnType<typeof roomContext>>, aspect: number): CameraPose | null {
+  const items = furnitureInRoom(level, roomId).map((item) => ({ item, r: furnitureRect(item), back: backDirection(item.rotation), weight: FEATURE[item.kind] ?? 1 }));
+  const rects = items.map((i) => i.r);
+  const { bounds: b } = ctx;
+  const windows = windowsOf(ctx);
+  const half = (ROOM_LENS * Math.PI) / 360;
+  const step = 0.3;
+  let best: { eye: Point2; dir: Point2 } | null = null;
+  let top = -Infinity;
+  for (let x = b.minX + 0.32; x <= b.maxX - 0.319; x += step) {
+    for (let y = b.minY + 0.32; y <= b.maxY - 0.319; y += step) {
+      const eye = { x, y };
+      // From out in the middle there's too little of the room ahead.
+      if (Math.min(x - b.minX, b.maxX - x, y - b.minY, b.maxY - y) > 0.75 || !standable(ctx.clear, rects, eye)) continue;
+      for (let k = 0; k < 24; k++) {
+        const angle = (k * Math.PI) / 12;
+        const dir = { x: Math.cos(angle), y: Math.sin(angle) };
+        const aside = (p: Point2) => {
+          const [dx, dy] = [p.x - x, p.y - y];
+          return Math.abs(Math.atan2(dx * dir.y - dy * dir.x, dx * dir.x + dy * dir.y));
+        };
+        let far = 0;
+        while (far < 7 && inside(ctx.clear, { x: x + dir.x * (far + 0.2), y: y + dir.y * (far + 0.2) })) far += 0.2;
+        let total = far * 0.45;
+        for (const { item, r, back, weight } of items) {
+          const middle = { x: (r.minX + r.maxX) / 2, y: (r.minY + r.maxY) / 2 };
+          const off = aside(middle);
+          if (off > half) continue;
+          const d = Math.hypot(middle.x - x, middle.y - y);
+          const seen = [[r.minX, r.minY], [r.maxX, r.minY], [r.minX, r.maxY], [r.maxX, r.maxY]].filter(([cx, cy]) => aside({ x: cx, y: cy }) < half * 0.94).length / 4;
+          const front = Math.max(0, dir.x * back.x + dir.y * back.y);
+          // The bed or the sofa is what the picture is of; seen from behind it's nothing to look at.
+          if (SEATED.has(item.kind) || item.kind === "kitchen_run") total += weight * (0.4 + 1.6 * seen) * Math.min(1, front * 1.6);
+          else total += weight * seen * (0.35 + 0.65 * front);
+          // Something tall or right at one's feet fills the picture.
+          if (d < (item.height > 1.2 ? 1.6 : 0.9)) total -= 3;
+        }
+        for (const w of windows) if (aside({ x: (w.minX + w.maxX) / 2, y: (w.minY + w.maxY) / 2 }) < half * 0.8) total += 1.8;
+        if (total > top + 1e-9) [top, best] = [total, { eye, dir }];
+      }
+    }
+  }
+  if (!best) return null;
+  return {
+    eye: { ...best.eye, z: EYE_HEIGHT },
+    target: { x: best.eye.x + best.dir.x * 3, y: best.eye.y + best.dir.y * 3, z: 0.95 },
+    vfov: (2 * Math.atan(Math.tan(half) / aspect) * 180) / Math.PI,
+  };
+}
+
 /** A view of one room from inside it, or null if the room isn't on the plan. */
 export function roomCameraPose(level: Level, roomId: Id, aspect: number): CameraPose | null {
   const region = roomRegion(level, roomId);
@@ -195,6 +225,10 @@ export function roomCameraPose(level: Level, roomId: Id, aspect: number): Camera
   const narrow = Math.min(ctx.bounds.maxX - ctx.bounds.minX, ctx.bounds.maxY - ctx.bounds.minY) < SMALL;
   if (narrow && !furnitureInRoom(level, roomId).some((i) => SEATED.has(i.kind))) {
     const pose = smallRoomPose(level, roomId, ctx, aspect);
+    if (pose) return pose;
+  }
+  if (furnitureInRoom(level, roomId).length) {
+    const pose = furnishedPose(level, roomId, ctx, aspect);
     if (pose) return pose;
   }
   const blocked = furnitureInRoom(level, roomId).map(furnitureRect);
