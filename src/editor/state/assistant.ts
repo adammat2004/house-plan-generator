@@ -197,7 +197,7 @@ export function createAssistant(
         const planChanged = JSON.stringify(result.document) !== JSON.stringify(source);
         const roomIds = [...new Set(result.changes.flatMap((c) => c.roomIds))];
         const first = roomIds[0];
-        if (planChanged) {
+        if (planChanged && !photo) {
           const issue = validateDocument(result.document)[0];
           if (issue) return patchTurn(id, () => ({ ...done, changes: [], error: issue.message || "That change couldn't be applied." }));
           // The result waits as a preview on the canvas; the history only changes when it's accepted.
@@ -207,6 +207,11 @@ export function createAssistant(
           if (level && first) editor.setActiveLevel(result.document.levels[0].id === level.id ? null : level.id);
           return;
         }
+        // A photo is a direct request to build the room, so it lands as one step without a preview.
+        if (planChanged) {
+          const applied = editor.dispatch({ type: "replaceDocument", document: result.document });
+          if (!applied.ok) return patchTurn(id, () => ({ ...done, changes: [], error: applied.issues[0]?.message ?? "That change couldn't be applied." }));
+        }
         const lookPatch: Partial<AssistantTurn> = {};
         if (result.appearance) {
           const lookBefore = look();
@@ -214,10 +219,11 @@ export function createAssistant(
           const lookAfter = look();
           if (lookAfter !== lookBefore && lookBefore && lookAfter) Object.assign(lookPatch, { lookBefore, lookAfter });
         }
-        patchTurn(id, () => ({ ...done, ...lookPatch }));
-        const level = first ? levelOf(source, first) : undefined;
+        const after = present();
+        patchTurn(id, () => ({ ...done, ...(planChanged ? { before: source, after } : {}), ...lookPatch }));
+        const level = first ? levelOf(after, first) : undefined;
         if (level && first) {
-          editor.setActiveLevel(source.levels[0].id === level.id ? null : level.id);
+          editor.setActiveLevel(after.levels[0].id === level.id ? null : level.id);
           editor.select({ kind: "room", id: first });
         }
       } catch (error) {
