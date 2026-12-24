@@ -3,7 +3,8 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { COLOR } from "@/design/tokens";
 import { OPPOSITE_SIDE } from "@/domain/geometry/outline";
-import { rectToPolygon, type MultiPolygon } from "@/domain/geometry/polygons";
+import { difference, rectToPolygon, type MultiPolygon } from "@/domain/geometry/polygons";
+import type { Rect } from "@/domain/geometry/vector";
 import { PAINT_SWATCH } from "@/domain/interior/paint";
 import type { RoomPaint } from "@/domain/plan/types";
 import { lightFacing, sectionRoofFinish } from "@/domain/exterior/catalog";
@@ -615,7 +616,9 @@ function layOut(group: THREE.Group, model: HouseModel, opts: BuildOptions, textu
   const planting = textures.planting();
   group.add(planting.hedges(site.hedges, 1.1, opts.moving), planting.beyond(site));
   if (opts.ground === "lawn") {
-    const grass = planting.grass(site.lawn, GRASS, opts.moving);
+    const beds = planting.beds(site, standing(model), opts.moving);
+    group.add(planting.flowerbeds());
+    const grass = planting.grass(beds.length ? site.lawn.flatMap((l) => difference(l, beds)) : site.lawn, GRASS, opts.moving);
     if (grass) group.add(grass);
   }
   site.trees.forEach((t, i) => {
@@ -626,20 +629,37 @@ function layOut(group: THREE.Group, model: HouseModel, opts: BuildOptions, textu
   });
 }
 
+/** What stands on the ground, by its footprint: beds keep clear of extensions, porches and the like. */
+function standing(model: HouseModel): Rect[] {
+  const rects = model.boxes
+    .filter((b) => b.z0 < 0.6 && b.kind !== "furniture" && b.kind !== "slab")
+    .map((b) => {
+      const [c, s] = [Math.abs(Math.cos(b.angle)), Math.abs(Math.sin(b.angle))];
+      const [w, h] = [(b.length * c + b.depth * s) / 2, (b.length * s + b.depth * c) / 2];
+      return { minX: b.center.x - w, maxX: b.center.x + w, minY: b.center.y - h, maxY: b.center.y + h };
+    });
+  return [...rects, ...(model.ceilings ?? []).map((c) => c.rect)];
+}
+
 /**
  * Window glass from outside by day: dark, since rooms are dimmer than the
  * sky, and a mirror where it's seen at a slant, however see-through it is
  * straight on.
  */
 function daylitGlass(): THREE.Material {
-  const material = new THREE.MeshPhysicalMaterial({ color: "#0c1215", transparent: true, opacity: 0.74, roughness: 0.012, metalness: 0, reflectivity: 0.8, envMapIntensity: 3.2, depthWrite: false });
+  const material = new THREE.MeshPhysicalMaterial({ color: "#0c1215", transparent: true, opacity: 0.8, roughness: 0.012, metalness: 0, reflectivity: 0.8, envMapIntensity: 3.2, depthWrite: false });
   material.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <opaque_fragment>",
       `float slant = pow(1.0 - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0), 3.0);
 diffuseColor.a = mix(diffuseColor.a, 0.97, slant);
+// What's mirrored: sky above, and the dark, uneven line of trees and roofs over the way below it.
+vec3 mirrored = inverseTransformDirection(reflect(-normalize(vViewPosition), normalize(vNormal)), viewMatrix);
+float turn = atan(mirrored.z, mirrored.x);
+float skyline = 0.035 + 0.02 * sin(turn * 11.0) + 0.012 * sin(turn * 27.0 + 1.0) + 0.006 * sin(turn * 71.0) + 0.003 * sin(turn * 190.0);
+float sky = mix(0.12, 2.8, smoothstep(skyline - 0.012, skyline + 0.012, mirrored.y));
 // Reflections are laid over the glass whole, not thinned by how clear it is.
-outgoingLight += (totalSpecular) * (1.0 / diffuseColor.a - 1.0);
+outgoingLight += totalSpecular * (sky / diffuseColor.a - 1.0);
 #include <opaque_fragment>`,
     );
   };
