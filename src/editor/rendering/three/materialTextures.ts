@@ -167,23 +167,24 @@ function brickwork(painted: boolean): Tile {
   const brick = 0.215;
   const course = 0.075;
   const joint = 0.01;
-  const across = 4;
-  const courses = 8;
-  const px = (m: number) => m * DENSITY;
+  // Enough of them that no odd one is seen to come round again and again.
+  const across = 8;
+  const courses = 20;
+  const px = (m: number) => m * DENSITY * 0.8;
   const tile = new Tile(Math.round(px((brick + joint) * across)), Math.round(px(course * courses)));
   const sx = tile.w / ((brick + joint) * across);
   const sy = tile.h / (course * courses);
   const mortar = painted ? hex("#d9d6cf") : hex("#b8b0a2");
   tile.fill(mortar, 0.15);
   const rnd = random(painted ? 41 : 7);
-  const reds = ["#91503f", "#9b5b47", "#85483a", "#a56a54", "#8d5546", "#744034", "#9d6350"].map(hex);
+  const reds = ["#965846", "#9b604d", "#8d5243", "#a26b57", "#925b4c", "#844d40", "#9d6653"].map(hex);
   for (let r = 0; r < courses; r++) {
     for (let c = -1; c < across; c++) {
       const x = (c * (brick + joint) + (r % 2 ? (brick + joint) / 2 : 0)) * sx;
       const y = (r * course + joint / 2) * sy;
       const base = painted ? shade([0.97, 0.96, 0.94], 0.96 + rnd() * 0.06) : shade(reds[Math.floor(rnd() * reds.length)], 0.94 + rnd() * 0.12);
       // Now and then a darker, harder-fired brick.
-      const burnt = !painted && rnd() < 0.07;
+      const burnt = !painted && rnd() < 0.05;
       const tilt = rnd() - 0.5;
       const pit = random(Math.floor(rnd() * 1e9));
       tile.rect(x, y, brick * sx, (course - joint) * sy, (i, u, v) => {
@@ -202,46 +203,70 @@ function brickwork(painted: boolean): Tile {
   return tile;
 }
 
-/** Rubble stone brought to courses: rough-edged stones of many sizes and tones, deep mortar between them. */
+/** Rubble stone: rough stones of every size and shape, wider than tall, fitted together with mortar between. */
 function stonework(): Tile {
-  const tile = new Tile(960, 960);
-  const s = tile.w / 1.2;
-  tile.fill(hex("#aba393"), 0.12);
+  const metres = 2.4;
+  const tile = new Tile(1280, 1280);
+  tile.fill(hex("#a39b8b"), 0.12);
   const rnd = random(19);
-  const tones = ["#b8ad98", "#aca18d", "#c2b7a1", "#a39a8b", "#b9a786", "#afa798", "#9b958a", "#bfaf93"].map(hex);
-  /** One stone, its outline wandering in and out by a few millimetres and its face rough. */
-  const stone = (x: number, y: number, w: number, h: number) => {
-    const base = shade(tones[Math.floor(rnd() * tones.length)], 0.88 + rnd() * 0.24);
-    const [p, q, r, t] = [rnd() * 9, rnd() * 9, rnd() * 9, rnd() - 0.5];
-    const [pw, ph] = [w * s, h * s];
-    tile.rect(x * s, y * s, pw, ph, (i, u, v) => {
-      const [dx, dy] = [Math.min(u, 1 - u) * pw, Math.min(v, 1 - v) * ph];
-      const wander = 3.5 + 2.2 * Math.sin(u * w * 42 + p) + 2.2 * Math.sin(v * h * 47 + q) + 1.2 * Math.sin((u * w + v * h) * 110 + r);
-      // Rounded at the corners.
-      const d = Math.min(dx, dy, (dx + dy) * 0.62) - wander;
-      if (d <= 0) return;
-      const edge = Math.min(1, d / 13);
-      const face = 0.5 + 0.25 * Math.sin(u * w * 31 + r) * Math.sin(v * h * 37 + p) + 0.12 * Math.sin(u * w * 83 + q + v * 5);
-      tile.set(i, shade(base, 0.76 + edge * 0.2 + (face - 0.5) * 0.24 + (v - 0.5) * t * 0.14), 0.3 + Math.sqrt(edge) * 0.42 + face * 0.28);
-    });
-  };
-  for (const [y, h] of [[0, 0.17], [0.17, 0.24], [0.41, 0.13], [0.54, 0.26], [0.8, 0.16], [0.96, 0.24]]) {
-    const start = rnd() * 0.3;
-    let x = 0;
-    while (x < 1.2 - 0.001) {
-      let w = Math.min(0.16 + rnd() * 0.34, 1.2 - x);
-      if (1.2 - x - w < 0.12) w = 1.2 - x;
-      // Tall courses sometimes take two thin stones, one on the other.
-      if (h > 0.2 && rnd() < 0.4) {
-        const k = 0.4 + rnd() * 0.2;
-        stone(start + x, y, w, h * k);
-        stone(start + x, y + h * k, w, h * (1 - k));
-      } else stone(start + x, y, w, h);
-      x += w;
+  const tones = ["#a89e8a", "#a19884", "#b0a58e", "#999184", "#ab9d82", "#a29a8c", "#b3aa97", "#9d917b"].map(hex);
+  // A stone round each point of a jittered grid, courses staggered; each pixel belongs to its nearest.
+  const [across, courses] = [8, 14];
+  const stones = Array.from({ length: across * courses }, () => ({
+    dx: (rnd() - 0.5) * 0.8,
+    dy: (rnd() - 0.5) * 0.62,
+    grow: (rnd() - 0.5) * 0.16,
+    tone: shade(tones[Math.floor(rnd() * tones.length)], 0.88 + rnd() * 0.22),
+    lean: [rnd() - 0.5, rnd() - 0.5],
+    stand: rnd(),
+  }));
+  const [cw, ch] = [tile.w / across, tile.h / courses];
+  const metre = tile.w / metres;
+  // Rough edges and faces: noise that wraps round the tile.
+  const rough = [38, 13, 5].map((cell, k) => {
+    const n = new Tile(tile.w, tile.h);
+    n.fill([1, 1, 1], 0);
+    n.blotches(cell, 0, 61 + k, 1);
+    return n.height;
+  });
+  for (let y = 0; y < tile.h; y++) {
+    const row = Math.floor(y / ch);
+    for (let x = 0; x < tile.w; x++) {
+      const i = y * tile.w + x;
+      const [px, py] = [x + rough[0][i] * 26 + rough[1][i] * 9, y + rough[0][(i + 7919) % rough[0].length] * 16 + rough[1][(i + 4801) % rough[1].length] * 7];
+      let [near, next] = [Infinity, Infinity];
+      let stone = stones[0];
+      let [ox, oy] = [0, 0];
+      for (let r = row - 2; r <= row + 2; r++) {
+        const rr = (r + courses) % courses;
+        const stagger = rr % 2 ? 0.5 : 0;
+        const column = Math.floor(x / cw - stagger);
+        for (let c = column - 1; c <= column + 1; c++) {
+          const s = stones[rr * across + ((c + across) % across)];
+          const [ex, ey] = [(px - (c + 0.5 + stagger + s.dx) * cw) / cw, (py - (r + 0.5 + s.dy) * ch) / ch];
+          // Between a circle and a square, so stones have flat beds and corners.
+          const d = Math.sqrt(Math.sqrt(ex ** 4 + ey ** 4)) - s.grow;
+          if (d < near) {
+            next = near;
+            near = d;
+            stone = s;
+            [ox, oy] = [ex, ey];
+          } else if (d < next) next = d;
+        }
+      }
+      const gap = (next - near) * ch * 0.8 - 0.009 * metre;
+      if (gap <= 0) {
+        tile.set(i, shade([0.62, 0.59, 0.53], 0.86 + rough[2][i] * 0.2 + Math.max(-0.12, gap * 0.02)), 0.16 + rough[2][i] * 0.1);
+        continue;
+      }
+      const edge = Math.min(1, gap / 11);
+      const face = rough[1][i] * 0.55 + rough[2][i] * 0.45;
+      const tint = 0.82 + edge * 0.18 + face * 0.34 + rough[0][i] * 0.16;
+      tile.set(i, shade(stone.tone, tint), 0.3 + Math.sqrt(edge) * (0.36 + stone.stand * 0.14) + face * 0.3 + (stone.lean[0] * ox + stone.lean[1] * oy) * 0.22);
     }
   }
-  tile.grain(0.14, 0.14, 23);
-  tile.blotches(60, 0.14, 29, 0.1);
+  tile.grain(0.1, 0.08, 23);
+  tile.blotches(320, 0.1, 29);
   return tile;
 }
 
@@ -441,9 +466,9 @@ function concrete(): Tile {
 }
 
 const MAKE: Record<SurfaceId, { draw: () => Tile; depth: number; normalScale: number; roughness: number; metalness?: number; perMetre: [number, number] }> = {
-  brick: { draw: () => brickwork(false), depth: 3, normalScale: 1, roughness: 0.92, perMetre: [0.9, 0.6] },
-  painted_brick: { draw: () => brickwork(true), depth: 3, normalScale: 0.8, roughness: 0.85, perMetre: [0.9, 0.6] },
-  stone: { draw: stonework, depth: 4, normalScale: 1.1, roughness: 0.95, perMetre: [1.2, 1.2] },
+  brick: { draw: () => brickwork(false), depth: 3, normalScale: 1, roughness: 0.92, perMetre: [1.8, 1.5] },
+  painted_brick: { draw: () => brickwork(true), depth: 3, normalScale: 0.8, roughness: 0.85, perMetre: [1.8, 1.5] },
+  stone: { draw: stonework, depth: 4, normalScale: 1.1, roughness: 0.95, perMetre: [2.4, 2.4] },
   timber: { draw: boarding, depth: 3, normalScale: 0.9, roughness: 0.8, perMetre: [1.2, 2.4] },
   weatherboard: { draw: weatherboards, depth: 4, normalScale: 1, roughness: 0.75, perMetre: [1.2, 1.2] },
   render: { draw: rendering, depth: 1.2, normalScale: 0.6, roughness: 0.96, perMetre: [1.6, 1.6] },
