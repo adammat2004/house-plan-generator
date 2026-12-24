@@ -1,0 +1,200 @@
+import { validateDocument } from "../commands";
+import type { RoomPick } from "../brief/rooms";
+import { withPicks, type HouseBrief, type HouseShape } from "../brief/schema";
+import { addFilledFloor } from "../design/fillFloor";
+import type { PlotLimits } from "../design/footprint";
+import type { PlanCandidate, PlanningResult } from "../design/planner";
+import { repeats } from "../design/select/pick";
+import { planLayouts } from "../design/stripPlanner";
+import { houseOutline } from "../exterior/extensions";
+import { analyzeEnvelope } from "../geometry/envelope";
+import { describeOutline } from "../geometry/outlineDescription";
+import { polygonArea } from "../geometry/polygons";
+import type { PlanDocument } from "../plan/types";
+import type { SiteFit } from "../site/fit";
+import { carryExterior, carryInterior } from "./carryOver";
+import { runAll } from "./exteriorTools";
+import { missingFurniture, seatOpenPlans } from "./seating";
+import { briefForChange, countRooms, picksOfHouse, type RoomCounts, type RoomsChange } from "./houseRooms";
+
+/**
+ * Lays a whole house out again for a changed list of rooms: the planners
+ * make new layouts for the rooms it has with the change made, and the one
+ * that keeps most of what was chosen for the house is dressed in it. The
+ * house's look (its roof and overall finish) isn't part of a plan, so it
+ * stays as it is.
+ */
+
+/** How the project sizes its houses: from the rooms, within a plot, or as drawn. */
+export interface HouseSizing {
+  footprint: "source" | "auto";
+  plot?: PlotLimits;
+  /** On a traced site: where a house may go. */
+  fit?: SiteFit;
+}
+
+export interface ReplanRequest {
+  document: PlanDocument;
+  brief: HouseBrief;
+  sizing?: HouseSizing;
+  roofForm?: "flat" | "hipped" | "gabled";
+  change: Omit<RoomsChange, "storeys"> & { storeys?: 1 | 2 | 3 };
+  /** Asked for another arrangement of the same rooms. */
+  different?: boolean;
+  idPrefix: string;
+}
+
+export type ReplanResult =
+  | {
+      ok: true;
+      document: PlanDocument;
+      brief: HouseBrief;
+      kept: string[];
+      lost: string[];
+      /** Compromises the planner made. */
+      notes: string[];
+      made: RoomCounts & { storeys: number };
+    }
+  | { ok: false; code: string; message: string };
+
+/** Layouts compared for how much of the house they keep. */
+const LAYOUTS = 3;
+
+/** Rooms added downstairs when a two-storey house needs one more there to stand up, with how they're said. */
+const FILLERS: ReadonlyArray<[RoomPick, string]> = [["utility", "A utility room"], ["office", "An office"]];
+
+/** A house longer than this many times its width is mostly corridor. */
+const LONG = 1.8;
+/** How much smaller a house has to get for a room nobody asked for to be worth adding. */
+const WORTH_A_ROOM = 0.8;
+
+const fail = (code: string, message: string): ReplanResult => ({ ok: false, code, message });
+
+export function replanHouse(request: ReplanRequest): ReplanResult {
+  const { document, brief, change, idPrefix } = request;
+  const pinned = document.levels.flatMap((l) => Object.values(l.rooms)).filter((r) => r.locked);
+  if (pinned.length) return fail("room-pinned", `${pinned.map((r) => r.name).join(" and ")} ${pinned.length > 1 ? "are" : "is"} pinned, and laying the house out again would move ${pinned.length > 1 ? "them" : "it"}. Ask the user to unpin first.`);
+
+  const house = picksOfHouse(document);
+  const storeys = change.storeys ?? (Math.min(3, document.levels.length) as 1 | 2 | 3);
+  const wanted = briefForChange(brief, house.picks, { ...change, storeys: storeys === 1 ? 1 : 2 });
+  if (!wanted.bedrooms && !wanted.requiredSpaces.length) return fail("invalid", "The house has no rooms to lay out yet. Give the rooms it should have.");
+  // The planners lay out two floors; a third is filled on top, with its share of the bedrooms.
+  const onTop = storeys === 3 ? Math.max(1, Math.floor(wanted.bedrooms / 3)) : 0;
+  const planned = onTop
+    ? briefForChange(brief, house.picks, { ...change, storeys: 2, bedrooms: Math.max(1, wanted.bedrooms - onTop), bathrooms: Math.max(1, wanted.bathrooms - 1) })
+    : wanted;
+
+  const extensions = Object.keys(document.levels[0].extensions ?? {});
+  const bare = runAll(document, extensions.map((extensionId) => ({ type: "deleteExtension" as const, extensionId })), `${idPrefix}bare-`);
+  const source = bare.ok ? bare.document : document;
+  let attempt = planFor(source, planned, request, change.shape);
+  let added: RoomPick | null = null;
+  if (storeys > 1 && (!attempt.candidates.length || sprawls(attempt.candidates[0].document))) {
+    // An open plan alone can be too little to stand a floor of bedrooms on, or only as one long, thin house;
+    // one more room downstairs often settles it.
+    const alone = attempt.candidates[0]?.document;
+    let smallest = alone ? groundArea(alone) * WORTH_A_ROOM : Infinity;
+    for (const [room, name] of FILLERS) {
+      if (planned.rooms?.[room]) continue;
+      const fuller = planFor(source, withPicks(planned, { ...planned.rooms, [room]: 1 }), request, change.shape);
+      if (!fuller.candidates.length || groundArea(fuller.candidates[0].document) >= smallest) continue;
+      smallest = groundArea(fuller.candidates[0].document);
+      const without = alone ? `the house would be ${houseSize(alone)}` : "the ground floor is too small to carry the bedrooms";
+      attempt = { ...fuller, notes: [...fuller.notes, `${name} is added downstairs: without it ${without}.`] };
+      added = room;
+    }
+  }
+  if (!attempt.candidates.length) return fail("does-not-fit", attempt.message);
+
+  const previous = [document, source];
+  const fresh = request.different ? attempt.candidates.filter((c) => !repeats(c.document, previous)) : attempt.candidates;
+  if (!fresh.length) return fail("no-change", "There's no different layout for these rooms. Change the rooms, the shape or the number of floors to get one.");
+
+  let best: { lost: number; result: Extract<ReplanResult, { ok: true }> } | null = null;
+  let problem = "";
+  for (const [i, candidate] of fresh.slice(0, LAYOUTS).entries()) {
+    const prefix = `${idPrefix}l${i}-`;
+    const notes = [...attempt.notes, ...candidate.notes];
+    let made = { ...candidate.document, id: document.id, name: document.name };
+    if (onTop) {
+      const raised = addFilledFloor(made, `${prefix}top`, { bedrooms: onTop });
+      if (!raised.ok || !raised.filled) {
+        problem = "There's no space for stairs up to a third floor with rooms round them.";
+        continue;
+      }
+      made = raised.document;
+    }
+    const outside = carryExterior(document, seatOpenPlans(made, `${prefix}s`), `${prefix}o`, request.roofForm);
+    const inside = carryInterior(document, outside.document, `${prefix}i`, outside.rooms);
+    const issues = validateDocument(inside.document);
+    if (issues.length) {
+      problem = issues[0].message;
+      continue;
+    }
+    const lost = [...house.unplanned.map((r) => `the ${r.name.toLowerCase()} (layouts can't include one)`), ...outside.lost, ...inside.lost, ...missingFurniture(document, inside.document)];
+    if (best && best.lost <= lost.length) continue;
+    best = {
+      lost: lost.length,
+      result: { ok: true, document: inside.document, brief: added ? withPicks(wanted, { ...wanted.rooms, [added]: 1 }) : wanted, kept: [...outside.kept, ...inside.kept], lost, notes: [...new Set(notes)], made: { ...countRooms(inside.document), storeys: inside.document.levels.length } },
+    };
+    if (!lost.length) break;
+  }
+  return best?.result ?? fail("does-not-fit", problem || "No layout of those rooms works.");
+}
+
+/** Layouts for a brief: in the house as drawn where the project keeps it, else sized from the rooms, in the house's own shape first. */
+function planFor(source: PlanDocument, brief: HouseBrief, request: ReplanRequest, asked: HouseShape | undefined): { candidates: PlanCandidate[]; notes: string[]; message: string } {
+  const { sizing, idPrefix } = request;
+  const env = analyzeEnvelope(source.levels[0]);
+  const drawn = env.ok ? describeOutline(env.info).shape : null;
+  const own: HouseShape = drawn === "L" || drawn === "T" || drawn === "U" ? drawn : "rectangle";
+  const plan = (footprint: "source" | "auto", shape: HouseShape, n: number): PlanningResult => {
+    const shaped = { ...brief, houseShape: shape };
+    return planLayouts({
+      intent: { action: "generate_layouts", brief: shaped, count: request.different ? LAYOUTS + 2 : LAYOUTS, ...(footprint === "auto" ? { footprint, ...(sizing?.plot ? { plot: sizing.plot } : {}) } : {}) },
+      source,
+      brief: shaped,
+      idPrefix: `${idPrefix}t${n}`,
+      instructionsRead: true,
+      ...(footprint === "auto" && sizing?.fit ? { site: sizing.fit } : {}),
+    });
+  };
+  const notes: string[] = [];
+  let message = "";
+  if (sizing?.footprint !== "auto" && !asked && !brief.targetArea) {
+    const kept = plan("source", own, 0);
+    if (kept.candidates.length) return { candidates: kept.candidates, notes, message };
+    notes.push("The house changed size, as these rooms don't fit the one that was drawn.");
+  }
+  const shapes: HouseShape[] = asked ? [asked] : own === "rectangle" ? ["rectangle", "any"] : [own, "rectangle"];
+  for (const [i, shape] of shapes.entries()) {
+    const made = plan("auto", shape, i + 1);
+    if (made.candidates.length) {
+      if (i > 0) notes.push(own === "rectangle" ? "The house has a new shape, as these rooms don't fit a plain rectangle." : `The house is a plain rectangle now, as these rooms don't fit one that's ${own}-shaped.`);
+      return { candidates: made.candidates, notes, message };
+    }
+    message = made.issues[0]?.message ?? message;
+  }
+  return { candidates: [], notes, message: message || "No layout fits these rooms." };
+}
+
+/** The ground a house's own ground floor covers, m². */
+export function groundArea(document: PlanDocument): number {
+  const outline = houseOutline(document.levels[0]);
+  return outline ? polygonArea({ outer: outline.ring, holes: [] }) : 0;
+}
+
+function sprawls(document: PlanDocument): boolean {
+  const env = analyzeEnvelope(document.levels[0]);
+  return env.ok && Math.max(env.info.width, env.info.depth) > LONG * Math.min(env.info.width, env.info.depth);
+}
+
+/** The outside size of a house's own ground floor, extensions and garages built on left out as in `groundArea`, in words. */
+export function houseSize(document: PlanDocument): string | null {
+  const outline = houseOutline(document.levels[0]);
+  if (!outline) return null;
+  const xs = outline.ring.map((p) => p.x);
+  const ys = outline.ring.map((p) => p.y);
+  return `${(Math.max(...xs) - Math.min(...xs)).toFixed(1)} × ${(Math.max(...ys) - Math.min(...ys)).toFixed(1)} m`;
+}

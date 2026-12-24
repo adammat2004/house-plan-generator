@@ -36,6 +36,7 @@ export function agentStream(request: AgentRequest, deps: { client: AgentClient; 
           brief: request.brief,
           ...(request.appearance ? { appearance: request.appearance } : {}),
           ...(request.site ? { site: request.site } : {}),
+          ...(request.sizing ? { sizing: request.sizing } : {}),
           selectedRoomId: request.selectedRoomId,
           context: request.context,
           history: request.history,

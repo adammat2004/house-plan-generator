@@ -1,13 +1,13 @@
 import { bayJoins } from "./bayWindow";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
-import { slabPartition } from "@/domain/geometry/outline";
+import { offsetRing, outlineEdges, SIDE_NORMAL, slabPartition } from "@/domain/geometry/outline";
 import { difference, rectToPolygon, type Ring } from "@/domain/geometry/polygons";
 import { levelStairs, type StairPlan } from "@/domain/geometry/stairs";
 import type { Rect } from "@/domain/geometry/vector";
 import { extensionParts, houseOutline } from "@/domain/exterior/extensions";
 import { floorThicknessOf, floorToFloor, levelIndex } from "@/domain/plan/levels";
 import { CURRENT_SCHEMA_VERSION } from "@/domain/plan/schema";
-import type { Id, Level, PlanDocument } from "@/domain/plan/types";
+import type { Id, Level, PlanDocument, Point2 } from "@/domain/plan/types";
 import { balconyRects, elementGeometry } from "./exteriorElements";
 import { buildHouseModel, CUTAWAY_HEIGHT, elementsTop, type Box, type DimensionLabel, type FloorPiece, type FurniturePlacement, type HouseModel, type HouseModelOptions } from "./houseModel";
 import { ridgeAxis, rearSideOf } from "@/domain/exterior/facing";
@@ -96,6 +96,59 @@ function rails(plan: StairPlan, through: boolean, z0: number): Box[] {
   return out;
 }
 
+/**
+ * The outside of the floor between two storeys: the walls below carried on up
+ * past it in their own facing, so a stone front has no strip of the house's
+ * brick across it. Where a floor juts out over nothing, the wall above comes
+ * down instead. `inside` is the floor's outline within those walls.
+ */
+function floorEdge(below: Level, level: Level, z0: number, height: number): { boxes: Box[]; inside: Ring } {
+  const own = houseOutline(level);
+  if (!own) return { boxes: [], inside: [] };
+  const lower = houseOutline(below);
+  const under = lower ? outlineEdges(lower.ring).map((e, i) => ({ ...e, wall: below.walls[lower.wallIds[i]] })) : [];
+  const thickness = own.wallIds.map((id) => level.walls[id].thickness);
+  const boxes: Box[] = [];
+  outlineEdges(own.ring).forEach((e, i) => {
+    const along = (p: Point2) => (e.horizontal ? p.x : p.y);
+    const line = e.horizontal ? e.start.y : e.start.x;
+    const [lo, hi] = [Math.min(along(e.start), along(e.end)), Math.max(along(e.start), along(e.end))];
+    const beneath = under
+      .filter((u) => u.facing === e.facing && Math.abs((u.horizontal ? u.start.y : u.start.x) - line) < 0.01)
+      .map((u) => ({ wall: u.wall, a: Math.max(lo, Math.min(along(u.start), along(u.end))), b: Math.min(hi, Math.max(along(u.start), along(u.end))) }))
+      .filter((u) => u.b - u.a > TINY)
+      .sort((p, q) => p.a - q.a);
+    const spans: typeof beneath = [];
+    let at = lo;
+    for (const u of [...beneath, { wall: level.walls[own.wallIds[i]], a: hi, b: hi }]) {
+      if (u.a - at > TINY) spans.push({ wall: level.walls[own.wallIds[i]], a: at, b: u.a });
+      if (u.b - u.a > TINY) spans.push(u);
+      at = Math.max(at, u.b);
+    }
+    const out = SIDE_NORMAL[e.facing];
+    const deep = thickness[i];
+    for (const { wall, a, b } of spans) {
+      const middle = (a + b) / 2;
+      const across = line - (e.horizontal ? out.y : out.x) * (deep / 2);
+      boxes.push({
+        kind: "wall",
+        center: e.horizontal ? { x: middle, y: across } : { x: across, y: middle },
+        z0,
+        length: b - a,
+        depth: deep,
+        height,
+        angle: e.horizontal ? 0 : Math.PI / 2,
+        wallId: wall.id,
+        outward: out,
+        // The ends meet the next stretch or the wall round the corner.
+        buried: [true, true],
+        ...(wall.finish ? { finish: { exterior: wall.finish, ...(wall.finishColour ? { colour: wall.finishColour } : {}) } } : {}),
+      });
+    }
+  });
+  return { boxes, inside: offsetRing(own.ring, thickness.map((t) => -t)) };
+}
+
 function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseModel {
   const n = doc.levels.length;
   // Extensions stand beside the floors above, so what's over them is worked out apart from the house.
@@ -138,7 +191,9 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
     // The floor this one stands on, open where the stairs come up.
     if (i > 0) {
       const t = floorThicknessOf(doc, i);
-      for (const r of subtractRects(slabPartition(outlines[i]), holes)) boxes.push(rectBox("slab", r, z - t, t));
+      const edge = floorEdge(doc.levels[i - 1], level, z - t, t);
+      boxes.push(...edge.boxes);
+      for (const r of subtractRects(slabPartition(edge.inside), holes)) boxes.push(rectBox("slab", r, z - t, t));
       for (const s of levelStairs(doc, level.id)) if (s.role !== "start") boxes.push(...rails(s.plan, s.role === "through", z));
     }
     // The ceiling, open where the stairs go on up.

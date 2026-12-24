@@ -277,15 +277,12 @@ export function commitPart(change: PartChange): string | null {
 /** "Porch on the front wall" and the like. */
 export const partLabel = (kind: ElementKind, wallName: string | null) => (wallName ? `${ELEMENT_LABEL[kind]} on the ${wallName.toLowerCase()}` : ELEMENT_LABEL[kind]);
 
-/** A storey on top, its windows lined up over the floor below and the dormers carried up into its roof. Null when done, else why not. */
+/** A storey on top with its rooms and stairs, its windows lined up over the floor below and the dormers carried up into its roof. Null when done, else why not. */
 export function addStorey(): string | null {
-  const result = editor.dispatch({ type: "addLevel", lineUp: true });
+  const result = editor.addFloor();
   if (!result.ok) return result.issues[0]?.message ?? "Another storey doesn't fit.";
-  const plan = editor.current();
-  const added = plan.levels[plan.levels.length - 1];
   editor.select(null);
   editor.setActiveLevel(null);
-  editor.notify("success", `Added the ${added.name.toLowerCase()}, with windows over the ones below. Undo to take it off.`);
   return null;
 }
 

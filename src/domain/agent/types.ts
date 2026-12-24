@@ -3,6 +3,7 @@ import type { HouseBrief } from "../brief/schema";
 import type { Id, PlanDocument } from "../plan/types";
 import type { Appearance } from "../project/schema";
 import type { Site } from "../project/site";
+import type { HouseSizing } from "./replanHouse";
 
 /**
  * The agent's tools are the only way it changes a plan. Each one runs the
@@ -22,6 +23,8 @@ export interface ToolContext {
   appearance: Appearance;
   /** The plot, when the project has one. */
   site?: Site;
+  /** How the project sizes its houses; absent keeps to the house as drawn. */
+  sizing?: HouseSizing;
   /** Unique per tool call; prefix for every id the call creates. */
   idPrefix: string;
 }
@@ -39,6 +42,8 @@ export type ToolOutcome =
       data?: Record<string, unknown>;
       /** The new house-wide look, when the call changed it. */
       appearance?: Appearance;
+      /** The project's brief, when the call changed which rooms the house should have. */
+      brief?: HouseBrief;
     }
   | { ok: true; kind: "unsupported"; request: string; reason: string }
   | { ok: false; code: string; message: string };
@@ -77,6 +82,8 @@ export interface AgentTurnResult {
   document: PlanDocument;
   /** The house-wide look after the turn; present only when a tool changed it. */
   appearance?: Appearance;
+  /** The project's brief after the turn; present only when a tool changed it. */
+  brief?: HouseBrief;
   changes: AgentChange[];
   failures: AgentFailure[];
   unsupported: AgentUnsupported[];

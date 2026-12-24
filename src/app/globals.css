@@ -3176,6 +3176,11 @@ button.action-row:hover:not(:disabled),
   line-height: 1.5;
 }
 
+/* Claude's own line breaks: one line an item. */
+.ai-reply > .assistant-reply {
+  white-space: pre-line;
+}
+
 .ai-thinking {
   margin: 0;
   color: var(--ink-3);
