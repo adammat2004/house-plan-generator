@@ -183,7 +183,7 @@ export function createAssistant(
         const lookPatch: Partial<AssistantTurn> = {};
         if (result.appearance) {
           const lookBefore = look();
-          editor.replaceLook(result.appearance);
+          editor.replaceLook(result.appearance, planChanged);
           const lookAfter = look();
           if (lookAfter !== lookBefore && lookBefore && lookAfter) Object.assign(lookPatch, { lookBefore, lookAfter });
         }

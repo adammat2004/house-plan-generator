@@ -105,6 +105,8 @@ export interface View3DState {
   panelOpen: boolean;
   /** How many exterior look changes (a style preset, a finish) can be taken back with `undoLook`. */
   lookUndoDepth: number;
+  /** How many of those, once taken back, can be put on again. */
+  lookRedoDepth: number;
 }
 
 export const DEFAULT_VIEW3D: View3DState = {
@@ -122,6 +124,7 @@ export const DEFAULT_VIEW3D: View3DState = {
   panelTab: "camera",
   panelOpen: true,
   lookUndoDepth: 0,
+  lookRedoDepth: 0,
 };
 export type DragKind = "drag-wall" | "drag-end" | "drag-opening" | "drag-opening-edge" | "drag-furniture" | "drag-furniture-size" | "drag-outline" | "drag-corner" | "drag-stairs";
 
@@ -648,6 +651,8 @@ export function createEditorActions({ documents, session, project }: EditorStore
       return false;
     }
     const state = documents.getState();
+    lookRedo.length = 0;
+    countLooks();
     documents.setState({
       history: pushHistory(state.history, next),
       preview: null,
@@ -689,17 +694,43 @@ export function createEditorActions({ documents, session, project }: EditorStore
     } else session.setState({ view });
   };
 
-  /** The looks before each exterior change, newest last; session only, like the 3D view's other settings. */
-  const lookUndo: Appearance[] = [];
+  /**
+   * Each exterior look change, newest last, with the plan it was made on, so
+   * undo in Exterior can tell whether the look or the plan changed last.
+   * Session only, like the 3D view's other settings.
+   */
+  interface LookStep {
+    look: Appearance;
+    plan: PlanDocument;
+  }
+  /** The looks to go back to, and the ones taken back. */
+  const lookUndo: LookStep[] = [];
+  const lookRedo: LookStep[] = [];
+  /** When the roof pitch slider last moved: a pull of it is one step, however many degrees it passes. */
+  let pitchMoved = 0;
+  function countLooks() {
+    const { lookUndoDepth, lookRedoDepth } = session.getState().view3d;
+    if (lookUndoDepth === lookUndo.length && lookRedoDepth === lookRedo.length) return;
+    session.setState((s) => ({ view3d: { ...s.view3d, lookUndoDepth: lookUndo.length, lookRedoDepth: lookRedo.length } }));
+  }
+  function forgetLooks() {
+    lookUndo.length = 0;
+    lookRedo.length = 0;
+    countLooks();
+  }
   const lookNow = () => project.getState().appearance ?? DEFAULT_APPEARANCE;
-  function changeLook(next: (current: Appearance | undefined) => Appearance): boolean {
+  function changeLook(next: (current: Appearance | undefined) => Appearance, pitch = false): boolean {
     const before = lookNow();
     const after = next(before);
     if (sameAppearance(before, after)) return false;
-    lookUndo.push(before);
+    const plan = documents.getState().history.present;
+    const pulling = pitch && Date.now() - pitchMoved < 800 && lookUndo.at(-1)?.plan === plan;
+    pitchMoved = pitch ? Date.now() : 0;
+    if (!pulling) lookUndo.push({ look: before, plan });
     if (lookUndo.length > 30) lookUndo.shift();
+    lookRedo.length = 0;
     project.setState((p) => ({ appearance: after, revision: p.revision + 1 }));
-    session.setState((s) => ({ view3d: { ...s.view3d, lookUndoDepth: lookUndo.length } }));
+    countLooks();
     return true;
   }
   /** Puts a look back without an undo step of its own (Undo and Redo of a restored version). */
@@ -866,6 +897,8 @@ export function createEditorActions({ documents, session, project }: EditorStore
     loadProject(next: ProjectDocument) {
       const { project: state, active } = projectState(next, project.getState().revision + 1);
       project.setState(state, true);
+      // The looks before were another house's.
+      forgetLooks();
       documents.setState((s) => ({ history: createHistory(active), preview: null, staged: null, revision: s.revision + 1 }));
       session.setState({ activeLevelId: null, selection: null, hover: null, erased: [], wallDraft: null, openingDraft: null, furnitureDraft: null, stairsDraft: null, snap: null, drag: null });
     },
@@ -1168,9 +1201,17 @@ export function createEditorActions({ documents, session, project }: EditorStore
       project.setState((p) => ({ appearance: { ...DEFAULT_APPEARANCE, ...p.appearance, ...patch }, revision: p.revision + 1 }));
     },
 
-    /** Puts on a whole look (one the assistant made), as one step that `undoLook` takes back. */
-    replaceLook(appearance: Appearance) {
-      changeLook(() => appearance);
+    /**
+     * Puts on a whole look (one the assistant made), as one step that `undoLook`
+     * takes back; `withPlan` makes it part of the plan change just made, so one
+     * undo takes back both.
+     */
+    replaceLook(appearance: Appearance, withPlan = false) {
+      if (!withPlan) return void changeLook(() => appearance);
+      const before = lookNow();
+      if (sameAppearance(before, appearance)) return;
+      putLook(appearance);
+      restoredLooks.set(documents.getState().history.present, { before, after: appearance });
     },
 
     /** Applies a whole exterior style preset as one step that `undoLook` takes back. */
@@ -1180,16 +1221,48 @@ export function createEditorActions({ documents, session, project }: EditorStore
 
     /** A validated exterior edit (roof shape and finish stay consistent, pitch stays in range); one step for `undoLook`. */
     setExterior(change: ExteriorChange) {
-      changeLook((a) => setExteriorAppearance(a, change));
+      changeLook((a) => setExteriorAppearance(a, change), Object.keys(change).join() === "roofPitch");
     },
 
     /** Takes back the last exterior change. False when there is none. */
     undoLook(): boolean {
-      const before = lookUndo.pop();
-      if (!before) return false;
-      project.setState((p) => ({ appearance: before, revision: p.revision + 1 }));
-      session.setState((s) => ({ view3d: { ...s.view3d, lookUndoDepth: lookUndo.length } }));
+      const step = lookUndo.pop();
+      if (!step) return false;
+      pitchMoved = 0;
+      lookRedo.push({ look: lookNow(), plan: step.plan });
+      putLook(step.look);
+      countLooks();
       return true;
+    },
+
+    /** Puts the last exterior change taken back on again. False when there is none. */
+    redoLook(): boolean {
+      const step = lookRedo.pop();
+      if (!step) return false;
+      lookUndo.push({ look: lookNow(), plan: step.plan });
+      putLook(step.look);
+      countLooks();
+      return true;
+    },
+
+    /**
+     * Undo in Exterior, where both the plan (a porch, a storey) and the look
+     * (a roof colour, a style) are changed: takes back whichever came last.
+     */
+    undoOutside(): boolean {
+      const { past } = documents.getState().history;
+      const look = lookUndo.at(-1);
+      if (documents.getState().staged || !look) return this.undo();
+      // The plan has changed since the look did when the look's plan is behind this one.
+      return past.includes(look.plan) ? this.undo() : this.undoLook();
+    },
+
+    /** Puts back what `undoOutside` took away, in the order it was done. */
+    redoOutside(): boolean {
+      const { future } = documents.getState().history;
+      const look = lookRedo.at(-1);
+      if (!look) return this.redo();
+      return future.includes(look.plan) ? this.redo() : this.redoLook();
     },
 
     /** Sets every wall on a floor (the ground floor by default) and its ceiling height, as one undoable step; floors above restack. */
