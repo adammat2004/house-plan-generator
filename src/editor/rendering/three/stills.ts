@@ -11,7 +11,8 @@ import type { StillTarget } from "@/domain/design/renderRequest";
 import { buildBuildingModel, planOf } from "./buildingModel";
 import { ensureFurnitureModels, furnitureModels, furnitureModelsGeneration } from "./furnitureAssets";
 import type { HouseModel } from "./houseModel";
-import { applyLighting, buildHouse, clearGroup, disposeEnvironments, softwareRenderer, TextureCache, type LightTarget } from "./sceneBuilder";
+import { Picture } from "./picture";
+import { applyLighting, buildHouse, clearGroup, disposeEnvironments, disposeSky, softwareRenderer, TextureCache, type LightTarget } from "./sceneBuilder";
 
 /**
  * Still images of any plan from 3D, without the interactive viewer on
@@ -41,6 +42,7 @@ interface Prepared extends LightTarget {
 const CACHE_SIZE = 3;
 const textures = new TextureCache();
 let renderer: THREE.WebGLRenderer | null = null;
+let picture: Picture | null = null;
 let unavailable = false;
 let prepared: Prepared[] = [];
 
@@ -57,11 +59,12 @@ function getRenderer(): THREE.WebGLRenderer | null {
     renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
     renderer.setPixelRatio(1);
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.localClippingEnabled = true;
     textures.detail = !softwareRenderer(renderer);
+    renderer.toneMapping = textures.detail ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
+    picture = textures.detail ? new Picture(renderer) : null;
     canvas.addEventListener("webglcontextlost", () => disposeStills());
     return renderer;
   } catch {
@@ -84,7 +87,8 @@ function prepare(plan: PlanDocument, appearance: Appearance, mode: StillView["ki
   const hemi = new THREE.HemisphereLight();
   const sun = new THREE.DirectionalLight();
   sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.mapSize.setScalar(textures.detail ? 2048 : 1024);
+  sun.shadow.radius = 2;
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.02;
   const nightLights = new THREE.Group();
@@ -117,6 +121,7 @@ function prepare(plan: PlanDocument, appearance: Appearance, mode: StillView["ki
     const old = prepared.shift()!;
     clearGroup(old.group, textures);
     clearGroup(old.nightLights, textures);
+    disposeSky(old.renderer, old.scene);
   }
   return entry;
 }
@@ -171,7 +176,8 @@ function draw(source: Level | PlanDocument, view: StillView, opts: StillOptions)
     camera.position.set(pose.eye.x, pose.eye.z, -pose.eye.y);
     camera.lookAt(pose.target.x, pose.target.z, -pose.target.y);
     r.setSize(opts.width, opts.height, false);
-    r.render(scene, camera);
+    if (picture) picture.render(scene, camera);
+    else r.render(scene, camera);
     return r.domElement;
   } catch {
     return null;
@@ -207,6 +213,8 @@ export function disposeStills() {
     clearGroup(p.nightLights, textures);
   }
   prepared = [];
+  picture?.dispose();
+  picture = null;
   if (renderer) disposeEnvironments(renderer);
   renderer?.dispose();
   renderer = null;
