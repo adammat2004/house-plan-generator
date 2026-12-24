@@ -1,10 +1,28 @@
 import { deriveLevelGeometry } from "@/domain/geometry/derive";
 import { roundToPrecision } from "@/domain/geometry/numeric";
 import type { WallAxis } from "@/domain/geometry/walls";
+import { DOOR_PRESET, WINDOW_PRESET } from "@/domain/plan/defaults";
 import type { ElementKind, Id, Level, Point2 } from "@/domain/plan/types";
 
+/** What can be put on the outside of the house: a porch, chimney or dormer, or a door or window. */
+export type PartKind = ElementKind | "window" | "door";
+
+/** A door's or window's size: how wide and tall, and how high off its floor it starts (0 for a door). */
+export interface OpeningSize {
+  width: number;
+  height: number;
+  sill: number;
+}
+/** The usual size of a new door or window. */
+export const OPENING_SIZE: Record<"window" | "door", OpeningSize> = {
+  window: { width: WINDOW_PRESET.width, height: WINDOW_PRESET.height, sill: WINDOW_PRESET.sillHeight },
+  door: { width: DOOR_PRESET.width, height: DOOR_PRESET.height, sill: 0 },
+};
+
+export const isOpeningKind = (kind: PartKind): kind is "window" | "door" => kind === "window" || kind === "door";
+
 /**
- * Where a porch, chimney or dormer lands when it's dragged in 3D: the
+ * Where a porch, chimney, dormer, door or window lands when it's dragged in 3D: the
  * outside wall under the pointer (or the nearest one to the point on the
  * roof or ground it's over) and how far along it. Plan metres; no WebGL.
  */
@@ -66,21 +84,44 @@ export function nearestWall(axes: ReadonlyMap<Id, WallAxis>, p: Point2, reach = 
   return best ? { wallId: best.wallId, along: best.along } : null;
 }
 
-/** Centres a dragged element snaps to on a wall: its middle, and for a porch its doors. */
-export function snapCentres(level: Level, axis: WallAxis, kind: ElementKind): number[] {
+/**
+ * Centres a dragged part snaps to on a wall: its middle; for a porch its
+ * doors; for a door or window, the doors and windows on the floors above
+ * and below it on the same line, so they stack up.
+ */
+export function snapCentres(level: Level, axis: WallAxis, kind: PartKind, others: readonly Level[] = [], skip?: Id): number[] {
   const centres = [axis.length / 2];
-  if (kind === "porch") for (const o of Object.values(level.openings)) if (o.wallId === axis.wallId && o.kind === "door") centres.push(o.offset + o.width / 2);
+  if (kind === "porch") for (const o of Object.values(level.openings)) if (o.wallId === axis.wallId && o.kind === "door" && !o.garage) centres.push(o.offset + o.width / 2);
+  if (isOpeningKind(kind)) {
+    for (const other of others) {
+      if (other.id === level.id) continue;
+      for (const [id, a] of outsideAxes(other)) {
+        // On the same line: parallel and within a hand's width of this wall.
+        if (Math.abs(a.dir.x * axis.dir.x + a.dir.y * axis.dir.y) < 0.999) continue;
+        const gap = (a.start.x - axis.start.x) * axis.normal.x + (a.start.y - axis.start.y) * axis.normal.y;
+        if (Math.abs(gap) > 0.15) continue;
+        for (const o of Object.values(other.openings)) {
+          if (o.wallId !== id || o.id === skip) continue;
+          const mid = { x: a.start.x + a.dir.x * (o.offset + o.width / 2), y: a.start.y + a.dir.y * (o.offset + o.width / 2) };
+          const along = alongWall(axis, mid);
+          if (along > 0 && along < axis.length) centres.push(along);
+        }
+      }
+    }
+  }
   return centres;
 }
 
 /**
  * Where an element of `width` goes when its middle is wanted at `centre`
- * along a wall: kept on the wall, snapped to a door or the wall's middle
- * when near one, else to the nearest 5 cm. Null when the wall is too short.
+ * along a wall: kept on the wall, snapped to a door, a window on another
+ * floor or the wall's middle when near one, else to the nearest 5 cm. Null when the wall is too short.
  */
-export function offsetFor(level: Level, axis: WallAxis, kind: ElementKind, width: number, centre: number): number | null {
+export function offsetFor(level: Level, axis: WallAxis, kind: PartKind, width: number, centre: number, others: readonly Level[] = [], skip?: Id): number | null {
   if (axis.length < width - 1e-6) return null;
-  const snapped = snapCentres(level, axis, kind).find((c) => Math.abs(c - centre) <= SNAP);
+  const snapped = snapCentres(level, axis, kind, others, skip)
+    .filter((c) => Math.abs(c - centre) <= SNAP)
+    .sort((a, b) => Math.abs(a - centre) - Math.abs(b - centre))[0];
   const raw = snapped !== undefined ? snapped - width / 2 : Math.round((centre - width / 2) / STEP) * STEP;
   return roundToPrecision(Math.min(Math.max(raw, 0), axis.length - width));
 }

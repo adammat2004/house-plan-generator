@@ -61,7 +61,7 @@ describe("room finishes", () => {
   });
 
   it("offers ten paints and the six interior styles", () => {
-    expect(PAINT_COLOURS).toHaveLength(10);
+    expect(PAINT_COLOURS).toHaveLength(11);
     expect(INTERIOR_STYLES).toHaveLength(6);
   });
 });

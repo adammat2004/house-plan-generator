@@ -56,5 +56,6 @@ export function describeEntity(level: Level, id: Id): string {
     const same = Object.values(level.elements ?? {}).filter((e) => e.kind === element.kind);
     return same.length > 1 ? `${ELEMENT_LABEL[element.kind]} ${same.findIndex((e) => e.id === id) + 1}` : ELEMENT_LABEL[element.kind];
   }
+  if (level.extensions?.[id]) return level.rooms[level.extensions[id].roomId]?.name ?? "Extension";
   return id;
 }

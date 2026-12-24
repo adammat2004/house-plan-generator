@@ -59,7 +59,7 @@ export function SelectionToolbar() {
   );
 }
 
-const LABEL: Record<NonNullable<Selection>["kind"], string> = { room: "Room", wall: "Wall", opening: "Door or window", furniture: "Furniture", stairs: "Stairs", house: "House", element: "Porch, chimney or dormer" };
+const LABEL: Record<NonNullable<Selection>["kind"], string> = { room: "Room", wall: "Wall", opening: "Door or window", furniture: "Furniture", stairs: "Stairs", house: "House", element: "Porch, chimney or dormer", extension: "Extension", wing: "Wing" };
 
 function Action({ label, onClick, children, disabled, testId, active }: { label: string; onClick: () => void; children: ReactNode; disabled?: boolean; testId?: string; active?: boolean }) {
   return (
@@ -170,6 +170,8 @@ function actionsFor(selection: NonNullable<Selection>, level: ReturnType<typeof 
         </>
       );
     }
+    case "extension":
+    case "wing":
     case "house":
       return null;
   }

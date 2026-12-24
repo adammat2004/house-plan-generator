@@ -1,3 +1,4 @@
+import { BAY } from "@/domain/exterior/catalog";
 import { deriveLevelGeometry, deriveRoomRegions, deriveWallMassCut, openingHostInterval, roomFaceIndices } from "@/domain/geometry/derive";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
 import { areaText, feetInches } from "@/domain/geometry/units";
@@ -218,6 +219,10 @@ export function openingPrimitive(
     [offsetPoint(axis, s1, -half), offsetPoint(axis, s1, half)],
   ];
   const base = { id: opening.id, kind: opening.kind, wallId: opening.wallId, cut, jambs, floorRoomId: context.floorRoomId };
+  if (opening.kind === "door" && (opening as { garage?: boolean }).garage) {
+    // A garage door lifts: one panel across the opening.
+    return { ...base, sliders: [[offsetPoint(axis, s0, -0.03), offsetPoint(axis, s1, -0.03), offsetPoint(axis, s1, 0.03), offsetPoint(axis, s0, 0.03)]] };
+  }
   if (opening.kind === "door" && context.outside !== 0 && opening.width >= SLIDING_DOOR_WIDTH) {
     // Two panels, each a little over half the width, one either side of the wall's centre.
     const t = 0.035;
@@ -256,6 +261,18 @@ export function openingPrimitive(
   const g = half * 0.3;
   // A sill 40 mm proud of the outside face, a little wider than the window.
   const out = context.outside;
+  if (out && (opening as { bay?: boolean }).bay) {
+    // A bay: its shape on the ground, glazed round its three sides.
+    const a = Math.min(BAY.angled, opening.width * 0.22);
+    const shape = (inset: number): Ring => [
+      offsetPoint(axis, s0 - 0.05 + inset, out * half),
+      offsetPoint(axis, s0 - 0.05 + a + inset, out * (half + BAY.depth - inset)),
+      offsetPoint(axis, s1 + 0.05 - a - inset, out * (half + BAY.depth - inset)),
+      offsetPoint(axis, s1 + 0.05 - inset, out * half),
+    ];
+    const sides = (r: Ring): Array<[Point2, Point2]> => [[r[0], r[1]], [r[1], r[2]], [r[2], r[3]]];
+    return { ...base, frame: cut, glazing: [...sides(shape(0)), ...sides(shape(0.08))], sill: shape(0) };
+  }
   const sill: Ring | undefined = out
     ? [offsetPoint(axis, s0 - 0.04, out * half), offsetPoint(axis, s1 + 0.04, out * half), offsetPoint(axis, s1 + 0.04, out * (half + 0.04)), offsetPoint(axis, s0 - 0.04, out * (half + 0.04))]
     : undefined;

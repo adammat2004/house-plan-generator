@@ -7,7 +7,7 @@ export const agentContextSchema = z.object({
   tab: z.enum(["plan", "exterior", "interior"]),
   focus: z
     .object({
-      kind: z.enum(["room", "wall", "element", "opening", "house"]),
+      kind: z.enum(["room", "wall", "element", "opening", "extension", "wing", "house"]),
       id: z.string().max(200),
       /** What the user sees it called, e.g. "Front wall, ground floor". */
       label: z.string().max(120),
@@ -15,6 +15,17 @@ export const agentContextSchema = z.object({
       side: z.enum(["north", "south", "east", "west"]).optional(),
     })
     .nullable()
+    .optional(),
+  /** A rectangle the user drew on an outside wall, for "here": metres along the wall from its start, and up from its floor. */
+  marked: z
+    .object({
+      wallId: z.string().max(200),
+      label: z.string().max(120),
+      fromM: z.number().min(0).max(200),
+      toM: z.number().min(0).max(200),
+      bottomM: z.number().min(0).max(20),
+      topM: z.number().min(0).max(20),
+    })
     .optional(),
 });
 

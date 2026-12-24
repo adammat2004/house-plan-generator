@@ -16,13 +16,13 @@ function normaliseOpening(opening: Opening): Opening {
     if (opening.swingSide !== "left" && opening.swingSide !== "right") {
       fail("invalid-value", "Door swing must be left or right.");
     }
-    return { ...base, kind: "door", hinge: opening.hinge, swingSide: opening.swingSide };
+    return { ...base, kind: "door", hinge: opening.hinge, swingSide: opening.swingSide, ...(opening.garage ? { garage: true } : {}) };
   }
   if (opening.kind === "window") {
     const sillHeight = requireLength(opening.sillHeight, "Sill height", 0, LIMITS.maxWallHeight);
     if (opening.style !== undefined && !(WINDOW_STYLES as readonly string[]).includes(opening.style)) fail("invalid-value", "Unknown window style.", [opening.id]);
     if (opening.shutters !== undefined && typeof opening.shutters !== "boolean") fail("invalid-value", "Shutters must be on or off.", [opening.id]);
-    return { ...base, kind: "window", sillHeight, ...(opening.style ? { style: opening.style } : {}), ...(opening.shutters ? { shutters: true } : {}) };
+    return { ...base, kind: "window", sillHeight, ...(opening.style ? { style: opening.style } : {}), ...(opening.shutters ? { shutters: true } : {}), ...(opening.bay ? { bay: true } : {}) };
   }
   fail("invalid-value", "Unknown opening type.");
 }
@@ -53,6 +53,7 @@ export function updateOpening(level: Level, openingId: Id, changes: OpeningChang
           height: changes.height ?? current.height,
           hinge: changes.hinge ?? current.hinge,
           swingSide: changes.swingSide ?? current.swingSide,
+          garage: changes.garage === null ? undefined : (changes.garage ?? current.garage),
         }
       : {
           ...current,
@@ -63,6 +64,7 @@ export function updateOpening(level: Level, openingId: Id, changes: OpeningChang
           sillHeight: changes.sillHeight ?? current.sillHeight,
           style: changes.style === null ? undefined : (changes.style ?? current.style),
           shutters: changes.shutters === null ? undefined : (changes.shutters ?? current.shutters),
+          bay: changes.bay === null ? undefined : (changes.bay ?? current.bay),
         };
   const opening = normaliseOpening(merged);
   if (JSON.stringify(opening) === JSON.stringify(current)) return level;

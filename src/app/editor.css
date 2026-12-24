@@ -2125,6 +2125,95 @@
   outline: none;
 }
 
+.chat-attach {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.chat-attach:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+
+.chat-attach:disabled {
+  color: var(--ink-disabled);
+  cursor: default;
+}
+
+.chat-photo {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink-2);
+  font-size: var(--fs-caption);
+}
+
+.chat-photo img {
+  width: 56px;
+  height: 42px;
+  border-radius: var(--r-sm);
+  object-fit: cover;
+}
+
+.chat-photo span {
+  flex: 1;
+}
+
+.chat-photo button {
+  display: flex;
+  padding: 6px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.field-hint.is-error {
+  color: var(--danger);
+}
+
+.room-photo {
+  display: grid;
+  gap: 6px;
+}
+
+.room-photo .field-hint {
+  margin: 0;
+}
+
+.swatch-dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.swatch-dots button {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.swatch-dots button.is-active {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.swatch-value {
+  color: var(--ink-3);
+  font-weight: 400;
+}
+
 .chat-send {
   display: grid;
   flex: none;
@@ -2452,47 +2541,56 @@
   bottom: var(--space-4);
   left: var(--space-4);
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 14px;
-  padding: var(--space-3) 14px;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 10px 12px;
   pointer-events: auto;
 }
 
 .add-outside-text {
-  display: flex;
-  flex: 0 1 190px;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 150px;
+  margin: 0;
+  overflow: hidden;
   font-size: var(--fs-small);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .add-outside-text span {
+  margin-left: 6px;
   color: var(--ink-3);
   font-size: var(--fs-caption);
 }
 
+.add-outside-row {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+
 .add-outside-parts {
   display: flex;
-  flex: 1 1 420px;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+  flex: 1 1 auto;
+  gap: 6px;
+  min-width: 0;
 }
 
 .add-part {
   display: flex;
-  flex: 1 1 150px;
+  flex: 1 1 0;
+  flex-direction: column;
   align-items: center;
-  gap: 10px;
-  padding: var(--space-2) var(--space-3);
+  justify-content: center;
+  gap: 2px;
+  min-width: 64px;
+  padding: 6px var(--space-2);
   border: 1px solid var(--surface-3);
   border-radius: var(--r-md);
   background: var(--surface-2);
   color: var(--ink);
   font: inherit;
-  text-align: left;
-  cursor: pointer;
+  text-align: center;
+  cursor: grab;
+  touch-action: none;
 }
 
 .add-part:hover {
@@ -2510,8 +2608,314 @@
 }
 
 .add-part small {
+  display: none;
+}
+
+.draw-part {
+  flex: 0 0 auto;
+  min-width: 96px;
+  cursor: pointer;
+}
+
+.draw-part small {
+  display: block;
   color: var(--ink-3);
   font-size: var(--fs-caption);
+}
+
+.draw-part.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.storeys {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 4px;
+  border-right: 1px solid var(--surface-3);
+  padding-right: 12px;
+}
+
+.storeys-label {
+  color: var(--ink-3);
+  font-size: var(--fs-caption);
+}
+
+.storeys-stepper {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.storeys-stepper button {
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--surface-3);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-title);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.storeys-stepper button:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--surface);
+}
+
+.storeys-stepper button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.storeys-stepper output {
+  min-width: 20px;
+  font-weight: 600;
+  text-align: center;
+}
+
+/* What goes in a box drawn on a wall. */
+.sketch-menu {
+  position: fixed;
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 280px;
+  padding: 12px;
+  pointer-events: auto;
+}
+
+.sketch-menu header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sketch-menu header span {
+  color: var(--ink-3);
+  font-size: var(--fs-caption);
+}
+
+.sketch-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.sketch-options button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 8px 10px;
+  border: 1px solid var(--surface-3);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sketch-options button:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.sketch-options small {
+  color: var(--ink-3);
+  font-size: var(--fs-caption);
+  font-weight: 400;
+}
+
+.sketch-ask {
+  display: flex;
+  gap: 6px;
+}
+
+.sketch-ask input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--surface-3);
+  border-radius: var(--r-md);
+  font: inherit;
+  font-size: var(--fs-small);
+}
+
+.sketch-cancel {
+  align-self: flex-end;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  font: inherit;
+  font-size: var(--fs-caption);
+  cursor: pointer;
+}
+
+/* The extension picked in 3D: handles to pull, its measurements, and a bar to move, copy or remove it. */
+.extension-handle {
+  width: 16px;
+  height: 16px;
+  border: 3px solid var(--handle);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+/* A finger's worth of room to catch it. */
+.extension-handle::after {
+  position: absolute;
+  inset: -10px;
+  border-radius: 50%;
+  content: "";
+}
+
+.extension-handle.is-small {
+  width: 12px;
+  height: 12px;
+  border-width: 2px;
+}
+
+.extension-handle.is-left,
+.extension-handle.is-right {
+  cursor: ew-resize;
+}
+
+.extension-handle.is-top {
+  cursor: ns-resize;
+}
+
+.extension-handle.is-held {
+  background: var(--handle);
+}
+
+.extension-size {
+  padding: 3px 9px;
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  color: var(--ink);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.extension-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.extension-bar-row {
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-3);
+  pointer-events: auto;
+}
+
+.extension-bar.is-busy .extension-bar-row {
+  opacity: 0.45;
+}
+
+.extension-bar-row button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.extension-bar-row button:hover {
+  background: var(--surface-2);
+}
+
+.extension-bar-row .is-move {
+  cursor: move;
+  touch-action: none;
+}
+
+.extension-why {
+  order: -1;
+  max-width: 260px;
+  margin: 0;
+  padding: 5px 10px;
+  border-radius: var(--r-md);
+  background: var(--danger);
+  color: var(--on-brand);
+  font-size: var(--fs-caption);
+  text-align: center;
+}
+
+/* A length by slider or typed. */
+.size-control {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px;
+  align-items: end;
+  gap: var(--space-3);
+}
+
+.size-control input[type="range"] {
+  min-width: 0;
+  margin: 0 0 9px;
+  accent-color: var(--ink);
+}
+
+.roof-cards {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.roof-cards button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-caption);
+  cursor: pointer;
+}
+
+.roof-cards button.is-active {
+  border-color: var(--brand);
+  background: var(--accent-soft);
+}
+
+.roof-cards svg {
+  width: 40px;
+  height: 27px;
+}
+
+.exterior-opening {
+  padding: var(--space-3);
 }
 
 /* Interior, with nothing picked: the rooms to pick from. */

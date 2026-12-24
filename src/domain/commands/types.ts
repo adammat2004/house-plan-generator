@@ -1,4 +1,4 @@
-import type { Circulation, Door, NewElement, WallColour, WallFinish, WindowStyle, ExternalWallPreference, FloorMaterial, Furniture, Id, Opening, PlanDocument, Point2, RoomInteriorStyle, RoomType, Staircase, RoomPaint, Window } from "../plan/types";
+import type { Circulation, Door, NewElement, WallColour, WallFinish, WindowStyle, ExternalWallPreference, FloorMaterial, FloorTone, Furniture, FurnitureColour, Id, Opening, PlanDocument, Point2, RoomInteriorStyle, SectionRoof, RoomType, Staircase, RoomPaint, Window, WorktopMaterial } from "../plan/types";
 
 export type IssueCode =
   | "not-found"
@@ -54,6 +54,10 @@ export type OpeningChanges = Partial<OpeningCommon> &
     style?: WindowStyle | null;
     /** Windows: shutters either side; `null` or `false` takes them off. */
     shutters?: boolean | null;
+    /** Windows: whether it stands out as a bay; `null` or `false` puts it back in the wall. */
+    bay?: boolean | null;
+    /** Doors: whether it's a garage door. */
+    garage?: boolean | null;
   };
 
 /** Edits of a porch, chimney or dormer. `finish: null` goes back to brick. */
@@ -67,6 +71,26 @@ export interface ElementChanges {
   finish?: WallFinish | null;
 }
 
+/** An extension as given to `addExtension`: sizes default to a usual garden room, on the outside faces. */
+export interface NewExtension {
+  id?: Id;
+  /** The outside wall of the house, on the ground floor, it stands against. */
+  wallId: Id;
+  /** From that wall's start (as if no extension split it) to the extension's near outside face. */
+  offset: number;
+  width?: number;
+  depth?: number;
+  /** To the top of its walls; the floor's ceiling height by default. */
+  height?: number;
+  roof?: SectionRoof;
+  finish?: WallFinish;
+  finishColour?: WallColour;
+  /** Copies another extension's size, roof, facings, doors and windows. */
+  copyOf?: Id;
+}
+
+export type ExtensionChanges = Partial<Pick<NewExtension, "wallId" | "offset" | "width" | "depth" | "height" | "roof">>;
+
 /** Room metadata edits. `null` clears an optional program field. */
 export interface RoomChanges {
   name?: string;
@@ -75,6 +99,8 @@ export interface RoomChanges {
   minArea?: number | null;
   maxArea?: number | null;
   floorMaterial?: FloorMaterial | null;
+  /** The floor's shade; `null` goes back to the usual oak. */
+  floorTone?: FloorTone | null;
   /** Paint on the room's inside walls; `null` clears it. */
   wallColour?: RoomPaint | null;
   /** The room's own interior style; `null` goes back to the project's. */
@@ -86,7 +112,12 @@ export interface RoomChanges {
   circulation?: Circulation | null;
 }
 
-export type FurnitureChanges = Partial<Pick<Furniture, "position" | "rotation" | "width" | "depth" | "height">>;
+export type FurnitureChanges = Partial<Pick<Furniture, "position" | "rotation" | "width" | "depth" | "height">> & {
+  /** `null` goes back to the style's colour. */
+  colour?: FurnitureColour | null;
+  /** `null` goes back to the usual worktop. */
+  top?: WorktopMaterial | null;
+};
 
 /** Stairs edits. `turn: null` goes back to the default (right). */
 export type StairChanges = Partial<Pick<Staircase, "foot" | "rotation" | "shape" | "width" | "going" | "fromLevelId" | "toLevelId">> & {
@@ -176,6 +207,20 @@ export type PlanCommand = CommandBase &
       }
     | { type: "updateElement"; elementId: Id; changes: ElementChanges }
     | { type: "deleteElement"; elementId: Id }
+    | { type: "addExtension"; extension: NewExtension }
+    | {
+        /** Moves, resizes or re-roofs an extension; everything on it goes along. */
+        type: "updateExtension";
+        extensionId: Id;
+        changes: ExtensionChanges;
+      }
+    | { type: "deleteExtension"; extensionId: Id }
+    | {
+        /** Gives the wing ending in this wall a roof of its own; null puts it back under the house's. */
+        type: "setWingRoof";
+        wallId: Id;
+        roof: SectionRoof | null;
+      }
     | {
         /** A new top floor whose outline copies the floor below's, with nothing inside yet. */
         type: "addLevel";
@@ -183,6 +228,12 @@ export type PlanCommand = CommandBase &
         /** Ceiling height; the floor below's by default. */
         wallHeight?: number;
         floorThickness?: number;
+        /**
+         * Builds the outside up too: a window over each window and door of the
+         * floor below (same line, same width, a window's own style), and the
+         * dormers move up into the new roof.
+         */
+        lineUp?: boolean;
       }
     | { type: "removeLevel"; levelId: Id }
     | { type: "addStairs"; staircase: Staircase }

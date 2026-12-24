@@ -1,8 +1,11 @@
+import { buildBays } from "../three/bayWindow";
+import { extensionParts } from "@/domain/exterior/extensions";
 import { analyzeEnvelope, type EnvelopeSide } from "@/domain/geometry/envelope";
 import type { ElementKind as ElementKindName, Id, Level, PlanDocument, Point2, WallColour, WallFinish as ExteriorFinish, WindowStyle } from "@/domain/plan/types";
 import { buildBuildingModel } from "../three/buildingModel";
 import { elementGeometry } from "../three/exteriorElements";
-import { glazingBars, ROOF_SLAB, type Box } from "../three/houseModel";
+import { glazingBars, type Box } from "../three/houseModel";
+import { PARAPET, ROOF_SLAB } from "../three/roofSections";
 import type { RoofForm, RoofPiece } from "../three/roofModel";
 
 /**
@@ -43,13 +46,15 @@ export interface ElevationOpening extends ElevationRect {
   bars: FaceRect[];
   /** A pair of shutters either side, when it has them. */
   shutters: FaceRect[];
+  /** A garage door: its sections are its bars. */
+  garage?: boolean;
 }
 
 /** What a piece of a porch, chimney or dormer is made of, which decides its fill. */
 export type ElementPaint = "deck" | "trim" | "cladding" | "pot" | "glass" | "frame" | "roof";
 
 export interface ElementPiece extends ElevationRect {
-  element: ElementKindName;
+  element: ElementKindName | "bay";
   paint: ElementPaint;
   /** Cladding with its own facing (a chimney); absent means the house's. */
   finish?: ExteriorFinish;
@@ -58,7 +63,7 @@ export interface ElementPiece extends ElevationRect {
 }
 
 export interface ElementRoof {
-  element: ElementKindName;
+  element: ElementKindName | "bay";
   points: Array<{ u: number; z: number }>;
   depth: number;
   front: boolean;
@@ -160,8 +165,9 @@ function project(box: Box, side: EnvelopeSide): ElevationRect {
   const hx = box.length / 2;
   const hy = box.depth / 2;
   const pts = [
-    [-hx, -hy],
-    [hx, -hy],
+    // The outer face, which a bay's angled sides make shorter.
+    [-hx + (box.taper ?? 0), -hy],
+    [hx - (box.taper ?? 0), -hy],
     [hx, hy],
     [-hx, hy],
   ].map(([x, y]) => ({ x: box.center.x + x * c - y * s, y: box.center.y + x * s + y * c }));
@@ -172,7 +178,7 @@ function project(box: Box, side: EnvelopeSide): ElevationRect {
 const roofDepth = (piece: RoofPiece, side: EnvelopeSide) => Math.min(VIEW[side].d({ x: piece.rect.minX, y: piece.rect.minY }), VIEW[side].d({ x: piece.rect.maxX, y: piece.rect.maxY }));
 
 interface MadeElement {
-  kind: ElementKindName;
+  kind: ElementKindName | "bay";
   /** The side its wall faces. */
   facing: EnvelopeSide | undefined;
   boxes: Box[];
@@ -183,9 +189,9 @@ interface MadeElement {
  * Every porch, chimney and dormer built as it is in 3D, against the same
  * roof, one at a time so each piece knows which element and wall it's from.
  */
-function buildElements(plan: PlanDocument, model: ReturnType<typeof buildBuildingModel>): MadeElement[] {
+function buildElements(plan: PlanDocument, model: ReturnType<typeof buildBuildingModel>, flat: boolean): MadeElement[] {
   const roofs = model.roofs ?? [];
-  const flatTop = roofs.length ? null : model.wallHeight + ROOF_SLAB + 0.3;
+  const flatTop = flat ? model.wallHeight + ROOF_SLAB + PARAPET : null;
   const out: MadeElement[] = [];
   for (const level of plan.levels) {
     const elements = Object.values(level.elements ?? {});
@@ -198,6 +204,10 @@ function buildElements(plan: PlanDocument, model: ReturnType<typeof buildBuildin
       out.push({ kind: element.kind, facing: env.ok ? env.info.sideOfWall[element.wallId] : undefined, boxes: made.boxes, roofs: made.roofs });
     }
   }
+  for (const bay of buildBays(plan)) {
+    const env = analyzeEnvelope(plan.levels[bay.level]);
+    out.push({ kind: "bay", facing: env.ok ? env.info.sideOfWall[bay.wallId] : undefined, boxes: bay.boxes, roofs: [] });
+  }
   return out;
 }
 
@@ -208,7 +218,7 @@ export function buildElevations(plan: PlanDocument, roofForm: RoofForm | undefin
   const rear = (plan.levels[0].rearWallId && ground.info.sideOfWall[plan.levels[0].rearWallId]) || "north";
   const titles = sideTitles(OPPOSITE[rear]);
   const model = buildBuildingModel(plan, { cutaway: false, roof: true, dimensions: false, landscape: false, furniture: false, roofForm, roofPitch, ...(gableFacing ? { gableFacing } : {}) });
-  const madeElements = buildElements(plan, model);
+  const madeElements = buildElements(plan, model, roofForm !== "hipped" && roofForm !== "gabled");
   const order: EnvelopeSide[] = [OPPOSITE[rear], rear, ...(["west", "east", "north", "south"] as const).filter((s) => s !== rear && s !== OPPOSITE[rear])];
   return order.map((side) => {
     const view = VIEW[side];
@@ -246,17 +256,26 @@ export function buildElevations(plan: PlanDocument, roofForm: RoofForm | undefin
           const sill = o.kind === "window" ? o.sillHeight : 0;
           const rect = { u0: Math.min(p, q), u1: Math.max(p, q), z0: level.elevation + sill, z1: level.elevation + sill + o.height };
           if (o.kind === "door") {
-            openings.push({ kind: "door", ...rect, depth: depth - 0.01, bars: [], shutters: [] });
+            const seams = o.garage ? [1, 2, 3].map((k) => rect.z0 + (o.height * k) / 4) : [];
+            openings.push({ kind: "door", ...rect, depth: depth - 0.01, bars: seams.map((z) => ({ u0: rect.u0, u1: rect.u1, z0: z - 0.015, z1: z + 0.015 })), shutters: [], ...(o.garage ? { garage: true } : {}) });
             continue;
           }
           const style = o.style ?? "casement";
           // The same bars as in 3D, inside the frame; u runs the same way as s here or the other way, which a symmetric set of bars doesn't mind.
           const bars = glazingBars(style, rect.u0 + FRAME, rect.u1 - FRAME, rect.z0 + FRAME, rect.z1 - FRAME).map((b) => ({ u0: b.s0, u1: b.s1, z0: b.z0, z1: b.z1 }));
           const leaf = Math.min(o.width / 2, 0.8);
-          const shutters = o.shutters ? [{ u0: rect.u0 - 0.06 - leaf, u1: rect.u0 - 0.06, z0: rect.z0, z1: rect.z1 }, { u0: rect.u1 + 0.06, u1: rect.u1 + 0.06 + leaf, z0: rect.z0, z1: rect.z1 }] : [];
+          const shutters = o.shutters && !o.bay ? [{ u0: rect.u0 - 0.06 - leaf, u1: rect.u0 - 0.06, z0: rect.z0, z1: rect.z1 }, { u0: rect.u1 + 0.06, u1: rect.u1 + 0.06 + leaf, z0: rect.z0, z1: rect.z1 }] : [];
           openings.push({ kind: "window", style, ...rect, depth: depth - 0.01, bars, shutters });
         }
       }
+    }
+    // Above an extension lower than the house, the house's own wall shows behind it.
+    for (const x of extensionParts(plan.levels[0])) {
+      const host = plan.levels[0].walls[x.hostWallId];
+      if (x.facing !== side || host.height <= x.height + 1e-6) continue;
+      const [p, q] = [view.u({ x: x.rect.minX, y: x.rect.minY }), view.u({ x: x.rect.maxX, y: x.rect.maxY })];
+      const depth = view.d(side === "north" || side === "east" ? { x: x.rect.minX, y: x.rect.minY } : { x: x.rect.maxX, y: x.rect.maxY });
+      walls.push({ wallId: host.id, u0: Math.min(p, q), u1: Math.max(p, q), z0: x.height, z1: host.height, depth, ...(host.finish ? { finish: host.finish, ...(host.finishColour ? { colour: host.finishColour } : {}) } : {}) });
     }
     // A wall carries on up past the floor slab to the wall standing on it, so there's no gap between storeys.
     for (const w of walls) {
@@ -267,7 +286,7 @@ export function buildElevations(plan: PlanDocument, roofForm: RoofForm | undefin
     // Flat roofs and their parapets: the slab and parapet boxes, seen side on.
     const bands: ElevationRect[] = [];
     for (const box of model.boxes) {
-      if (box.kind !== "roof" && box.kind !== "parapet") continue;
+      if ((box.kind !== "roof" && box.kind !== "parapet") || box.openingId) continue;
       bands.push(project(box, side));
     }
     const elements: ElementPiece[] = [];

@@ -265,3 +265,37 @@ describe("files with several floors", () => {
     expect(loaded.ok && loaded.document.levels[0].rooms[roomId].floorMaterial).toBe("boards");
   });
 });
+
+describe("adding a storey from the outside", () => {
+  const withOpenings = () => {
+    let doc = newHouse();
+    const south = facing(level(doc), "south");
+    doc = apply(doc, { type: "addOpening", opening: { id: "d1", kind: "door", wallId: south, offset: 3, width: 1.5, height: 2.1, hinge: "start", swingSide: "left" } });
+    doc = apply(doc, { type: "addOpening", opening: { id: "w1", kind: "window", wallId: south, offset: 5.5, width: 1.4, height: 1.2, sillHeight: 0.9, style: "sash", shutters: true } });
+    return doc;
+  };
+
+  it("lines a window up over every window and door below", () => {
+    const doc = apply(withOpenings(), { type: "addLevel", lineUp: true });
+    const up = floor(doc, 1);
+    const south = facing(up, "south");
+    const windows = Object.values(up.openings).sort((a, b) => a.offset - b.offset);
+    expect(windows.map((o) => [o.kind, o.wallId, o.offset, o.width])).toEqual([
+      ["window", south, 3.15, 1.2],
+      ["window", south, 5.5, 1.4],
+    ]);
+    expect(windows[1]).toMatchObject({ style: "sash", shutters: true, sillHeight: 0.9, height: 1.2 });
+    expect(validateDocument(doc)).toEqual([]);
+  });
+
+  it("carries dormers up into the new roof, and back down when the storey comes off", () => {
+    let doc = apply(newHouse(), { type: "addLevel" });
+    const wall = facing(floor(doc, 1), "south");
+    doc = apply(doc, { type: "addElement", levelId: floor(doc, 1).id, element: { kind: "dormer", wallId: wall, offset: 1, width: 1.6, roof: "gabled" } });
+    const raised = apply(doc, { type: "addLevel", lineUp: true });
+    expect(Object.values(floor(raised, 1).elements ?? {})).toHaveLength(0);
+    expect(Object.values(floor(raised, 2).elements ?? {}).map((e) => [e.kind, e.wallId])).toEqual([["dormer", facing(floor(raised, 2), "south")]]);
+    const lowered = apply(raised, { type: "removeLevel", levelId: floor(raised, 2).id });
+    expect(Object.values(floor(lowered, 1).elements ?? {}).map((e) => [e.kind, e.wallId])).toEqual([["dormer", wall]]);
+  });
+});

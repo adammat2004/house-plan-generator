@@ -135,8 +135,8 @@ export function createAssistant(
     },
 
     /** Sends one request to the assistant and applies what it changes as one undo step. */
-    async ask(text: string, options: { photo?: AgentPhoto } = {}): Promise<void> {
-      const { photo } = options;
+    async ask(text: string, options: { photo?: AgentPhoto; marked?: AgentContext["marked"] } = {}): Promise<void> {
+      const { photo, marked } = options;
       const request = text.trim();
       if (!request || store.getState().running) return;
       const id = nextTurn++;
@@ -158,7 +158,8 @@ export function createAssistant(
         const source = present();
         const sourceLook = look();
         const selected = session.selection?.kind === "room" ? session.selection.id : null;
-        const context = contextOf?.() ?? undefined;
+        const base = contextOf?.() ?? undefined;
+        const context = base && marked ? { ...base, marked } : base;
         let response: Response;
         try {
           response = await fetch(endpoint, {

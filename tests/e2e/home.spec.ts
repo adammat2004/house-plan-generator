@@ -181,9 +181,12 @@ test.describe("Home screen and project library", () => {
   test("Design it builds the house from a photo it reads first, then sends the words", async ({ page }) => {
     const reading = {
       isHouse: true,
+      isRoom: false,
       summary: "A two-storey farmhouse in white weatherboard with a red door.",
       storeys: 2,
       shape: "rectangle",
+      frontage: null,
+      frontDoorAt: null,
       style: "farmhouse",
       roof: { form: "gabled", finish: "zinc", pitch: 45, gables: "front" },
       walls: { finish: "weatherboard", colour: "white" },
@@ -192,6 +195,9 @@ test.describe("Home screen and project library", () => {
       frames: "black",
       frontDoor: "red",
       windows: { style: "grid", shutters: false },
+      frontWindows: { ground: 2, upper: 3 },
+      bays: [],
+      garage: { cars: 0, side: "left" },
       porch: { size: "wide", roof: "flat" },
       chimneys: [{ side: "left" }],
       dormers: null,

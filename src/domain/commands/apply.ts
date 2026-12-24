@@ -4,6 +4,7 @@ import { levelHas, levelIndex, replaceLevel, restack } from "../plan/levels";
 import type { Id, Level, PlanDocument, Point2 } from "../plan/types";
 import { createFootprint, resizeFootprint } from "./handlers/footprint";
 import { addElement, deleteElement, followElements, setWallFinish, updateElement } from "./handlers/exterior";
+import { addExtension, deleteExtension, forgetCovered, liftAll, LIFTS_EXTENSIONS, placeAll, pruneWingRoofs, setWingRoof, updateExtension, withoutExtensions } from "./handlers/extensions";
 import { addFurniture, deleteFurniture, replaceFurniture, updateFurniture } from "./handlers/furniture";
 import { addLevel, removeLevel, updateLevel } from "./handlers/levels";
 import { setRearWall, updateRoom } from "./handlers/metadata";
@@ -18,7 +19,7 @@ import { reconcileRooms } from "./reconcile";
 import { loadPlanDocument } from "./serialization";
 import { carryUp, onFloorIssues, validateStack } from "./stack";
 import type { CommandResult, PlanCommand, PlanIssue } from "./types";
-import { validateLevelSemantics, validateLevelStructure } from "./validate";
+import { validateLevel, validateLevelSemantics, validateLevelStructure } from "./validate";
 
 /**
  * Applies one command as an atomic transaction:
@@ -52,6 +53,37 @@ function run(document: PlanDocument, command: PlanCommand): CommandResult {
   }
 
   const ids = new IdSource(command.idPrefix, document);
+  if (document.levels[0]?.extensions && LIFTS_EXTENSIONS.has(command.type)) return runLifted(document, command as FloorCommand, ids);
+  return runOn(document, command, ids);
+}
+
+/**
+ * Edits the house's walls with its extensions off, then puts them back on
+ * the walls as they now are. A drag of an extension's own wall becomes an
+ * edit of the extension.
+ */
+function runLifted(document: PlanDocument, command: FloorCommand, ids: IdSource): CommandResult {
+  const ground = document.levels[0];
+  const { level: bare, lifted } = liftAll(ground);
+  const own = withoutExtensions(ground, command, bare) as FloorCommand;
+  if (own.type === "updateExtension") return runOn(document, own, ids);
+  const result = runOn(replaceLevel(document, 0, bare), own, ids);
+  if (!result.ok) {
+    // Something put away behind an extension can't be seen, so it gives way rather than stop the edit.
+    const without = forgetCovered(ground, new Set(result.issues.flatMap((i) => i.entityIds)));
+    return without === ground ? result : runLifted(replaceLevel(document, 0, without), command, new IdSource(command.idPrefix, document));
+  }
+  if (!result.changed) return unchanged(document);
+  const level = placeAll(result.document.levels[0], lifted, ids, result.document.levels.length > 1);
+  const next = replaceLevel(result.document, 0, level);
+  const issues = [...validateLevel(level), ...validateStack(next)];
+  if (issues.length) return { ok: false, issues };
+  const pinned = pinnedRoomChanges(ground, level, { furniture: false });
+  if (pinned.length) return { ok: false, issues: pinned.map((p) => ({ code: "room-pinned", message: pinnedMessage(p.name), entityIds: [p.roomId] })) };
+  return { ok: true, document: next, createdIds: ids.created, changed: true };
+}
+
+function runOn(document: PlanDocument, command: FloorCommand, ids: IdSource): CommandResult {
   const edit = transform(document, command, ids);
   if (edit.document === document) return unchanged(document);
 
@@ -72,6 +104,8 @@ interface Edit {
   target: number;
   /** Floors built afresh: their rooms start over rather than following the old ones. */
   fresh: Set<Id>;
+  /** The edit already says which room is which and where everything on the walls went. */
+  whole?: boolean;
 }
 
 /** The entity a command names, whose floor it acts on. */
@@ -83,7 +117,13 @@ function namedEntity(command: PlanCommand): Id | null | undefined {
     case "updateWall":
     case "deleteWall":
     case "setRearWall":
+    case "setWingRoof":
       return command.wallId;
+    case "addExtension":
+      return command.extension?.wallId;
+    case "updateExtension":
+    case "deleteExtension":
+      return command.extensionId;
     case "setWallFinish":
       return Array.isArray(command.wallIds) ? command.wallIds[0] : null;
     case "addElement":
@@ -238,6 +278,22 @@ function transform(document: PlanDocument, command: FloorCommand, ids: IdSource)
     case "deleteElement":
       next = deleteElement(level, command.elementId);
       break;
+    case "addExtension":
+    case "updateExtension":
+    case "deleteExtension": {
+      if (index > 0) fail("invalid-value", "Extensions stand on the ground floor.");
+      const elsewhere = new Set(document.levels.slice(1).flatMap((l) => Object.values(l.rooms).map((r) => r.name)));
+      next =
+        command.type === "addExtension"
+          ? addExtension(level, command.extension, ids, !place.top, elsewhere)
+          : command.type === "updateExtension"
+            ? updateExtension(level, command.extensionId, command.changes, ids, !place.top)
+            : deleteExtension(level, command.extensionId);
+      return next === level ? { document, target: index, fresh } : { document: replaceLevel(document, index, next), target: index, fresh, whole: true };
+    }
+    case "setWingRoof":
+      next = setWingRoof(level, command.wallId, command.roof);
+      break;
     default: {
       const unknown: never = command;
       fail("invalid-value", `Unknown command ${(unknown as { type: string }).type}.`);
@@ -261,7 +317,7 @@ function settle(before: PlanDocument, edit: Edit, ids: IdSource): Settled {
     const previous = before.levels.find((l) => l.id === level.id) ?? null;
     if (previous === level) continue;
     const elsewhere = after.levels.length > 1 ? after.levels.filter((_, j) => j !== i).flatMap((l) => Object.values(l.rooms).map((r) => r.name)) : [];
-    const result = settleLevel(edit.fresh.has(level.id) ? null : previous, previous, level, ids, elsewhere);
+    const result = settleLevel(edit.fresh.has(level.id) ? null : previous, previous, level, ids, elsewhere, edit.whole);
     if (!result.ok) return { ok: false, issues: i === edit.target ? result.issues : onFloorIssues(i, result.issues) };
     document = replaceLevel(document, i, result.level);
   }
@@ -270,7 +326,7 @@ function settle(before: PlanDocument, edit: Edit, ids: IdSource): Settled {
 
 type SettledLevel = { ok: true; level: Level } | { ok: false; issues: PlanIssue[] };
 
-function settleLevel(reconcileFrom: Level | null, previous: Level | null, level: Level, ids: IdSource, namesElsewhere: readonly string[]): SettledLevel {
+function settleLevel(reconcileFrom: Level | null, previous: Level | null, level: Level, ids: IdSource, namesElsewhere: readonly string[], whole = false): SettledLevel {
   let next = level;
   const geometry = deriveLevelGeometry(next);
   const structural = validateLevelStructure(next, geometry);
@@ -281,9 +337,10 @@ function settleLevel(reconcileFrom: Level | null, previous: Level | null, level:
     next.walls !== reconcileFrom.walls ||
     next.vertices !== reconcileFrom.vertices ||
     next.envelope !== reconcileFrom.envelope;
-  if (geometryChanged) next = reconcileRooms(reconcileFrom, next, ids, namesElsewhere);
+  if (geometryChanged && !whole) next = reconcileRooms(reconcileFrom, next, ids, namesElsewhere);
   // Porches, chimneys and dormers keep their place on the walls that moved or split.
-  if (geometryChanged && previous) next = followElements(previous, next);
+  if (geometryChanged && !whole && previous) next = followElements(previous, next);
+  if (geometryChanged) next = pruneWingRoofs(next);
 
   const semantic = validateLevelSemantics(next, geometry);
   if (semantic.length) return { ok: false, issues: semantic };

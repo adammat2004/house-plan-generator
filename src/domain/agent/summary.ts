@@ -2,6 +2,7 @@ import type { HouseBrief } from "../brief/schema";
 import { roomBounds, roomConnections, roomRegion } from "../design/analysis";
 import { storeyName } from "../plan/levels";
 import { exteriorSummary } from "./exteriorTools";
+import { insideSummary } from "./roomTools";
 import type { Id, PlanDocument } from "../plan/types";
 import type { AgentContext } from "./request";
 import { effectiveRoofPitch } from "../project/exterior";
@@ -29,6 +30,7 @@ export function planSummary(document: PlanDocument, brief: HouseBrief, selectedR
         widthM: b ? round1(b.maxX - b.minX) : null,
         depthM: b ? round1(b.maxY - b.minY) : null,
         ...(room.locked ? { pinned: true } : {}),
+        ...insideSummary(level, room.id),
         openings: roomConnections(level, room.id).map((c) => ({
           id: c.openingId,
           kind: c.kind,
@@ -46,7 +48,7 @@ export function planSummary(document: PlanDocument, brief: HouseBrief, selectedR
     floors,
     selectedRoom: selected ? { id: selected.id, name: selected.name } : null,
     // "This wall", "here": what the user is looking at in the workspace.
-    ...(context ? { workingOn: { tab: context.tab, ...(context.focus ? { picked: context.focus } : {}) } } : {}),
+    ...(context ? { workingOn: { tab: context.tab, ...(context.focus ? { picked: context.focus } : {}), ...(context.marked ? { markedOnWall: context.marked } : {}) } } : {}),
     brief: { bedrooms: brief.bedrooms, bathrooms: brief.bathrooms, storeys: brief.storeys ?? 1 },
   };
 }

@@ -1,11 +1,11 @@
 import { LIMITS } from "../../plan/defaults";
-import { CIRCULATION_KINDS, EXTERNAL_WALL_PREFERENCES, FLOOR_MATERIALS, INTERIOR_STYLES, ROOM_TYPES, PAINT_COLOURS } from "../../plan/schema";
+import { CIRCULATION_KINDS, EXTERNAL_WALL_PREFERENCES, FLOOR_MATERIALS, FLOOR_TONES, INTERIOR_STYLES, ROOM_TYPES, PAINT_COLOURS } from "../../plan/schema";
 import type { Id, Level, Room } from "../../plan/types";
 import { fail } from "../ops";
 import type { RoomChanges } from "../types";
 
 const MAX_AREA = 10_000;
-type OptionalKey = "targetArea" | "minArea" | "maxArea" | "floorMaterial" | "wallColour" | "interiorStyle" | "externalWall" | "locked" | "circulation";
+type OptionalKey = "targetArea" | "minArea" | "maxArea" | "floorMaterial" | "floorTone" | "wallColour" | "interiorStyle" | "externalWall" | "locked" | "circulation";
 
 export function updateRoom(level: Level, roomId: Id, changes: RoomChanges): Level {
   const room = level.rooms[roomId];
@@ -40,6 +40,8 @@ export function updateRoom(level: Level, roomId: Id, changes: RoomChanges): Leve
     fail("invalid-value", "Unknown floor material.", [roomId]);
   }
   setOptional("floorMaterial", changes.floorMaterial);
+  if (changes.floorTone != null && !(FLOOR_TONES as readonly string[]).includes(changes.floorTone)) fail("invalid-value", "Unknown floor shade.", [roomId]);
+  setOptional("floorTone", changes.floorTone);
   if (changes.wallColour != null && !(PAINT_COLOURS as readonly string[]).includes(changes.wallColour)) fail("invalid-value", "Unknown wall colour.", [roomId]);
   setOptional("wallColour", changes.wallColour);
   if (changes.interiorStyle != null && !(INTERIOR_STYLES as readonly string[]).includes(changes.interiorStyle)) fail("invalid-value", "Unknown interior style.", [roomId]);

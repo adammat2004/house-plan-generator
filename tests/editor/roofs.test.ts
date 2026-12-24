@@ -137,7 +137,7 @@ describe("pitched roofs", () => {
     // No roof in a cutaway, whatever its shape.
     expect(buildHouseModel(lvl, { ...options, roofForm: "hipped", cutaway: true }).roofs).toBeUndefined();
     // A house of one floor is the same model either way.
-    expect(buildBuildingModel({ schemaVersion: 8, id: "d", name: "d", units: "m", levels: [lvl] }, { ...options, roofForm: "hipped" }).roofs).toHaveLength(3);
+    expect(buildBuildingModel({ schemaVersion: 11, id: "d", name: "d", units: "m", levels: [lvl] }, { ...options, roofForm: "hipped" }).roofs).toHaveLength(3);
   });
 
   it("gables a rectangle along its length, with eaves on the long sides and flush gable ends", () => {
@@ -177,7 +177,7 @@ describe("pitched roofs", () => {
     const gabled = buildHouseModel(lvl, options);
     expect(gabled.roofs?.every((p) => p.gable)).toBe(true);
     expect(gabled.boxes.some((b) => b.kind === "parapet")).toBe(false);
-    expect(buildBuildingModel({ schemaVersion: 8, id: "d", name: "d", units: "m", levels: [lvl] }, options).roofs?.length).toBe(gabled.roofs?.length);
+    expect(buildBuildingModel({ schemaVersion: 11, id: "d", name: "d", units: "m", levels: [lvl] }, options).roofs?.length).toBe(gabled.roofs?.length);
   });
 
   it("merges faces whose outlines carry float noise from the overhang, without failing", () => {

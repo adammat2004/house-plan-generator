@@ -1,18 +1,20 @@
 import { z } from "zod";
 import { applyCommand, type PlanCommand } from "../commands";
-import { ELEMENT_LABEL, ELEMENT_LIMITS, ELEMENT_ROOFS, EXTERIOR_FINISH_LABEL, EXTERIOR_FINISHES, takesWallColour, WALL_COLOURS, WINDOW_STYLE_LABEL, WINDOW_STYLES } from "../exterior/catalog";
+import { ELEMENT_LABEL, BAY, ELEMENT_LIMITS, ELEMENT_ROOFS, EXTENSION_LIMITS, EXTERIOR_FINISH_LABEL, EXTERIOR_FINISHES, ROOF_FINISHES, SECTION_ROOF_FINISHES, SECTION_ROOF_FORMS, SECTION_ROOF_LABEL, takesWallColour, WALL_COLOURS, WINDOW_STYLE_LABEL, WINDOW_STYLES } from "../exterior/catalog";
+import { extensionById, extensionParts, extensionReach, extensionSetback, extensionWallIds, wingsOf } from "../exterior/extensions";
 import { compassSide, rearSideOf } from "../exterior/facing";
 import { deriveLevelGeometry } from "../geometry/derive";
 import { analyzeEnvelope, type EnvelopeSide } from "../geometry/envelope";
 import { roundToPrecision } from "../geometry/numeric";
 import { storeyName } from "../plan/levels";
-import type { ElementKind, Id, Level, NewElement, PlanDocument } from "../plan/types";
+import type { ElementKind, Id, Level, NewElement, PlanDocument, SectionRoof } from "../plan/types";
 import type { AgentTool, ToolOutcome } from "./types";
 
 /**
  * The assistant's exterior tools: wall finishes, window styles, porches,
- * chimneys and dormers. Like the plan tools they name sides and floors,
- * never coordinates, and run the domain's own commands.
+ * chimneys, dormers, extensions and the roofs of wings. Like the plan tools they name sides and floors,
+ * never coordinates (except to fill a rectangle the user drew, whose
+ * measurements come in the summary), and run the domain's own commands.
  */
 
 const SIDES = ["north", "south", "east", "west"] as const;
@@ -20,6 +22,7 @@ const sideSchema = z.enum(SIDES).describe("A side of the house as drawn on the p
 const floorSchema = z.number().int().min(0).max(2).describe("0 is the ground floor, 1 the first floor, 2 the second.");
 
 const fail = (code: string, message: string): ToolOutcome => ({ ok: false, code, message });
+const round1 = (v: number) => Math.round(v * 10) / 10;
 const m = (v: number) => v.toFixed(1);
 function tool<S extends z.ZodType>(definition: AgentTool<S>): AgentTool {
   return definition as unknown as AgentTool;
@@ -115,14 +118,18 @@ const setWindowStyle = tool({
 export function addOn(document: PlanDocument, idPrefix: string, levelIndex: number, kind: ElementKind, side: EnvelopeSide, make: (wallId: Id, offset: number) => NewElement, width: number, onDoor: boolean): ToolOutcome {
   const level = document.levels[levelIndex];
   const axes = deriveLevelGeometry(level).axes;
-  for (const wallId of wallsFacing(level, side)) {
+  // The wall with the door first, and an extension's own walls last.
+  const extended = extensionWallIds(level);
+  const doorOn = (id: Id) => Object.values(level.openings).find((o) => o.wallId === id && o.kind === "door" && !o.garage);
+  const rank = (id: Id) => (extended.has(id) ? 2 : 0) + (onDoor && !doorOn(id) ? 1 : 0);
+  for (const wallId of [...wallsFacing(level, side)].sort((a, b) => rank(a) - rank(b))) {
     const axis = axes.get(wallId)!;
     if (axis.length < width) continue;
     const taken: Array<readonly [number, number]> = Object.values(level.elements ?? {})
       .filter((e) => e.wallId === wallId && (e.kind === "dormer") === (kind === "dormer"))
       .map((e) => [e.offset, e.offset + e.width] as const);
     if (kind === "chimney") for (const o of Object.values(level.openings)) if (o.wallId === wallId) taken.push([o.offset, o.offset + o.width]);
-    const door = onDoor ? Object.values(level.openings).find((o) => o.wallId === wallId && o.kind === "door") : undefined;
+    const door = onDoor ? doorOn(wallId) : undefined;
     const offset = fitOn(axis.length, width, door ? door.offset + door.width / 2 : axis.length / 2, taken);
     if (offset === null) continue;
     const result = runAll(document, [{ type: "addElement", levelId: level.id, element: make(wallId, offset) }], idPrefix);
@@ -170,7 +177,8 @@ const addDormers = tool({
 /** Adds `n` dormers spaced evenly along the longest wall facing a side of the top floor. */
 export function addDormersOn(document: PlanDocument, idPrefix: string, side: EnvelopeSide, n: number, width: number, roof: (typeof ELEMENT_ROOFS)[number]): ToolOutcome {
   const level = document.levels[document.levels.length - 1];
-  const wallId = wallsFacing(level, side)[0];
+  const extended = extensionWallIds(level);
+  const wallId = wallsFacing(level, side).find((id) => !extended.has(id));
   if (!wallId) return fail("not-found", `No outside wall faces ${side}.`);
   const axis = deriveLevelGeometry(level).axes.get(wallId)!;
   const gap = (axis.length - n * width) / (n + 1);
@@ -185,6 +193,51 @@ export function addDormersOn(document: PlanDocument, idPrefix: string, side: Env
   return { ok: true, kind: "change", document: result.document, summary: `Added ${n} ${m(width)} m dormer${n > 1 ? "s" : ""} on the ${side} side of the roof.`, roomIds: [] };
 }
 
+/**
+ * Fills a rectangle the user drew on an outside wall (workingOn.markedOnWall
+ * in the summary): a window of exactly that size, a door standing on the
+ * floor, or a porch or chimney as wide as it.
+ */
+const fillMarkedArea = tool({
+  name: "fill_marked_area",
+  description:
+    "Put something in the rectangle the user drew on an outside wall (workingOn.markedOnWall in the summary; copy its wallId and measurements). A window takes the rectangle exactly; a door stands on the floor and is as tall as the rectangle's top; a porch or chimney (ground floor only) is as wide as it. Use this when the user says 'here' or 'this area' after marking the wall.",
+  input: z.object({
+    wallId: z.string().min(1),
+    fromM: z.number().min(0),
+    toM: z.number().min(0),
+    bottomM: z.number().min(0),
+    topM: z.number().min(0),
+    what: z.enum(["window", "bay_window", "door", "garage_door", "porch", "chimney"]),
+    style: z.enum(WINDOW_STYLES).optional().describe("For a window: how it's divided."),
+  }),
+  run({ document, idPrefix }, { wallId, fromM, toM, bottomM, topM, what, style }) {
+    const level = document.levels.find((l) => l.walls[wallId]);
+    if (!level || level.walls[wallId].role !== "external") return fail("not-found", `There is no outside wall with id "${wallId}".`);
+    const width = roundToPrecision(toM - fromM);
+    if (width < 0.3 || topM - bottomM < 0.3) return fail("too-small", "The marked area is too small for that.");
+    let command: PlanCommand;
+    if (what === "bay_window") {
+      const w = Math.max(width, BAY.width.min);
+      command = { type: "addOpening", opening: { id: `${idPrefix}mark`, kind: "window", wallId, offset: roundToPrecision(Math.max(0, fromM + (width - w) / 2)), width: w, height: roundToPrecision(topM - bottomM), sillHeight: roundToPrecision(bottomM), bay: true, ...(style && style !== "casement" ? { style } : {}) } };
+    } else if (what === "garage_door") {
+      command = { type: "addOpening", opening: { id: `${idPrefix}mark`, kind: "door", wallId, offset: roundToPrecision(fromM), width, height: roundToPrecision(Math.max(topM, 1.9)), hinge: "start", swingSide: "left", garage: true } };
+    } else if (what === "window") {
+      command = { type: "addOpening", opening: { id: `${idPrefix}mark`, kind: "window", wallId, offset: roundToPrecision(fromM), width, height: roundToPrecision(topM - bottomM), sillHeight: roundToPrecision(bottomM), ...(style && style !== "casement" ? { style } : {}) } };
+    } else if (what === "door") {
+      command = { type: "addOpening", opening: { id: `${idPrefix}mark`, kind: "door", wallId, offset: roundToPrecision(fromM), width, height: roundToPrecision(Math.max(topM, 1.9)), hinge: "start", swingSide: "left" } };
+    } else {
+      const limits = ELEMENT_LIMITS[what].width;
+      const w = Math.min(Math.max(width, limits.min), limits.max);
+      const offset = roundToPrecision(Math.max(0, fromM + (width - w) / 2));
+      command = { type: "addElement", element: what === "porch" ? { kind: "porch", wallId, offset, width: w, depth: ELEMENT_LIMITS.porch.depth.default, roof: "gabled" } : { kind: "chimney", wallId, offset, width: w, depth: ELEMENT_LIMITS.chimney.depth.default } };
+    }
+    const result = runAll(document, [command], idPrefix);
+    if (!result.ok) return result;
+    return { ok: true, kind: "change", document: result.document, summary: `Put a ${m(width)} m ${what.replace("_", " ")} in the marked area.`, roomIds: [] };
+  },
+});
+
 const removeElement = tool({
   name: "remove_exterior_element",
   description: "Remove a porch, chimney or dormer by its id (listed under each floor's exterior in the plan summary).",
@@ -198,7 +251,127 @@ const removeElement = tool({
   },
 });
 
-export const exteriorTools: AgentTool[] = [setWallFinish, setWindowStyle, addPorch, addChimney, addDormers, removeElement];
+const lengthSchema = (l: { min: number; max: number }) => z.number().min(l.min).max(l.max).optional();
+const sectionRoofInput = {
+  roof: z.enum(SECTION_ROOF_FORMS).optional().describe("flat, lean_to (one slope down from the house), gabled or hipped."),
+  pitch: z.number().min(5).max(50).optional().describe("Degrees; leave out for the usual pitch."),
+  covering: z.enum(ROOF_FINISHES).optional().describe("Membrane only lies flat; slate, tile and shingle only slope; zinc does both. Leave out to match the house."),
+};
+/** A section's roof as asked for, on top of what it has; a covering that can't go on the shape is refused rather than dropped. */
+function sectionRoof(now: SectionRoof, ask: { roof?: SectionRoof["form"]; pitch?: number; covering?: SectionRoof["finish"] }): SectionRoof | string {
+  const form = ask.roof ?? now.form;
+  const kept = now.finish && SECTION_ROOF_FINISHES[form].includes(now.finish) ? now.finish : undefined;
+  if (ask.covering && !SECTION_ROOF_FINISHES[form].includes(ask.covering)) return `A ${SECTION_ROOF_LABEL[form].toLowerCase()} roof can be covered in ${SECTION_ROOF_FINISHES[form].join(", ")}.`;
+  if (ask.pitch !== undefined && form === "flat") return "A flat roof has no pitch.";
+  const pitch = ask.pitch ?? (form === now.form ? now.pitch : undefined);
+  const finish = ask.covering ?? kept;
+  return { form, ...(pitch !== undefined ? { pitch } : {}), ...(finish ? { finish } : {}) };
+}
+const place = z.enum(["left", "centre", "right"]).describe("Where along the wall, seen from outside facing it.");
+const offsetFor = (where: "left" | "centre" | "right", min: number, max: number, width: number) => roundToPrecision(where === "left" ? min : where === "right" ? max - width : (min + max - width) / 2);
+const sizeWords = (level: Level, id: Id) => {
+  const x = extensionById(level, id)!;
+  return `${m(x.width)} × ${m(x.depth)} m`;
+};
+
+const addExtensionTool = tool({
+  name: "add_extension",
+  description:
+    "Build a single-storey extension: one new room standing out from an outside wall of the ground floor, open to the house through a door, with its own glazing and its own roof. Doors, windows and porches it covers on the house come back if it's moved or removed.",
+  input: z.object({ side: sideSchema, widthM: lengthSchema(EXTENSION_LIMITS.width), depthM: lengthSchema(EXTENSION_LIMITS.depth), heightM: lengthSchema(EXTENSION_LIMITS.height).describe("To the top of its walls; the house's ceiling height if left out."), place: place.optional(), ...sectionRoofInput, finish: z.enum(EXTERIOR_FINISHES).optional().describe("Its walls, when not the house's own.") }),
+  run({ document, idPrefix }, { side, widthM, depthM, heightM, place: where, finish, ...ask }) {
+    const ground = document.levels[0];
+    const roof = sectionRoof({ form: "flat" }, ask);
+    if (typeof roof === "string") return fail("invalid", roof);
+    const own = extensionWallIds(ground);
+    const axes = deriveLevelGeometry(ground).axes;
+    let why = `No outside wall faces ${side}.`;
+    for (const wallId of wallsFacing(ground, side)) {
+      if (own.has(wallId)) continue;
+      const axis = axes.get(wallId)!;
+      const gap = extensionSetback(axis.wall.thickness) - axis.wall.thickness / 2;
+      const width = widthM ?? Math.max(EXTENSION_LIMITS.width.min, Math.min(EXTENSION_LIMITS.width.default, axis.length - 2 * gap));
+      const id = `${idPrefix}extension`;
+      const result = runAll(document, [{ type: "addExtension", extension: { id, wallId, width: roundToPrecision(width), offset: offsetFor(where ?? "centre", gap, axis.length - gap, width), roof, ...(depthM ? { depth: depthM } : {}), ...(heightM ? { height: heightM } : {}), ...(finish ? { finish } : {}) } }], idPrefix);
+      if (!result.ok) {
+        why = result.message;
+        continue;
+      }
+      const made = result.document.levels[0];
+      return { ok: true, kind: "change", document: result.document, summary: `Added a ${sizeWords(made, id)} extension on the ${side} side with a ${SECTION_ROOF_LABEL[roof.form].toLowerCase()} roof.`, roomIds: [made.extensions![id].roomId] };
+    }
+    return fail("no-space", why);
+  },
+});
+
+const updateExtensionTool = tool({
+  name: "update_extension",
+  description: "Resize an extension, slide it along its wall, move it to another side of the house, or change its roof or its walls' finish. Takes its id from the ground floor's outside in the summary. Only give what should change.",
+  input: z.object({ extensionId: z.string().min(1), widthM: lengthSchema(EXTENSION_LIMITS.width), depthM: lengthSchema(EXTENSION_LIMITS.depth), heightM: lengthSchema(EXTENSION_LIMITS.height), side: sideSchema.optional(), place: place.optional(), ...sectionRoofInput, finish: z.enum([...EXTERIOR_FINISHES, "house"]).optional() }),
+  run({ document, idPrefix }, { extensionId, widthM, depthM, heightM, side, place: where, finish, ...ask }) {
+    const ground = document.levels[0];
+    const x = extensionById(ground, extensionId);
+    if (!x) return fail("not-found", `There is no extension with id "${extensionId}".`);
+    const roof = sectionRoof(x.extension.roof, ask);
+    if (typeof roof === "string") return fail("invalid", roof);
+    const width = widthM ?? x.width;
+    const base = { width, ...(depthM ? { depth: depthM } : {}), ...(heightM ? { height: heightM } : {}), roof };
+    const faced: PlanCommand[] = finish ? [{ type: "setWallFinish", wallIds: [x.sideAId, x.frontWallId, x.sideBId], finish: finish === "house" ? null : finish }] : [];
+    const attempts: PlanCommand[] = [];
+    if (side && side !== x.facing) {
+      const own = extensionWallIds(ground);
+      const axes = deriveLevelGeometry(ground).axes;
+      for (const wallId of wallsFacing(ground, side)) {
+        if (own.has(wallId)) continue;
+        const axis = axes.get(wallId)!;
+        const gap = extensionSetback(axis.wall.thickness) - axis.wall.thickness / 2;
+        attempts.push({ type: "updateExtension", extensionId, changes: { ...base, wallId, offset: offsetFor(where ?? "centre", gap, axis.length - gap, width) } });
+      }
+      if (!attempts.length) return fail("not-found", `No outside wall faces ${side}.`);
+    } else {
+      const { min, max } = extensionReach(ground, x);
+      attempts.push({ type: "updateExtension", extensionId, changes: { ...base, ...(where ? { offset: offsetFor(where, min, max, width) } : {}) } });
+    }
+    let result: Ran | null = null;
+    for (const command of attempts) {
+      result = runAll(document, [command, ...faced], idPrefix);
+      if (result.ok) break;
+    }
+    if (!result!.ok) return result!;
+    if (result!.document === document) return fail("no-change", "The extension is already like that.");
+    const made = result!.document.levels[0];
+    return { ok: true, kind: "change", document: result!.document, summary: `Changed the extension: ${sizeWords(made, extensionId)} on the ${extensionById(made, extensionId)!.facing} side, ${SECTION_ROOF_LABEL[roof.form].toLowerCase()} roof.`, roomIds: [x.extension.roomId] };
+  },
+});
+
+const removeExtensionTool = tool({
+  name: "remove_extension",
+  description: "Take an extension off the house by its id, room and all. The house wall behind comes back as it was.",
+  input: z.object({ extensionId: z.string().min(1) }),
+  run({ document, idPrefix }, { extensionId }) {
+    if (!document.levels[0].extensions?.[extensionId]) return fail("not-found", `There is no extension with id "${extensionId}".`);
+    const result = runAll(document, [{ type: "deleteExtension", extensionId }], idPrefix);
+    if (!result.ok) return result;
+    return { ok: true, kind: "change", document: result.document, summary: "Removed the extension.", roomIds: [] };
+  },
+});
+
+const setWingRoofTool = tool({
+  name: "set_wing_roof",
+  description: "Give one wing of an L, T or U-shaped house a roof of its own, different from the main roof, or put it back under the main roof. Wings and their ids are listed in each floor's outside in the summary; a rectangular house has none.",
+  input: z.object({ wingId: z.string().min(1), roof: z.enum([...SECTION_ROOF_FORMS, "house"]), pitch: sectionRoofInput.pitch, covering: sectionRoofInput.covering }),
+  run({ document, idPrefix }, { wingId, roof, pitch, covering }) {
+    const level = document.levels.find((l) => wingsOf(l).some((w) => w.wallId === wingId));
+    if (!level) return fail("not-found", `There is no wing with id "${wingId}".`);
+    const next = roof === "house" ? null : sectionRoof(level.wingRoofs?.[wingId] ?? { form: roof }, { roof, pitch, covering });
+    if (typeof next === "string") return fail("invalid", next);
+    const result = runAll(document, [{ type: "setWingRoof", wallId: wingId, roof: next }], idPrefix);
+    if (!result.ok) return result;
+    return { ok: true, kind: "change", document: result.document, summary: next ? `Gave the wing its own ${SECTION_ROOF_LABEL[next.form].toLowerCase()} roof.` : "Put the wing back under the main roof.", roomIds: [] };
+  },
+});
+
+export const exteriorTools: AgentTool[] = [setWallFinish, setWindowStyle, addPorch, addChimney, addDormers, addExtensionTool, updateExtensionTool, removeExtensionTool, setWingRoofTool, fillMarkedArea, removeElement];
 
 /** What the model sees of a floor's outside: finishes that differ from the house's, window styles, and elements with their ids. */
 export function exteriorSummary(level: Level) {
@@ -210,5 +383,14 @@ export function exteriorSummary(level: Level) {
   const windows: Record<string, number> = {};
   for (const o of Object.values(level.openings)) if (o.kind === "window") windows[`${o.style ?? "casement"}${o.shutters ? " with shutters" : ""}`] = (windows[`${o.style ?? "casement"}${o.shutters ? " with shutters" : ""}`] ?? 0) + 1;
   const elements = Object.values(level.elements ?? {}).map((e) => ({ id: e.id, kind: e.kind, side: sideOf(e.wallId), widthM: Math.round(e.width * 10) / 10 }));
-  return { ...(finishes.length ? { wallFinishes: finishes } : {}), windowStyles: windows, ...(elements.length ? { elements } : {}) };
+  const roofWords = (r: SectionRoof) => ({ roof: r.form, ...(r.pitch !== undefined ? { pitch: r.pitch } : {}), ...(r.finish ? { covering: r.finish } : {}) });
+  const extensions = extensionParts(level).map((x) => ({ id: x.extension.id, side: x.facing, roomId: x.extension.roomId, widthM: round1(x.width), depthM: round1(x.depth), heightM: round1(x.height), ...roofWords(x.extension.roof) }));
+  const wings = wingsOf(level).map((w) => ({ id: w.wallId, reaches: w.facing, ...(level.wingRoofs?.[w.wallId] ? roofWords(level.wingRoofs[w.wallId]) : { roof: "house" }) }));
+  return {
+    ...(finishes.length ? { wallFinishes: finishes } : {}),
+    windowStyles: windows,
+    ...(elements.length ? { elements } : {}),
+    ...(extensions.length ? { extensions } : {}),
+    ...(wings.length ? { wings } : {}),
+  };
 }
