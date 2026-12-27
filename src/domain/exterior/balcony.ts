@@ -70,7 +70,8 @@ export function balconyCommands(document: PlanDocument, balcony: NewBalcony, pre
     const under = on.filter((o) => o.offset < offset + width && o.offset + o.width > offset);
     const window = under[0];
     if (under.length > 1 || (window && window.kind !== "window")) return null;
-    const door: Opening = { id: `${prefix}door`, kind: "door", wallId: wall.id, offset, width, height, hinge: "start", swingSide: "left" };
+    // Opens out onto the balcony, so it takes no floor from the room.
+    const door: Opening = { id: `${prefix}door`, kind: "door", wallId: wall.id, offset, width, height, hinge: "start", swingSide: "right" };
     let instead: NonNullable<Balcony["door"]>["instead"];
     if (window?.kind === "window") {
       const { wallId: _wall, ...rest } = window;

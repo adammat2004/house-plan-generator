@@ -11,6 +11,7 @@ import { roundToPrecision } from "../geometry/numeric";
 import { storeyName } from "../plan/levels";
 import type { Balcony, ElementKind, Id, Level, NewElement, PlanDocument, SectionRoof } from "../plan/types";
 import type { Appearance } from "../project/schema";
+import { withKnockOns } from "./knockOns";
 import type { AgentTool, ToolOutcome } from "./types";
 
 /**
@@ -409,7 +410,7 @@ const setWingRoofTool = tool({
   },
 });
 
-export const exteriorTools: AgentTool[] = [setWallFinish, setWindowStyle, addPorch, addChimney, addDormers, addExtensionTool, updateExtensionTool, removeExtensionTool, setWingRoofTool, fillMarkedArea, removeElement];
+export const exteriorTools: AgentTool[] = [setWallFinish, setWindowStyle, addPorch, addChimney, addDormers, withKnockOns(addExtensionTool), withKnockOns(updateExtensionTool), withKnockOns(removeExtensionTool, { allowLoss: true }), setWingRoofTool, withKnockOns(fillMarkedArea), removeElement];
 
 /** What the model sees of a floor's outside: finishes that differ from the house's, window styles, and elements with their ids. */
 export function exteriorSummary(level: Level) {
