@@ -93,12 +93,17 @@ export function carryGarden(from: PlanDocument, current: () => PlanDocument, run
       return typeof spot === "string" || !garageFronts(current().levels[0]).length ? null : ({ ...rest, ...spot } as NewGround);
     };
     const tries = ledToGarage ? [toGarage, same, () => usual()] : against ? [() => usual(side), same] : [same, () => usual(side), () => usual()];
-    const put = tries.some((find) => {
+    let put: NewGround | undefined;
+    for (const find of tries) {
       const ground = find();
-      return !!ground && run([{ type: "addGround", ground }]);
-    });
+      if (!ground || !run([{ type: "addGround", ground }])) continue;
+      put = ground;
+      break;
+    }
     const label = g.kind === "garage" ? "detached garage" : GROUND_LABEL[g.kind].toLowerCase();
-    if (put) kept.push(`the ${label}`);
+    // A drive to a garage is at least as wide as the garage, which may be wider than it was.
+    const resized = put && Math.abs(put.width - g.width) > 0.05 ? ` (now ${put.width.toFixed(1)} m wide, from ${g.width.toFixed(1)} m)` : "";
+    if (put) kept.push(`the ${label}${resized}`);
     else lost.push(`the ${label} (there's no room for it round the new house)`);
   }
   return { kept: [...new Set(kept)], lost };
