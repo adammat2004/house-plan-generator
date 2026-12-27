@@ -41,7 +41,9 @@ export interface Box {
     | "furniture"
     | "slab"
     | "stair"
+    /** One bar or rail of a balcony; and a whole rail round a stairwell, drawn with its uprights. */
     | "balustrade"
+    | "stair_rail"
     /** Porch floors. */
     | "deck"
     /** Posts and beams, in the frames' colour. */

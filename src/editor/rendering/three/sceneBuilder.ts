@@ -787,7 +787,7 @@ function boxMesh(
     furniture: (tone: FurnitureTone, style?: InteriorStyle, own?: Pick<Box, "colour" | "roughness">) => THREE.Material;
   },
 ): THREE.Mesh {
-  const geometry = box.kind === "balustrade" ? railGeometry(box) : new THREE.BoxGeometry(box.length, box.height, box.depth);
+  const geometry = box.kind === "stair_rail" ? railGeometry(box) : new THREE.BoxGeometry(box.length, box.height, box.depth);
   if (box.taper) {
     const at = geometry.attributes.position;
     for (let i = 0; i < at.count; i++) if (at.getZ(i) > 0) at.setX(i, at.getX(i) - Math.sign(at.getX(i)) * box.taper);
@@ -843,7 +843,7 @@ function boxMesh(
     textured = m.exterior;
   }
   else if (box.kind === "stair") material = [m.riser, m.riser, m.stair, m.riser, m.riser, m.riser];
-  else if (box.kind === "balustrade") material = m.frame;
+  else if (box.kind === "balustrade" || box.kind === "stair_rail") material = m.frame;
   else if (box.kind === "glass") material = glassFaces(box, m.glass, m.outerGlass);
   else if (box.kind === "frame") material = m.frame;
   else if (box.kind === "door") material = box.wallId && m.outsideWalls?.has(box.wallId) ? m.frontDoor : m.door;
