@@ -69,12 +69,36 @@ export function addGarageOn(document: PlanDocument, idPrefix: string, side: "lef
         why = "it would cover a room's only window";
         continue;
       }
+      if (wayBlocked(made, id, front)) {
+        why = `the rest of the house would stand in front of its door on the ${side}`;
+        continue;
+      }
       const finished = fitOut(put.document, id, front, doorWidth, `${idPrefix}b-`);
       if (finished) return { ok: true, document: finished, roomId: parts.extension.roomId };
       why = "its door doesn't fit";
     }
   }
   return { ok: false, message: why };
+}
+
+/** Whether part of the house stands between a garage's street side and the street, so no car could reach its door. */
+function wayBlocked(level: Level, id: Id, front: EnvelopeSide): boolean {
+  const parts = extensionById(level, id)!;
+  const axes = deriveLevelGeometry(level).axes;
+  const out = OUT[front];
+  /** How far a wall reaches towards the street, and what it spans across it. */
+  const span = (wallId: Id) => {
+    const { start, end } = axes.get(wallId)!;
+    const across = [start, end].map((p) => p.x * out.y + p.y * out.x);
+    const reach = [start, end].map((p) => p.x * out.x + p.y * out.y);
+    return { lo: Math.min(...across), hi: Math.max(...across), near: Math.min(...reach), far: Math.max(...reach) };
+  };
+  const street = [parts.sideAId, parts.sideBId].map(span).reduce((a, b) => (b.far > a.far ? b : a));
+  const edge = 0.3;
+  return level.envelope.wallIds.some((wallId) => {
+    const wall = span(wallId);
+    return wall.near > street.far + edge && wall.lo < street.hi - edge && wall.hi > street.lo + edge;
+  });
 }
 
 /** The new room made a garage: its garden-room glazing out, a garage door in on the street side. */
