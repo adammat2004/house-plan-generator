@@ -118,6 +118,7 @@ function AssistantChat({ mode, reach }: { mode: Mode; reach: Reach }) {
   return (
     <>
       <div className="chat-log" ref={log} aria-live="polite" data-testid="assistant-log">
+        <Opening />
         {reach !== "open" && <NeedsPlan reach={reach} />}
         {reach === "open" && !turns.length && <p className="ai-note chat-intro">{INTRO[mode]}</p>}
         {turns.map((turn) => (
@@ -158,6 +159,7 @@ function QuickChat({ mode, reach }: { mode: Mode; reach: Reach }) {
           </p>
           <p className="ai-note">It can change rooms on the plan. Exterior and interior changes need the assistant.</p>
         </div>
+        <Opening />
         {reach !== "open" && <NeedsPlan reach={reach} />}
         {reach === "open" && !chat.length && (
           <p className="ai-summary" data-testid="ai-summary">
@@ -179,6 +181,18 @@ function QuickChat({ mode, reach }: { mode: Mode; reach: Reach }) {
         onSend={sendFrom(reach, (text) => void design.ask(text))}
       />
     </>
+  );
+}
+
+/** What this project's chat opens by saying, when the AI couldn't read the description it was started from. */
+function Opening() {
+  const opening = useAssistantState((s) => s.opening);
+  const id = useProjectState((p) => p.id);
+  if (!opening || opening.projectId !== id) return null;
+  return (
+    <div className="assistant-unavailable" data-testid="chat-opening">
+      <p>{opening.text} You can change the rooms under Plan.</p>
+    </div>
   );
 }
 

@@ -903,6 +903,32 @@
   line-height: 1.55;
 }
 
+.explained-list {
+  margin: 0;
+  padding: 6px var(--space-6);
+}
+
+.explained-list > div {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: 14px;
+  padding: 11px 0;
+  line-height: 1.55;
+}
+
+.explained-list > div + div {
+  border-top: 1px solid var(--line);
+}
+
+.explained-list dt {
+  font-weight: 600;
+}
+
+.explained-list dd {
+  margin: 0;
+  color: var(--ink-2);
+}
+
 .shortcut-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
@@ -943,6 +969,11 @@
   margin: var(--space-6) 0 0;
   color: var(--ink-3);
   font-size: var(--fs-small);
+}
+
+.help-next a {
+  color: var(--brand);
+  text-decoration: underline;
 }
 
 .help-cta {

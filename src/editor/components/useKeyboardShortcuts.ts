@@ -56,13 +56,15 @@ export function useKeyboardShortcuts() {
       const edits = !editorStores.session.getState().readOnly;
       if (mod && key === "z") {
         e.preventDefault();
-        if (e.shiftKey) editor.redo();
-        else editor.undo();
+        const outside = editorStores.session.getState().mode === "exterior";
+        if (e.shiftKey) void (outside ? editor.redoOutside() : editor.redo());
+        else void (outside ? editor.undoOutside() : editor.undo());
         return;
       }
       if (mod && key === "y" && !isMac) {
         e.preventDefault();
-        editor.redo();
+        if (editorStores.session.getState().mode === "exterior") editor.redoOutside();
+        else editor.redo();
         return;
       }
       const selection = editorStores.session.getState().selection;

@@ -18,24 +18,35 @@ function useZoomPercent(): number {
   return Math.round((scale / (fitScale ?? scale)) * 100);
 }
 
+/** Undo and redo. In Exterior they take back the look (a roof colour, a style) as well as the plan, in the order it was done. */
+export function UndoRedo({ outside = false }: { outside?: boolean }) {
+  const looksBack = useSessionState((s) => outside && s.view3d.lookUndoDepth > 0);
+  const looksOn = useSessionState((s) => outside && s.view3d.lookRedoDepth > 0);
+  const canUndo = useDocumentState((s) => (s.history.past.length > 0 || looksBack) && !s.preview);
+  const canRedo = useDocumentState((s) => (s.history.future.length > 0 || looksOn) && !s.preview);
+  const mod = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
+  return (
+    <>
+      <IconButton label="Undo" shortcut={`${mod}Z`} tooltipSide="top" disabled={!canUndo} onClick={() => (outside ? editor.undoOutside() : editor.undo())} data-testid="undo">
+        <UndoIcon width={20} height={20} />
+      </IconButton>
+      <IconButton label="Redo" shortcut={`${mod}⇧Z`} tooltipSide="top" disabled={!canRedo} onClick={() => (outside ? editor.redoOutside() : editor.redo())} data-testid="redo">
+        <RedoIcon width={20} height={20} />
+      </IconButton>
+    </>
+  );
+}
+
 /** The pill under the plan: history, then zoom and fit (or, over the 3D view, putting the camera back). */
 export function CanvasDock() {
   const covered = useSessionState(only3d);
-  const canUndo = useDocumentState((s) => s.history.past.length > 0 && !s.preview);
-  const canRedo = useDocumentState((s) => s.history.future.length > 0 && !s.preview);
   // Phones look but don't edit, so there's nothing to undo.
   const readOnly = useSessionState((s) => s.readOnly);
-  const mod = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
   return (
     <div className="canvas-dock floating" role="toolbar" aria-label={covered ? "3D view" : "Plan view"}>
       {!readOnly && (
         <>
-          <IconButton label="Undo" shortcut={`${mod}Z`} tooltipSide="top" disabled={!canUndo} onClick={() => editor.undo()} data-testid="undo">
-            <UndoIcon width={20} height={20} />
-          </IconButton>
-          <IconButton label="Redo" shortcut={`${mod}⇧Z`} tooltipSide="top" disabled={!canRedo} onClick={() => editor.redo()} data-testid="redo">
-            <RedoIcon width={20} height={20} />
-          </IconButton>
+          <UndoRedo />
           <span className="dock-divider" aria-hidden />
         </>
       )}

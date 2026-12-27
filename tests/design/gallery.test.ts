@@ -38,7 +38,7 @@ describe("exterior gallery views", () => {
     expect(renderRequestSchema.shape.view.safeParse(view).success).toBe(true);
     expect(renderPrompt(view, "modern")).toMatch(/from above/);
     expect(renderPrompt(view, "modern")).toMatch(/dusk/);
-    expect(renderPrompt(renderViewFor(plan, exterior, DEFAULT_APPEARANCE)!, "modern")).toMatch(/from its garden.*soft daylight/);
+    expect(renderPrompt(renderViewFor(plan, exterior, DEFAULT_APPEARANCE)!, "modern")).toMatch(/from the street.*soft daylight/);
     expect(renderRequestSchema.shape.view.safeParse({ ...view, angle: "sideways" }).success).toBe(false);
   });
 });
