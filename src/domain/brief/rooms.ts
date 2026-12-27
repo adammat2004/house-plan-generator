@@ -24,6 +24,9 @@ export const ROOM_PICKS = [
   "garage",
 ] as const;
 
+/** The rooms an open plan takes the place of, a living room aside. */
+export const OPEN_KITCHEN = ["kitchen", "kitchen_dining", "dining_room"] as const;
+
 export type RoomPick = (typeof ROOM_PICKS)[number];
 export type RoomPicks = Partial<Record<RoomPick, number>>;
 

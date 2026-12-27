@@ -4,6 +4,8 @@ import type { AgentContext, AgentPhoto } from "@/domain/agent/request";
 import type { Id, PlanDocument } from "@/domain/plan/types";
 import type { Appearance } from "@/domain/project/schema";
 import { levelOf } from "@/domain/plan/levels";
+import { generationPlot } from "@/domain/project/site";
+import { tracedSite } from "@/domain/site/fit";
 import type { EditorActions, EditorStores } from "./stores";
 
 /**
@@ -80,6 +82,15 @@ export function createAssistant(
   const present = () => stores.documents.getState().history.present;
   const look = () => stores.project.getState().appearance;
 
+  /** How this project sizes its houses, in case the assistant lays the house out again. */
+  const sizingNow = () => {
+    const { sizing, site } = stores.project.getState();
+    const auto = sizing?.footprint === "auto";
+    const plot = generationPlot({ site, sizing });
+    const fit = auto ? tracedSite(site)?.fit : undefined;
+    return { footprint: auto ? ("auto" as const) : ("source" as const), ...(plot ? { plot } : {}), ...(fit ? { fit } : {}) };
+  };
+
   /** Reads the response's lines as they arrive. */
   async function readEvents(response: Response, onEvent: (event: AgentStreamEvent) => void) {
     const reader = response.body?.getReader();
@@ -146,7 +157,7 @@ export function createAssistant(
           response = await fetch(endpoint, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text: request, history, document: source, brief: stores.project.getState().brief, ...(sourceLook ? { appearance: sourceLook } : {}), selectedRoomId: selected, ...(context ? { context } : {}), ...(photo ? { photo } : {}) }),
+            body: JSON.stringify({ text: request, history, document: source, brief: stores.project.getState().brief, ...(sourceLook ? { appearance: sourceLook } : {}), sizing: sizingNow(), selectedRoomId: selected, ...(context ? { context } : {}), ...(photo ? { photo } : {}) }),
             signal: AbortSignal.timeout(timeoutMs),
           });
         } catch (error) {
@@ -177,7 +188,7 @@ export function createAssistant(
         }
         const planChanged = JSON.stringify(result.document) !== JSON.stringify(source);
         if (planChanged) {
-          const applied = editor.dispatch({ type: "replaceDocument", document: result.document });
+          const applied = editor.replaceDesign(result.document, result.brief);
           if (!applied.ok) return patchTurn(id, () => ({ ...done, changes: [], error: applied.issues[0]?.message ?? "That change couldn't be applied." }));
         }
         const lookPatch: Partial<AssistantTurn> = {};
