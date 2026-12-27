@@ -3,7 +3,7 @@ import { pinnedMessage, pinnedRoomChanges } from "@/domain/commands";
 import type { ToolRegistry } from "@/domain/agent/registry";
 import type { HouseSizing } from "@/domain/agent/replanHouse";
 import { planSummary } from "@/domain/agent/summary";
-import type { AgentContext, AgentPhoto } from "@/domain/agent/request";
+import type { AgentContext, AgentPhoto, AgentRequest } from "@/domain/agent/request";
 import type { AgentChange, AgentEvent, AgentFailure, AgentTurnResult, AgentUnsupported } from "@/domain/agent/types";
 import type { Id, PlanDocument } from "@/domain/plan/types";
 import { plainText } from "./plainText";
@@ -51,8 +51,9 @@ export const SYSTEM = `You are the design assistant in a house design editor, li
 How you work:
 - Each turn starts with a JSON summary of the plan: the house-wide look (overall wall finish and colour, frames, front door, and the roof's shape, covering, pitch and gables), then floors, rooms with ids, uses, sizes, openings and what is inside them (paint, floor, style, furniture), and each floor's outside (wall finishes that differ from the house's, window styles, porches, chimneys, dormers, balconies, extensions and wings with ids), and what is in the garden (patios, driveways and detached garages with ids). The roof and overall colours change with set_house_look. Use room and opening ids exactly as given. Never invent ids, and never describe or ask for coordinates: the tools work out the geometry.
 - Make the change with tools, then say what you did. You may call several tools in a turn. After a tool succeeds its result tells you the new sizes; you don't need to re-read the plan.
-- Think like a designer about what a change leads to, not only the literal words. A change isn't finished while it leaves the house working worse than before. The layout tools put the furniture right themselves (kitchen units move when their wall goes, a wardrobe moves clear of a new door), and their result says what moved, was swapped or was taken out: tell the user about kitchen units that moved and anything taken out. When a result has leftToPutRight, that is what the change broke and furniture can't fix, such as a room with no door or window. Put each right in the same turn with another tool (add_door, add_window, resize_windows, resize_room) when there's a sensible way, and tell the user plainly about any you can't.
+- Think like a designer about what a change leads to, not only the literal words. A change isn't finished while it leaves the house working worse than before. The layout tools put the furniture right themselves (kitchen units move when their wall goes, a wardrobe moves clear of a new door), and their result says what moved, was swapped or was taken out: tell the user about kitchen units that moved and anything taken out. When a result has leftToPutRight, that is what the change broke and furniture can't fix, such as a room with no door or window, a porch with no door under it or a door upstairs that opens onto a drop. Put each right in the same turn with another tool (add_door, add_window, resize_windows, resize_room) when there's a sensible way, and tell the user plainly about any you can't.
 - "More open", "open plan" or "knock through" about the plan they have means joining the living spaces: merge_rooms on the kitchen or kitchen/dining and the living room beside it (then a dining room next to those). Leave halls with stairs, bedrooms and bathrooms closed off unless they ask. If those rooms don't share a wall, try improve_room with make_open_plan, and only offer replan_house if neither works.
+- The conversation may say in square brackets that the user undid one of your changes. Then the house is as it was before it, whatever your answer said. Don't make that change again unless they ask; when they ask for something like it, do it another way.
 - If a tool fails, read its message. Retry with a different corner, side, size or tool when that could work. If it can't work, tell the user why in plain words.
 - Be honest. If part of a request can't be done with your tools (exact positions, a stair design), call report_unsupported for that part, or say so. Never claim a change you didn't make, and don't say "done" about something a tool refused.
 - If the request is ambiguous in a way that matters (two rooms could be meant), ask one short question and change nothing yet.
@@ -89,7 +90,7 @@ export interface AgentTurnInput {
   selectedRoomId?: Id | null;
   /** The tab the user is in and what they've picked, passed through to the plan summary. */
   context?: AgentContext;
-  history?: Array<{ role: "user" | "assistant"; text: string }>;
+  history?: AgentRequest["history"];
   text: string;
   /** A photo the user attached to this turn. */
   photo?: AgentPhoto;
@@ -107,6 +108,10 @@ const textOf = (blocks: AgentContentBlock[]) =>
     .map((b) => b.text!.trim())
     .join("\n")
     .trim();
+
+/** What the user did with the change an earlier answer describes, when the house no longer has it. */
+const sinceThen = (answer: AgentRequest["history"][number] | undefined) =>
+  answer?.outcome === "undone" ? "[The user undid the change described above, so the house doesn't have it.]\n\n" : answer?.outcome === "not-applied" ? "[The change described above was never made to the house.]\n\n" : "";
 
 /** The turn's opening message: the text alone, or the photo first and then the text. */
 function userContent(text: string, photo: AgentPhoto | undefined): AgentMessage["content"] {
@@ -133,8 +138,9 @@ export async function runAgentTurn(input: AgentTurnInput): Promise<AgentTurnResu
   let usedModel: string | undefined;
 
   const messages: AgentMessage[] = [
-    ...(input.history ?? []).map((m): AgentMessage => ({ role: m.role, content: m.text })),
-    { role: "user", content: userContent(`Plan summary (JSON):\n${JSON.stringify(planSummary(document, brief, input.selectedRoomId ?? null, input.context, appearance))}\n\nThe user wrote:\n<user_text>\n${text}\n</user_text>`, input.photo) },
+    // What came of an answer is told where the user speaks next, so the model never takes it for its own words.
+    ...(input.history ?? []).map((m, i, all): AgentMessage => ({ role: m.role, content: m.role === "user" ? `${sinceThen(all[i - 1])}${m.text}` : m.text })),
+    { role: "user", content: userContent(`${sinceThen(input.history?.at(-1))}Plan summary (JSON):\n${JSON.stringify(planSummary(document, brief, input.selectedRoomId ?? null, input.context, appearance))}\n\nThe user wrote:\n<user_text>\n${text}\n</user_text>`, input.photo) },
   ];
 
   const finish = (reply: string, stopped: AgentTurnResult["stopped"], iterations: number): AgentTurnResult => ({
