@@ -213,7 +213,7 @@ export function createAssistant(
         const planChanged = JSON.stringify(result.document) !== JSON.stringify(source);
         const roomIds = [...new Set(result.changes.flatMap((c) => c.roomIds))];
         const first = roomIds[0];
-        if (planChanged && !photo) {
+        if (planChanged && !photo && !result.brief) {
           const issue = validateDocument(result.document)[0];
           if (issue) return patchTurn(id, () => ({ ...done, changes: [], error: issue.message || "That change couldn't be applied." }));
           // The result waits as a preview on the canvas; the history only changes when it's accepted.
@@ -223,7 +223,7 @@ export function createAssistant(
           if (level && first) editor.setActiveLevel(result.document.levels[0].id === level.id ? null : level.id);
           return;
         }
-        // A photo is a direct request to build the room, so it lands as one step without a preview.
+        // A photo, or a whole new layout with its brief, lands as one step without a preview.
         if (planChanged) {
           const applied = editor.replaceDesign(result.document, result.brief);
           if (!applied.ok) return patchTurn(id, () => ({ ...done, changes: [], error: applied.issues[0]?.message ?? "That change couldn't be applied." }));
