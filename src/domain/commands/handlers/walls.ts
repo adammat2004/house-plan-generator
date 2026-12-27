@@ -22,6 +22,7 @@ import { furnitureFollowing, type WallMove } from "./followFurniture";
 type AddWall = Extract<PlanCommand, { type: "addWall" }>;
 type MoveWall = Extract<PlanCommand, { type: "moveWall" }>;
 type MoveWallEndpoint = Extract<PlanCommand, { type: "moveWallEndpoint" }>;
+type RecessWall = Extract<PlanCommand, { type: "recessWall" }>;
 type UpdateWall = Extract<PlanCommand, { type: "updateWall" }>;
 
 function requireWall(level: Level, wallId: Id): Wall {
@@ -301,6 +302,95 @@ export function updateWall(level: Level, cmd: UpdateWall): Level {
   }
   if (updated === wall) return level;
   return { ...level, walls: { ...level.walls, [wall.id]: updated } };
+}
+
+/** Steps a stretch of an internal wall back, keeping the doors on the rest of it. */
+export function recessWall(level: Level, cmd: RecessWall, ids: IdSource): Level {
+  const wall = requireWall(level, cmd.wallId);
+  requireInternal(wall, "stepping a stretch of it back");
+  const axis = wallAxis(level, wall);
+  if (!axis || (axis.orientation !== "horizontal" && axis.orientation !== "vertical")) return fail("non-orthogonal-wall", "Walls must be horizontal or vertical.", [wall.id]);
+  const from = requireFinite(cmd.from, "Start of the recess");
+  const to = requireFinite(cmd.to, "End of the recess");
+  const line = roundToPrecision(requireFinite(cmd.line, "Back of the recess"));
+  if (from < -EPS || to > axis.length + EPS || to - from < LIMITS.minWallThickness || Math.abs(line - axis.line) < wall.thickness) fail("invalid-value", "That stretch doesn't fit the wall.", [wall.id]);
+  const horizontal = axis.orientation === "horizontal";
+  const [start, end] = horizontal ? [axis.start.x, axis.end.x] : [axis.start.y, axis.end.y];
+  const along = (s: number) => roundToPrecision(start + Math.sign(end - start) * s);
+  const [a, b] = [along(from), along(to)];
+  const point = (s: number, across: number): Point2 => (horizontal ? { x: s, y: across } : { x: across, y: s });
+
+  const own = Object.values(level.openings).filter((o) => o.wallId === wall.id);
+  const cut = own.filter((o) => o.offset < to - EPS && o.offset + o.width > from + EPS);
+  if (cut.length) fail("invalid-value", "A door is in the way of the recess.", cut.map((o) => o.id));
+
+  const walls = { ...level.walls };
+  delete walls[wall.id];
+  let next: Level = { ...level, walls };
+  const openings = { ...level.openings };
+  const [before, after] = [from > EPS, to < axis.length - EPS];
+  // The first stretch left keeps the wall's id.
+  if (before) next = addWall(next, { type: "addWall", start: axis.start, end: point(a, axis.line), thickness: wall.thickness, height: wall.height }, ids);
+  if (before) next = renameWall(next, level, wall.id);
+  if (after) {
+    const known = new Set(Object.keys(next.walls));
+    next = addWall(next, { type: "addWall", start: point(b, axis.line), end: axis.end, thickness: wall.thickness, height: wall.height }, ids);
+    if (!before) next = renameWall(next, level, wall.id);
+    const id = before ? Object.keys(next.walls).find((w) => !known.has(w))! : wall.id;
+    for (const o of own) if (o.offset >= to - EPS) openings[o.id] = { ...o, wallId: id, offset: roundToPrecision(o.offset - to) };
+  }
+  for (const [p, q] of [[point(a, axis.line), point(a, line)], [point(b, axis.line), point(b, line)], [point(a, line), point(b, line)]]) {
+    for (const [u, v] of unwalled(next, p, q)) next = addWall(next, { type: "addWall", start: u, end: v, thickness: wall.thickness, height: wall.height }, ids);
+  }
+  return removeOrphanVertices(withoutStubs(level, { ...next, openings }));
+}
+
+/** Takes out inside walls that now end in mid-air, as the wall they met has gone, with the doors in them. */
+function withoutStubs(before: Level, after: Level): Level {
+  const free = (level: Level, wall: Wall) =>
+    [wall.startVertexId, wall.endVertexId].some((v) => {
+      const p = level.vertices[v];
+      return !Object.values(level.walls).some((w) => {
+        const axis = w.id === wall.id ? null : wallAxis(level, w);
+        return axis && (axis.orientation === "horizontal" ? Math.abs(axis.line - p.y) < EPS && p.x > axis.min - EPS && p.x < axis.max + EPS : Math.abs(axis.line - p.x) < EPS && p.y > axis.min - EPS && p.y < axis.max + EPS);
+      });
+    });
+  let next = after;
+  for (;;) {
+    const stub = Object.values(next.walls).find((w) => w.role === "internal" && free(next, w) && !(before.walls[w.id] && free(before, before.walls[w.id])));
+    if (!stub) return next;
+    const walls = { ...next.walls };
+    delete walls[stub.id];
+    next = { ...next, walls, openings: Object.fromEntries(Object.entries(next.openings).filter(([, o]) => o.wallId !== stub.id)) };
+  }
+}
+
+/** Gives the wall just added an id that was there before. */
+function renameWall(next: Level, previous: Level, id: Id): Level {
+  const added = Object.keys(next.walls).find((w) => !previous.walls[w])!;
+  const { [added]: wall, ...rest } = next.walls;
+  return { ...next, walls: { ...rest, [id]: { ...wall, id } } };
+}
+
+/** The parts of a straight line that no wall stands on yet. */
+function unwalled(level: Level, p: Point2, q: Point2): Array<[Point2, Point2]> {
+  const horizontal = Math.abs(p.y - q.y) < EPS;
+  const [line, lo, hi] = horizontal ? [p.y, Math.min(p.x, q.x), Math.max(p.x, q.x)] : [p.x, Math.min(p.y, q.y), Math.max(p.y, q.y)];
+  const standing = Object.values(level.walls)
+    .flatMap((w) => {
+      const axis = wallAxis(level, w);
+      return axis && (axis.orientation === "horizontal") === horizontal && Math.abs(axis.line - line) < EPS ? [[axis.min, axis.max]] : [];
+    })
+    .sort((a, b) => a[0] - b[0]);
+  const out: Array<[Point2, Point2]> = [];
+  const at = (s: number): Point2 => (horizontal ? { x: s, y: line } : { x: line, y: s });
+  let s = lo;
+  for (const [a, b] of standing) {
+    if (a > s + EPS && s < hi) out.push([at(s), at(Math.min(a, hi))]);
+    s = Math.max(s, b);
+  }
+  if (s < hi - EPS) out.push([at(s), at(hi)]);
+  return out;
 }
 
 /** Deletes an internal wall together with its hosted openings. */

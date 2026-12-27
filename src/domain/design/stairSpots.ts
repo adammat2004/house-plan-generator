@@ -1,3 +1,5 @@
+import { roomConnections } from "./analysis";
+import { moveDoors } from "./moveDoors";
 import { furnitureRect, rectOverlapArea } from "../furniture/geometry";
 import { roomContext, rectInRoom, type RoomContext } from "../furniture/layout";
 import { analyzeEnvelope } from "../geometry/envelope";
@@ -23,12 +25,29 @@ export interface StairSpot {
   roomId: Id;
   /** Lower is better. */
   cost: number;
+  /** The house changed to make a place for them, when it had to be. */
+  altered?: Altered;
+}
+
+export interface Altered {
+  document: PlanDocument;
+  /** The room that gave up space for the stairs, and whether that was all of it. */
+  giver?: Id;
+  gone?: true;
+  /** Floor that furniture in these rooms has to leave. */
+  cleared: Array<{ roomId: Id; rects: Rect[] }>;
 }
 
 /** What it costs to put the stairs in each kind of room; the rest never take them. */
 const ROOM_COST: Partial<Record<RoomType, number>> = { hall: 0, living: 1.5, dining: 2.5, unspecified: 2, other: 2, kitchen_dining: 3, kitchen: 5, office: 7, bedroom: 9 };
 /** Pieces plumbed in, which cost more to move out of the way. */
 const FIXED: ReadonlySet<string> = new Set(["kitchen_run", "kitchen_island", "worktop"]);
+
+export const STAIR_BASE = { width: STAIR_PRESET.width, going: STAIR_PRESET.going } as const;
+/** In a room with floor on every side of them, stairs are in the way: only where nothing else fits. */
+const ADRIFT = 12;
+/** Taking them up from a living space in a house with a hall. */
+const PAST_HALL = 12;
 
 const STEP = 0.2;
 /** Half the width of the way someone needs round the stairs, m. */
@@ -38,7 +57,8 @@ const CELL = 0.1;
 const MAX_SPOTS = 48;
 const MAX_ALIKE = 3;
 
-const SHAPES: ReadonlyArray<Pick<Staircase, "shape" | "turn">> = [
+/** The forms new stairs come in. */
+export const STAIR_SHAPES: ReadonlyArray<Pick<Staircase, "shape" | "turn">> = [
   { shape: "straight" },
   { shape: "l", turn: "left" },
   { shape: "l", turn: "right" },
@@ -46,8 +66,8 @@ const SHAPES: ReadonlyArray<Pick<Staircase, "shape" | "turn">> = [
   { shape: "u", turn: "right" },
 ];
 
-const centre = (r: Rect): Point2 => ({ x: (r.minX + r.maxX) / 2, y: (r.minY + r.maxY) / 2 });
-const shifted = (r: Rect, dx: number, dy: number): Rect => ({ minX: r.minX + dx, maxX: r.maxX + dx, minY: r.minY + dy, maxY: r.maxY + dy });
+export const centre = (r: Rect): Point2 => ({ x: (r.minX + r.maxX) / 2, y: (r.minY + r.maxY) / 2 });
+export const shifted = (r: Rect, dx: number, dy: number): Rect => ({ minX: r.minX + dx, maxX: r.maxX + dx, minY: r.minY + dy, maxY: r.maxY + dy });
 const bounding = (rects: readonly Rect[]): Rect => ({
   minX: Math.min(...rects.map((r) => r.minX)),
   minY: Math.min(...rects.map((r) => r.minY)),
@@ -111,7 +131,7 @@ function walkGrid(ctx: RoomContext, taken: readonly Rect[]) {
 }
 
 /** Places for stairs from floor `from` to the floor above it, best first. */
-export function stairSpots(doc: PlanDocument, from: number): StairSpot[] {
+export function stairSpots(doc: PlanDocument, from: number, prefix = "stairs"): StairSpot[] {
   const below = doc.levels[from];
   const above = analyzeEnvelope(doc.levels[from + 1]);
   if (!above.ok) return [];
@@ -120,7 +140,9 @@ export function stairSpots(doc: PlanDocument, from: number): StairSpot[] {
   const risers = risersFor(floorToFloor(doc, from));
   const keepOut = levelKeepOut(doc, below.id);
   const taken = [...keepOut.bodies, ...keepOut.zones];
-  const found: Array<StairSpot & { alike: string; clear: () => boolean }> = [];
+  const hasHall = Object.values(below.rooms).some((r) => r.type === "hall" && !r.locked);
+  const doorIds = Object.values(below.openings).filter((o) => o.kind === "door").map((o) => o.id);
+  const found: Array<StairSpot & { alike: string; clear: () => Altered | boolean }> = [];
 
   for (const room of Object.values(below.rooms)) {
     const roomCost = ROOM_COST[room.type];
@@ -129,15 +151,19 @@ export function stairSpots(doc: PlanDocument, from: number): StairSpot[] {
     const ctx = roomContext(below, room.id, all);
     if (!ctx) continue;
     const near = (r: Rect) => r.maxX > ctx.bounds.minX && r.minX < ctx.bounds.maxX && r.maxY > ctx.bounds.minY && r.minY < ctx.bounds.maxY;
-    const doors = ctx.doorZones.filter((z) => rectInRoom(ctx, z) || ctx.clear.some((p) => pointInRing(p.outer, centre(z))));
+    const inHere = (z: Rect) => rectInRoom(ctx, z) || ctx.clear.some((p) => pointInRing(p.outer, centre(z)));
+    const doors = ctx.doorZones.filter(inHere);
+    // In a hall, doors to the rooms off it can move along to make space. Zones come in pairs, one each side of a door.
+    const movable = room.type === "hall" ? new Set(roomConnections(below, room.id).filter((c) => c.kind === "door" && c.target.kind === "room").map((c) => c.openingId)) : null;
+    const doorAt = new Map(ctx.doorZones.map((z, i) => [z, doorIds[i >> 1]]));
     const pieces = Object.values(below.furniture).map((f) => ({ rect: furnitureRect(f), cost: FIXED.has(f.kind) ? 2.5 : 0.4 })).filter((f) => near(f.rect));
     const xs = [...new Set(ctx.edges.filter((e) => !e.horizontal).map((e) => e.line))];
     const ys = [...new Set(ctx.edges.filter((e) => e.horizontal).map((e) => e.line))];
     let walk: ReturnType<typeof walkGrid> | null = null;
 
-    for (const form of SHAPES) {
+    for (const form of STAIR_SHAPES) {
       for (const rotation of [0, 90, 180, 270] as const) {
-        const base = { fromLevelId: below.id, ...form, rotation, width: STAIR_PRESET.width, going: STAIR_PRESET.going };
+        const base = { ...STAIR_BASE, fromLevelId: below.id, ...form, rotation };
         const origin = stairPlan({ ...base, id: "", toLevelId: "", foot: { x: 0, y: 0 } }, risers);
         const b = origin.bounds;
         const [w, h] = [b.maxX - b.minX, b.maxY - b.minY];
@@ -157,14 +183,23 @@ export function stairSpots(doc: PlanDocument, from: number): StairSpot[] {
           const departure = shifted(origin.departure, dx, dy);
           const arrival = shifted(origin.arrival, dx, dy);
           if (!rectInRoom(ctx, departure) || !body.every((r) => rectInRoom(ctx, r))) continue;
-          if (body.some((r) => doors.some((z) => rectOverlapArea(r, z) > 0.005)) || [...body, departure].some((r) => taken.some((z) => rectOverlapArea(r, z) > EPS))) continue;
+          const blocked = doors.filter((z) => body.some((r) => rectOverlapArea(r, z) > 0.005));
+          if (blocked.some((z) => !movable?.has(doorAt.get(z)!)) || [...body, departure].some((r) => taken.some((z) => rectOverlapArea(r, z) > EPS))) continue;
           if (!rectInRing(arrival, inside) || !body.every((r) => rectInRing(r, inside))) continue;
           const box = bounding(body);
           const corner = xs.some((v) => Math.abs(v - box.minX) < 0.01 || Math.abs(v - box.maxX) < 0.01) && ys.some((v) => Math.abs(v - box.minY) < 0.01 || Math.abs(v - box.maxY) < 0.01);
           const top = centre(arrival);
+          // Against the walls: all along one side of straight stairs, in a corner for the ones that turn.
+          const along = (horizontal: boolean, lo: number, hi: number, from: number, to: number) =>
+            ctx.edges.some((e) => e.horizontal === horizontal && (Math.abs(e.line - lo) < 0.01 || Math.abs(e.line - hi) < 0.01) && e.from <= from + 0.01 && e.to >= to - 0.01);
+          const [besideX, besideY] = [along(false, box.minX, box.maxX, box.minY, box.maxY), along(true, box.minY, box.maxY, box.minX, box.maxX)];
+          const tucked = form.shape === "straight" ? (h > w ? besideX : besideY) : besideX && besideY;
           const cost =
             roomCost +
+            (room.type === "hall" || tucked ? 0 : ADRIFT) +
+            (room.type !== "hall" && hasHall ? PAST_HALL : 0) +
             (body.reduce((sum, r) => sum + (r.maxX - r.minX) * (r.maxY - r.minY), 0) / ctx.area) * 6 +
+            blocked.length * 0.6 +
             pieces.reduce((sum, f) => sum + ([...body, departure].some((r) => rectOverlapArea(r, f.rect) > 0.005) ? f.cost : 0), 0) +
             ctx.windows.reduce((sum, win) => sum + (body.some((r) => rectOverlapArea(r, win.rect) > 0.01) ? 0.8 : 0), 0) +
             Math.hypot(top.x - middle.x, top.y - middle.y) * 0.25 +
@@ -177,7 +212,14 @@ export function stairSpots(doc: PlanDocument, from: number): StairSpot[] {
             roomId: room.id,
             cost,
             alike: `${room.id}:${form.shape}:${form.turn ?? ""}:${rotation}`,
-            clear: () => (walk ??= walkGrid(ctx, taken))(body, [departure, ...doors]),
+            clear: () => {
+              const open = (zones: readonly Rect[]) => (walk ??= walkGrid(ctx, taken))(body, [departure, ...zones]);
+              if (!blocked.length) return open(doors);
+              const rest = doors.filter((z) => !blocked.includes(z));
+              if (!open(rest)) return false;
+              const moved = moveDoors(doc, from, room.id, [...new Set(blocked.map((z) => doorAt.get(z)!))], [...body, departure], prefix);
+              return !!moved && open([...rest, ...moved.hallZones]) && { document: moved.document, cleared: moved.rooms };
+            },
           });
         }
       }
@@ -191,9 +233,11 @@ export function stairSpots(doc: PlanDocument, from: number): StairSpot[] {
     if (out.length >= MAX_SPOTS) break;
     const same = kept.get(alike) ?? [];
     // Alike ones a step apart lead to the same layouts upstairs.
-    if (same.length >= MAX_ALIKE || same.some((p) => Math.hypot(p.x - spot.staircase.foot.x, p.y - spot.staircase.foot.y) < 0.9) || !clear()) continue;
+    if (same.length >= MAX_ALIKE || same.some((p) => Math.hypot(p.x - spot.staircase.foot.x, p.y - spot.staircase.foot.y) < 0.9)) continue;
+    const altered = clear();
+    if (!altered) continue;
     kept.set(alike, [...same, spot.staircase.foot]);
-    out.push(spot);
+    out.push(altered === true ? spot : { ...spot, altered });
   }
   return out;
 }
