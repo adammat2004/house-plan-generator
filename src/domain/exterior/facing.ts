@@ -26,6 +26,11 @@ export function compassSide(side: StreetSide, rear: EnvelopeSide): EnvelopeSide 
   return CLOCKWISE[(CLOCKWISE.indexOf(rear) + turn) % 4];
 }
 
+/** A compass side of the house as seen from the street. */
+export function streetSide(side: EnvelopeSide, rear: EnvelopeSide): StreetSide {
+  return (["back", "right", "front", "left"] as const)[(CLOCKWISE.indexOf(side) - CLOCKWISE.indexOf(rear) + 4) % 4];
+}
+
 /** A gabled piece longer than this times its width keeps its ridge along its length, whichever way the gables are asked to face. */
 export const GABLE_TURN_RATIO = 1.8;
 

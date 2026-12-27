@@ -2,9 +2,9 @@ import { COLOR } from "@/design/tokens";
 import { PLAN_THEME as T } from "./konva/theme";
 
 /**
- * The presentation image: the plan in its garden, as captured from the
- * stage, laid on a page with a title block and a scale bar along the
- * bottom. Everything is in the picture's own pixels.
+ * The presentation image: the house from the street and its plan in the
+ * garden, as captured from the stage, laid on a page with a title block and
+ * a scale bar along the bottom. Everything is in the plan picture's own pixels.
  */
 
 const BAR_LENGTHS = [1, 2, 5, 10, 20, 50, 100];
@@ -33,9 +33,31 @@ export interface PresentationInfo {
   metresPerPixel: number;
 }
 
-export function composePresentation(image: CanvasImageSource & { width: number; height: number }, info: PresentationInfo): HTMLCanvasElement | null {
-  const W = image.width;
-  const H = image.height;
+interface Size {
+  width: number;
+  height: number;
+}
+
+/** The house picture's shape beside or above the plan, width over height. */
+const HOUSE_SHAPE = 3 / 2;
+
+/** Where the house and the plan go: side by side with a tall or squarish plan, one above the other with a wide one. The plan is never scaled, so its scale bar holds. */
+export function presentationLayout(plan: Size): { width: number; height: number; house: Size & { x: number; y: number }; plan: { x: number; y: number } } {
+  if (plan.width / plan.height > 1.3) {
+    const height = Math.round(plan.width / HOUSE_SHAPE);
+    return { width: plan.width, height: height + plan.height, house: { x: 0, y: 0, width: plan.width, height }, plan: { x: 0, y: height } };
+  }
+  const width = Math.round(plan.height * HOUSE_SHAPE);
+  return { width: width + plan.width, height: plan.height, house: { x: 0, y: 0, width, height: plan.height }, plan: { x: width, y: 0 } };
+}
+
+type Picture = CanvasImageSource & Size;
+
+/** The page; the plan alone when there's no picture of the house (3D can't be drawn here). */
+export function composePresentation(image: Picture, info: PresentationInfo, house: Picture | null = null): HTMLCanvasElement | null {
+  const layout = house && presentationLayout(image);
+  const W = layout ? layout.width : image.width;
+  const H = layout ? layout.height : image.height;
   // Sizes below are for a picture 1200 px wide, scaled to this one.
   const u = W / 1200;
   const band = Math.round(104 * u);
@@ -46,7 +68,8 @@ export function composePresentation(image: CanvasImageSource & { width: number; 
   if (!g) return null;
   g.fillStyle = COLOR.canvas;
   g.fillRect(0, 0, W, H + band);
-  g.drawImage(image, 0, 0);
+  if (house && layout) g.drawImage(house, layout.house.x, layout.house.y, layout.house.width, layout.house.height);
+  g.drawImage(image, layout?.plan.x ?? 0, layout?.plan.y ?? 0);
 
   g.fillStyle = COLOR.surface;
   g.fillRect(0, H, W, band);

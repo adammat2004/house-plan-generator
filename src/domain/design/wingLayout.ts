@@ -8,6 +8,7 @@ import type { Program, SpaceSpec } from "./program";
 import { bandOf, DOWN } from "./bands";
 import { clearMin, ENSUITE_TARGET } from "./roomRules";
 import { distributeWidths } from "./slots";
+import { bestFirst } from "./layoutCost";
 
 export { distributeWidths } from "./slots";
 
@@ -698,7 +699,7 @@ export function planWings(axisRing: Ring, program: Program, opts: WingLayoutOpti
       }
     });
   });
-  plans.sort((a, b) => a.score - b.score || a.id.localeCompare(b.id));
+  bestFirst(plans, axisRing, opts.rearSide);
   return { plans, problem };
 }
 

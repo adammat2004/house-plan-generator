@@ -41,7 +41,7 @@ export function levelBelow(doc: PlanDocument, levelId: Id): Level | undefined {
 
 /** Whether a level holds an entity: a wall, vertex, opening, room or piece of furniture, or the level itself. */
 export const levelHas = (level: Level, id: Id): boolean =>
-  level.id === id || id in level.walls || id in level.vertices || id in level.openings || id in level.rooms || id in level.furniture || id in (level.elements ?? {}) || id in (level.extensions ?? {});
+  level.id === id || id in level.walls || id in level.vertices || id in level.openings || id in level.rooms || id in level.furniture || id in (level.elements ?? {}) || id in (level.extensions ?? {}) || id in (level.grounds ?? {});
 
 /** The floor holding an entity. Ids are unique across floors. */
 export const levelOf = (doc: PlanDocument, id: Id): Level | undefined => doc.levels.find((l) => levelHas(l, id));

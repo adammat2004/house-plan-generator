@@ -6,7 +6,7 @@ import { OPPOSITE_SIDE } from "@/domain/geometry/outline";
 import { difference, rectToPolygon, type MultiPolygon } from "@/domain/geometry/polygons";
 import type { Rect } from "@/domain/geometry/vector";
 import { PAINT_SWATCH } from "@/domain/interior/paint";
-import type { RoomPaint } from "@/domain/plan/types";
+import type { GroundSurface, RoomPaint } from "@/domain/plan/types";
 import { lightFacing, sectionRoofFinish } from "@/domain/exterior/catalog";
 import { takesWallColour } from "@/domain/project/exterior";
 import { DOOR_COLOUR, EXTERIOR, FRAMES, ROOF, WALL_COLOUR } from "./exteriorPalette";
@@ -21,6 +21,7 @@ import type { FurnitureModels } from "./furnitureAssets";
 import type { Box, HouseModel } from "./houseModel";
 import { Details, dressDoor, dressRoof, dressWall, glazedDoor, type Dressing } from "./exteriorDetail";
 import { makeSurface, weathered, worldUVs, type Surface, type SurfaceId } from "./materialTextures";
+import { fielded, fieldsRound } from "./countryside";
 import { Planting } from "./planting";
 import { SkyDome, type SkyLook } from "./skyDome";
 import { makeFloor, woodTexture, type FloorSurface } from "./interiorTextures";
@@ -322,9 +323,12 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
   const roofFinish = covering(appearance.roof);
   /** What covers a piece of roof: a wing's or extension's own, where it has one. */
   const coveringOf = (r: Pick<RoofPiece, "form" | "roofFinish">) => (r.form ? covering(sectionRoofFinish(r.form, r.roofFinish, appearance.roof)) : roofFinish);
-  const stair = std("#c9ab84", { roughness: 0.8 });
+  const wood = textures.keep("inside:wood", woodTexture);
+  const stair = std("#c9ab84", { roughness: 0.6, ...(wood ? { map: wood } : {}) });
+  const riser = std("#f1eee7", { roughness: 0.7 });
   const deck = (textures.detail && surfaced("concrete", "#ffffff")?.material) || std(SITE_THEME.paving, { roughness: 0.9 });
   const pot = std("#a45f45", { roughness: 0.8 });
+  const timber = surfaced("timber", "#ffffff") ?? { material: std("#a9825a", { roughness: 0.8 }), size: null };
 
   const paints = new Map<RoomPaint, THREE.Material>();
   const paint = (colour: RoomPaint) => {
@@ -377,14 +381,15 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
   for (const box of model.boxes) {
     if (box.furnitureId && modelled.has(box.furnitureId)) continue;
     // Of the cladding, only a dormer's and a bay's may have no finish of its own.
-    const own = box.finish ? facing(box.finish.exterior, box.finish.colour) : box.kind === "cladding" ? light : null;
-    const mesh = boxMesh(box, { interior, top, exterior: own ?? house, paint, frame, glass, outerGlass, door, garage, seam, frontDoor, outsideWalls: model.externalWallIds, roof: coveringOf(box), stair, deck, pot, furniture: furnitureMaterial });
+    const own = box.finish ? facing(box.finish.exterior, box.finish.colour) : box.kind === "cladding" && !box.groundId ? light : null;
+    const mesh = boxMesh(box, { interior, top, exterior: own ?? house, paint, frame, glass, outerGlass, door, garage, seam, frontDoor, outsideWalls: model.externalWallIds, roof: coveringOf(box), stair, riser, deck, pot, pane: clearGlass, timber, furniture: furnitureMaterial });
     // Outside doors have their own, with the rest of their detail.
     if (box.kind === "door" && !(textures.detail && box.wallId && model.externalWallIds?.has(box.wallId))) addHandles(mesh, box, model, handle);
     // What a click on it picks: a porch, chimney or dormer, a door or window, or the outside wall it's part of.
     if (box.elementId) mesh.userData.elementId = box.elementId;
+    else if (box.groundId) mesh.userData.groundId = box.groundId;
     else if (box.outward && box.wallId) mesh.userData.outsideWallId = box.wallId;
-    if ((box.kind === "roof" && !box.openingId) || box.kind === "parapet") mesh.userData.roof = true;
+    if ((box.kind === "roof" && !box.openingId && !box.groundId) || box.kind === "parapet") mesh.userData.roof = true;
     if (box.section) mesh.userData.section = box.section;
     if (box.openingId) mesh.userData.openingId = box.openingId;
     // An inside door, which the view from a room shuts.
@@ -422,17 +427,18 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
   // Each porch's and dormer's roof on its own, so it can be picked and moved with the rest of it.
   const elementRoofs = new Map<string, RoofPiece[]>();
   for (const piece of model.elementRoofs ?? []) {
-    const key = piece.elementId ?? "";
+    const key = piece.elementId ?? piece.groundId ?? "";
     elementRoofs.set(key, [...(elementRoofs.get(key) ?? []), piece]);
   }
-  for (const [elementId, pieces] of elementRoofs) {
-    const mesh = roofMesh(pieces, roofFinish, frame, light);
+  for (const pieces of elementRoofs.values()) {
+    const { elementId, groundId, finish } = pieces[0];
+    const mesh = roofMesh(pieces, coveringOf(pieces[0]), frame, finish ? facing(finish.exterior, finish.colour) : groundId ? house : light);
     if (textures.detail) {
       const small = new Details();
-      dressRoof(small, roofSurfaces(pieces), frame, ridgeOf(appearance.roof), middleOf(pieces), 0.6);
+      dressRoof(small, roofSurfaces(pieces), frame, ridgeOf(pieces[0].form ? sectionRoofFinish(pieces[0].form, undefined, appearance.roof) : appearance.roof), middleOf(pieces), 0.6);
       mesh.add(small.group());
     }
-    if (elementId) mesh.traverse((o) => (o.userData.elementId = elementId));
+    if (elementId || groundId) mesh.traverse((o) => Object.assign(o.userData, elementId ? { elementId } : { groundId }));
     group.add(mesh);
   }
 
@@ -461,6 +467,7 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
     group.add(mesh);
   }
 
+  layPaving(group, model, textures, surfaced, std);
   if (textures.detail) {
     if (model.outside) layOut(group, model, opts, textures, surfaced);
   } else simpleSite(group, model, opts, textures, std);
@@ -479,6 +486,31 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
     group.add(object);
   }
   return floors;
+}
+
+/** What each patio or driveway is laid in: its drawn surface close up, and its plain colour. */
+const LAID: Record<GroundSurface, { surface: SurfaceId | null; colour: string }> = {
+  paving: { surface: null, colour: SITE_THEME.paving },
+  brick: { surface: "brick", colour: "#a5634d" },
+  gravel: { surface: "gravel", colour: "#cfc4ae" },
+  tarmac: { surface: "asphalt", colour: "#5b5c5d" },
+  concrete: { surface: "concrete", colour: "#bdbab2" },
+  decking: { surface: "timber", colour: "#a9825a" },
+};
+
+/** The plan's patios and driveways, a little up from the garden's own path and gravel; decking stands higher, on its joists. */
+function layPaving(group: THREE.Group, model: HouseModel, textures: TextureCache, surfaced: (id: SurfaceId | undefined, tint: string) => Finish | null, std: (color: string, extra?: THREE.MeshStandardMaterialParameters) => THREE.MeshStandardMaterial) {
+  model.paving.forEach(({ id, kind, surface, shape }, i) => {
+    const { surface: drawn, colour } = LAID[surface];
+    const slabs = surface === "paving" ? textures.floor("paving") : null;
+    const finish = (drawn && surfaced(drawn, "#ffffff")) ?? { material: slabs ? std(textures.detail ? "#d6cdbd" : "#ffffff", { map: slabs }) : std(colour), size: null };
+    // Where two lie over each other the later shows, rather than both at once.
+    const height = (surface === "decking" ? 0.12 : kind === "patio" ? 0.045 : 0.038) + i * 0.0015;
+    const mesh = extrude(shape, height, finish.material, 0);
+    if (finish.size && mesh instanceof THREE.Mesh) worldUVs(mesh.geometry, new THREE.Matrix4(), finish.size);
+    mesh.userData.groundId = id;
+    group.add(mesh);
+  });
 }
 
 /** The garden drawn plainly, for machines with no graphics card: flat colours, and rounded trees. */
@@ -571,6 +603,8 @@ function layOut(group: THREE.Group, model: HouseModel, opts: BuildOptions, textu
   const cover: Record<Ground, Finish> | null = opts.landscape ? { lawn: finish("lawn", GRASS), gravel: finish("gravel", GROUND.gravel), paving: { material: paved("#d8d2c6"), size: null } } : null;
   const under = cover?.[opts.ground] ?? { material: plain("#dcd8cf"), size: null };
   for (const [kind, f] of Object.entries(cover ?? {})) if (kind !== opts.ground) f.material.dispose();
+  const fields = model.site && fieldsRound(model.site);
+  if (fields && cover && opts.ground === "lawn" && under.size) fielded(under.material, fields);
   const ground = new THREE.Mesh(new THREE.CircleGeometry(FIELD_RADIUS, 96), under.material);
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(cx, -0.02, -cy);
@@ -613,8 +647,12 @@ function layOut(group: THREE.Group, model: HouseModel, opts: BuildOptions, textu
   slab(band(PAVEMENT + 0.14 + ROAD, PAVEMENT + 0.28 + ROAD), 0.056, kerb, -0.02);
   slab(band(PAVEMENT + 0.28 + ROAD, PAVEMENT * 2 + 0.28 + ROAD), 0.05, slabs, -0.02);
 
+  const inStreet = (x: number, y: number) => {
+    const from = ((along ? y : x) - edge) * out;
+    return from > -1.5 && from < PAVEMENT * 2 + ROAD + 2;
+  };
   const planting = textures.planting();
-  group.add(planting.hedges(site.hedges, 1.1, opts.moving), planting.beyond(site));
+  group.add(planting.hedges(site.hedges, 1.1, opts.moving), planting.beyond(site, fields ?? fieldsRound(site), inStreet));
   if (opts.ground === "lawn") {
     const beds = planting.beds(site, standing(model), opts.moving);
     group.add(planting.flowerbeds());
@@ -705,6 +743,22 @@ function addHandles(leaf: THREE.Mesh, box: Box, model: HouseModel, material: THR
   }
 }
 
+/** A rail round a stairwell: a handrail on thin uprights, with a post at each end. */
+function railGeometry(box: Box): THREE.BufferGeometry {
+  const along = box.length >= box.depth;
+  const run = along ? box.length : box.depth;
+  const part = (at: number, width: number, z0: number, z1: number, thick: number) =>
+    new THREE.BoxGeometry(along ? width : thick, z1 - z0, along ? thick : width).translate(along ? at : 0, (z0 + z1) / 2 - box.height / 2, along ? 0 : at);
+  const bays = Math.max(1, Math.round(run / 0.11));
+  const uprights = Array.from({ length: bays - 1 }, (_, i) => part(-run / 2 + ((i + 1) * run) / bays, 0.014, 0.08, box.height - 0.04, 0.014));
+  return mergeGeometries([
+    part(0, run, box.height - 0.04, box.height, 0.05),
+    part(0, run, 0.06, 0.08, 0.03),
+    ...[-1, 1].map((end) => part(end * (run / 2 - 0.02), 0.04, 0, box.height - 0.04, 0.04)),
+    ...uprights,
+  ]);
+}
+
 function boxMesh(
   box: Box,
   m: {
@@ -723,13 +777,17 @@ function boxMesh(
     seam: THREE.Material;
     outsideWalls?: ReadonlySet<string>;
     roof: Finish;
+    /** What's trodden on, and the painted wood under it. */
     stair: THREE.Material;
+    riser: THREE.Material;
     deck: THREE.Material;
     pot: THREE.Material;
+    pane: THREE.Material;
+    timber: Finish;
     furniture: (tone: FurnitureTone, style?: InteriorStyle, own?: Pick<Box, "colour" | "roughness">) => THREE.Material;
   },
 ): THREE.Mesh {
-  const geometry = new THREE.BoxGeometry(box.length, box.height, box.depth);
+  const geometry = box.kind === "stair_rail" ? railGeometry(box) : new THREE.BoxGeometry(box.length, box.height, box.depth);
   if (box.taper) {
     const at = geometry.attributes.position;
     for (let i = 0; i < at.count; i++) if (at.getZ(i) > 0) at.setX(i, at.getX(i) - Math.sign(at.getX(i)) * box.taper);
@@ -770,6 +828,11 @@ function boxMesh(
   else if (box.kind === "shutter") material = m.frontDoor;
   else if (box.kind === "deck") material = m.deck;
   else if (box.kind === "pot") material = m.pot;
+  else if (box.kind === "pane") material = m.pane;
+  else if (box.kind === "timber") {
+    material = m.timber.material;
+    textured = m.timber;
+  }
   else if (box.kind === "parapet") {
     material = [exterior, exterior, m.top, exterior, exterior, exterior];
     textured = m.exterior;
@@ -779,8 +842,8 @@ function boxMesh(
     material = [exterior, exterior, m.interior, m.interior, exterior, exterior];
     textured = m.exterior;
   }
-  else if (box.kind === "stair") material = m.stair;
-  else if (box.kind === "balustrade") material = m.frame;
+  else if (box.kind === "stair") material = [m.riser, m.riser, m.stair, m.riser, m.riser, m.riser];
+  else if (box.kind === "balustrade" || box.kind === "stair_rail") material = m.frame;
   else if (box.kind === "glass") material = glassFaces(box, m.glass, m.outerGlass);
   else if (box.kind === "frame") material = m.frame;
   else if (box.kind === "door") material = box.wallId && m.outsideWalls?.has(box.wallId) ? m.frontDoor : m.door;
@@ -797,12 +860,13 @@ function boxMesh(
   }
   // Furniture's wood grain keeps its size, and runs along the piece.
   if (box.kind === "furniture" && box.tone === "wood") worldUVs(geometry, new THREE.Matrix4(), [1, 1]);
-  // Up it, for an upright board.
-  if (box.kind === "furniture" && box.tone === "wood" && box.height > 1 && Math.min(box.length, box.depth) < 0.05) {
+  // Up it, for an upright board or a tall cupboard.
+  if (box.kind === "furniture" && box.tone === "wood" && box.height > 1) {
     const uv = geometry.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i), uv.getX(i));
   }
-  mesh.castShadow = box.kind !== "glass" && box.tone !== "glass" && !(box.kind === "door" && glazedDoor(box));
+  if (box.kind === "wall" || box.kind === "lintel" || box.kind === "sill" || box.kind === "slab" || box.kind === "cladding") mesh.userData.shell = true;
+  mesh.castShadow = box.kind !== "glass" && box.kind !== "pane" && box.tone !== "glass" && !(box.kind === "door" && glazedDoor(box));
   mesh.receiveShadow = true;
   return mesh;
 }

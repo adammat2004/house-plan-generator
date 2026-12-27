@@ -2,7 +2,9 @@
 
 import type { Context } from "konva/lib/Context";
 import { memo } from "react";
-import { Group, Shape } from "react-konva";
+import { Group, Line, Rect, Shape } from "react-konva";
+import { groundRect } from "@/domain/exterior/grounds";
+import type { DetachedGarage } from "@/domain/plan/types";
 import type { Garden, GardenTree } from "../scene/garden";
 import { finishPattern } from "./patterns";
 import { Poly, ringsOf } from "./Poly";
@@ -58,6 +60,29 @@ function Trees({ trees }: { trees: GardenTree[] }) {
   );
 }
 
+/** A detached garage from above: its roof with the ridge or hips drawn on, and its name. */
+function Outbuilding({ garage }: { garage: DetachedGarage }) {
+  const r = groundRect(garage);
+  const [w, h] = [r.maxX - r.minX, r.maxY - r.minY];
+  const line = { stroke: S.outbuildingLine, strokeWidth: 1, strokeScaleEnabled: false, listening: false };
+  const [cx, cy] = [garage.position.x, garage.position.y];
+  // A gable's ridge runs back from the door; a hip's along the longer way, in from each end by half the shorter.
+  const alongX = garage.roof === "gabled" ? garage.facing === "east" || garage.facing === "west" : w >= h;
+  const inset = garage.roof === "hipped" ? Math.min(w, h) / 2 : 0;
+  const [a, b] = alongX ? [{ x: r.minX + inset, y: cy }, { x: r.maxX - inset, y: cy }] : [{ x: cx, y: r.minY + inset }, { x: cx, y: r.maxY - inset }];
+  const hips = garage.roof !== "hipped" ? [] : alongX ? [[r.minX, r.minY, a.x, a.y, r.minX, r.maxY], [r.maxX, r.minY, b.x, b.y, r.maxX, r.maxY]] : [[r.minX, r.minY, a.x, a.y, r.maxX, r.minY], [r.minX, r.maxY, b.x, b.y, r.maxX, r.maxY]];
+  return (
+    <Group name="outbuilding" listening={false}>
+      <Rect x={r.minX + SHADOW.x} y={r.minY + SHADOW.y} width={w} height={h} fill={S.treeShadow} listening={false} />
+      <Rect x={r.minX} y={r.minY} width={w} height={h} fill={S.outbuilding} {...line} />
+      {garage.roof !== "flat" && <Line points={[a.x, a.y, b.x, b.y]} {...line} />}
+      {hips.map((points, i) => (
+        <Line key={i} points={points} {...line} />
+      ))}
+    </Group>
+  );
+}
+
 /** How far in from the edge of a made-up garden it fades into the paper, m. */
 const FADE = 3;
 
@@ -96,7 +121,8 @@ function GardenFade({ plot, paper }: { plot: Garden["plot"]; paper: string }) {
 
 /**
  * The garden round the house in world metres, under the plan: lawn,
- * gravel, terrace, path, hedges and trees, a handful of shapes in all.
+ * gravel, terrace, path, hedges and trees, and the plan's own patios,
+ * driveways and garages: a handful of shapes in all.
  * Plain plan images leave it out; presentation images keep it.
  */
 export const GardenLayer = memo(function GardenLayer({ garden, density }: { garden: Garden; density: number }) {
@@ -118,7 +144,13 @@ export const GardenLayer = memo(function GardenLayer({ garden, density }: { gard
       <Poly rings={ringsOf(garden.apron)} fill={S.gravel} pattern={finishPattern("gravel", density)} />
       <Poly rings={ringsOf(garden.terrace)} fill={S.paving} pattern={finishPattern("paving", d)} stroke={S.pavingJoint} strokeWidth={1} />
       <Poly rings={ringsOf(garden.path)} fill={S.paving} pattern={finishPattern("paving", d)} stroke={S.pavingJoint} strokeWidth={1} />
+      {garden.paving.map((p) => (
+        <Poly key={p.id} rings={ringsOf(p.shape)} fill={S.surface[p.surface]} pattern={p.surface === "paving" ? finishPattern("paving", d) : p.surface === "gravel" ? finishPattern("gravel", density) : null} stroke={S.pavingJoint} strokeWidth={1} />
+      ))}
       <Trees trees={garden.trees} />
+      {garden.garages.map((g) => (
+        <Outbuilding key={g.id} garage={g} />
+      ))}
       {!garden.fromSite && <GardenFade plot={garden.plot} paper={PLAN_THEME.paper} />}
     </Group>
   );

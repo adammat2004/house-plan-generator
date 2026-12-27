@@ -7,7 +7,9 @@ import type { ProposalImpact } from "@/domain/design/impact";
 import { FURNITURE_CATALOG } from "@/domain/furniture/catalog";
 import { furnishPlanCommand, furnishRoom } from "@/domain/furniture/furnish";
 import { furnitureInRoom } from "@/domain/furniture/layout";
+import { addFilledFloor, filledText, fillTopFloor, type FilledFloor } from "@/domain/design/fillFloor";
 import { furnishInStyleCommands } from "@/domain/interior/furnishInStyle";
+import { newlyHidden } from "@/domain/exterior/hidden";
 import { levelKeepOut } from "@/domain/geometry/stairs";
 import { turn } from "@/domain/furniture/geometry";
 import { changedLevelId, levelById, levelIndex, levelOf, storeyName } from "@/domain/plan/levels";
@@ -37,8 +39,8 @@ import { createHistory, pushHistory, redoHistory, undoHistory, type History } fr
 import { newIdPrefix } from "./ids";
 
 /** "house" selects the envelope as a whole; its id is the level id. "stairs" are a staircase, by its id. */
-/** "element" is a porch, chimney or dormer, "extension" and "wing" (by its end wall) sections of the house: all picked in Exterior. */
-export type EntityKind = "wall" | "opening" | "room" | "house" | "furniture" | "stairs" | "element" | "extension" | "wing";
+/** "element" is a porch, chimney, dormer or balcony, "extension" and "wing" (by its end wall) sections of the house, "ground" a patio, driveway or garage in the garden: all picked in Exterior. */
+export type EntityKind = "wall" | "opening" | "room" | "house" | "furniture" | "stairs" | "element" | "extension" | "wing" | "ground";
 export type Selection = { kind: EntityKind; id: Id } | null;
 export type ToolId = "select" | "wall" | "room" | "door" | "window" | "furniture" | "outline" | "stairs" | "erase";
 
@@ -105,6 +107,8 @@ export interface View3DState {
   panelOpen: boolean;
   /** How many exterior look changes (a style preset, a finish) can be taken back with `undoLook`. */
   lookUndoDepth: number;
+  /** How many of those, once taken back, can be put on again. */
+  lookRedoDepth: number;
 }
 
 export const DEFAULT_VIEW3D: View3DState = {
@@ -122,6 +126,7 @@ export const DEFAULT_VIEW3D: View3DState = {
   panelTab: "camera",
   panelOpen: true,
   lookUndoDepth: 0,
+  lookRedoDepth: 0,
 };
 export type DragKind = "drag-wall" | "drag-end" | "drag-opening" | "drag-opening-edge" | "drag-furniture" | "drag-furniture-size" | "drag-outline" | "drag-corner" | "drag-stairs";
 
@@ -592,6 +597,12 @@ export function createEditorActions({ documents, session, project }: EditorStore
     if (!result.ok) notify("error", result.issues[0]?.message ?? "That edit isn't valid.", result.issues[0]?.entityIds ?? []);
   };
 
+  /** Says so when a change put a porch, chimney or dormer out of sight behind an extension. */
+  const tellHidden = (before: PlanDocument) => {
+    const hidden = newlyHidden(before, current());
+    if (hidden) notify("info", hidden);
+  };
+
   const activeLevel = () => activeLevelOf(current(), session.getState().activeLevelId);
 
   /** Drops the selection or hover if the entity is no longer on the floor being edited, and the floor if it's gone. */
@@ -607,6 +618,7 @@ export function createEditorActions({ documents, session, project }: EditorStore
       (s.kind === "furniture" && !!level.furniture[s.id]) ||
       (s.kind === "element" && !!level.elements?.[s.id]) ||
       (s.kind === "extension" && !!level.extensions?.[s.id]) ||
+      (s.kind === "ground" && !!level.grounds?.[s.id]) ||
       (s.kind === "wing" && !!level.walls[s.id]) ||
       (s.kind === "house" && level.id === s.id) ||
       (s.kind === "stairs" && !!doc.staircases?.[s.id]);
@@ -648,6 +660,8 @@ export function createEditorActions({ documents, session, project }: EditorStore
       return false;
     }
     const state = documents.getState();
+    lookRedo.length = 0;
+    countLooks();
     documents.setState({
       history: pushHistory(state.history, next),
       preview: null,
@@ -689,17 +703,43 @@ export function createEditorActions({ documents, session, project }: EditorStore
     } else session.setState({ view });
   };
 
-  /** The looks before each exterior change, newest last; session only, like the 3D view's other settings. */
-  const lookUndo: Appearance[] = [];
+  /**
+   * Each exterior look change, newest last, with the plan it was made on, so
+   * undo in Exterior can tell whether the look or the plan changed last.
+   * Session only, like the 3D view's other settings.
+   */
+  interface LookStep {
+    look: Appearance;
+    plan: PlanDocument;
+  }
+  /** The looks to go back to, and the ones taken back. */
+  const lookUndo: LookStep[] = [];
+  const lookRedo: LookStep[] = [];
+  /** When the roof pitch slider last moved: a pull of it is one step, however many degrees it passes. */
+  let pitchMoved = 0;
+  function countLooks() {
+    const { lookUndoDepth, lookRedoDepth } = session.getState().view3d;
+    if (lookUndoDepth === lookUndo.length && lookRedoDepth === lookRedo.length) return;
+    session.setState((s) => ({ view3d: { ...s.view3d, lookUndoDepth: lookUndo.length, lookRedoDepth: lookRedo.length } }));
+  }
+  function forgetLooks() {
+    lookUndo.length = 0;
+    lookRedo.length = 0;
+    countLooks();
+  }
   const lookNow = () => project.getState().appearance ?? DEFAULT_APPEARANCE;
-  function changeLook(next: (current: Appearance | undefined) => Appearance): boolean {
+  function changeLook(next: (current: Appearance | undefined) => Appearance, pitch = false): boolean {
     const before = lookNow();
     const after = next(before);
     if (sameAppearance(before, after)) return false;
-    lookUndo.push(before);
+    const plan = documents.getState().history.present;
+    const pulling = pitch && Date.now() - pitchMoved < 800 && lookUndo.at(-1)?.plan === plan;
+    pitchMoved = pitch ? Date.now() : 0;
+    if (!pulling) lookUndo.push({ look: before, plan });
     if (lookUndo.length > 30) lookUndo.shift();
+    lookRedo.length = 0;
     project.setState((p) => ({ appearance: after, revision: p.revision + 1 }));
-    session.setState((s) => ({ view3d: { ...s.view3d, lookUndoDepth: lookUndo.length } }));
+    countLooks();
     return true;
   }
   /** Puts a look back without an undo step of its own (Undo and Redo of a restored version). */
@@ -712,6 +752,24 @@ export function createEditorActions({ documents, session, project }: EditorStore
    * back and forth with the plan.
    */
   const restoredLooks = new WeakMap<PlanDocument, { before: Appearance; after: Appearance }>();
+  /** The same for the brief, when a new layout came with a new list of rooms. */
+  const changedBriefs = new WeakMap<PlanDocument, { before: HouseBrief; after: HouseBrief }>();
+  /** Puts the brief on the other side of an undone or redone step, unless it has been changed since. */
+  const stepBrief = (plan: PlanDocument, from: "before" | "after") => {
+    const changed = changedBriefs.get(plan);
+    if (changed && project.getState().brief === changed[from]) project.setState((p) => ({ brief: changed[from === "after" ? "before" : "after"], revision: p.revision + 1 }));
+  };
+  /** Commits a floor with its new rooms, shows it and says what's on it. */
+  const showFilled = (floor: FilledFloor, did: "Added" | "Filled"): CommandResult => {
+    const changed = floor.document !== current();
+    if (changed) commit(floor.document);
+    const level = levelById(current(), floor.levelId)!;
+    showLevel(level.id);
+    const name = level.name.toLowerCase();
+    if (floor.filled) notify("success", `${did} the ${name}: ${filledText(floor)} Undo to take it back.`);
+    else notify("info", did === "Added" ? `Added the ${name}, but there's no space for stairs up to it with rooms round them, so it's empty. Draw its walls, then put in stairs.` : `There's no space for stairs up to the ${name} with rooms round them, so it's still empty.`);
+    return { ok: true, document: current(), createdIds: [], changed };
+  };
   return {
     current,
     activeLevel,
@@ -737,8 +795,10 @@ export function createEditorActions({ documents, session, project }: EditorStore
         reportFailure(result);
         return result;
       }
+      const before = current();
       if (result.changed && !commit(result.document)) return staged() ? STAGED : READ_ONLY;
       if (documents.getState().notice?.tone === "error") documents.setState({ notice: null });
+      tellHidden(before);
       return result;
     },
 
@@ -795,7 +855,10 @@ export function createEditorActions({ documents, session, project }: EditorStore
         documents.setState({ preview: null });
         return false;
       }
-      return commit(preview.document);
+      const before = current();
+      const committed = commit(preview.document);
+      if (committed) tellHidden(before);
+      return committed;
     },
 
     cancelPreview() {
@@ -813,6 +876,7 @@ export function createEditorActions({ documents, session, project }: EditorStore
       const history = undoHistory(state.history);
       const restored = restoredLooks.get(state.history.present);
       if (restored && sameAppearance(lookNow(), restored.after)) putLook(restored.before);
+      stepBrief(state.history.present, "after");
       documents.setState({ history, revision: state.revision + 1, notice: null });
       reconcileSelection(history.present);
       followChange(state.history.present, history.present, "Undone");
@@ -825,6 +889,7 @@ export function createEditorActions({ documents, session, project }: EditorStore
       const history = redoHistory(state.history);
       const restored = restoredLooks.get(history.present);
       if (restored && sameAppearance(lookNow(), restored.before)) putLook(restored.after);
+      stepBrief(history.present, "before");
       documents.setState({ history, revision: state.revision + 1, notice: null });
       reconcileSelection(history.present);
       followChange(state.history.present, history.present, "Redone");
@@ -838,15 +903,38 @@ export function createEditorActions({ documents, session, project }: EditorStore
       showLevel(!target || target.id === doc.levels[0].id ? null : target.id);
     },
 
-    /** Adds a floor on top, over the whole of the one below, and shows it. */
-    addFloor(): CommandResult {
-      const result = this.dispatch({ type: "addLevel" });
-      if (result.ok && result.changed) {
-        const added = result.document.levels[result.document.levels.length - 1];
-        showLevel(added.id);
-        notify("success", `Added the ${added.name.toLowerCase()}. Draw its walls, then put in stairs.`);
+    /**
+     * Adds a floor on top, over the whole of the one below, and shows it:
+     * with rooms, furniture and stairs up to it, as one change you can undo,
+     * or bare when `empty` is asked for (or no rooms fit).
+     */
+    addFloor({ empty = false }: { empty?: boolean } = {}): CommandResult {
+      if (empty) {
+        const result = this.dispatch({ type: "addLevel" });
+        if (result.ok && result.changed) {
+          const added = result.document.levels[result.document.levels.length - 1];
+          showLevel(added.id);
+          notify("success", `Added the ${added.name.toLowerCase()}. Draw its walls, then put in stairs.`);
+        }
+        return result;
       }
-      return result;
+      if (staged()) return STAGED;
+      if (readOnly()) return READ_ONLY;
+      const added = addFilledFloor(current(), newIdPrefix());
+      if (!added.ok) {
+        const refused: CommandResult = { ok: false, issues: added.issues };
+        reportFailure(refused);
+        return refused;
+      }
+      return showFilled(added, "Added");
+    },
+
+    /** Lays out rooms and stairs on the top floor when it's still bare, as one change you can undo. */
+    fillFloor(): CommandResult {
+      if (staged()) return STAGED;
+      if (readOnly()) return READ_ONLY;
+      const plan = current();
+      return showFilled(fillTopFloor(plan, newIdPrefix()), "Filled");
     },
 
     /** Removes a floor and what's on it, as one change you can undo. */
@@ -866,6 +954,8 @@ export function createEditorActions({ documents, session, project }: EditorStore
     loadProject(next: ProjectDocument) {
       const { project: state, active } = projectState(next, project.getState().revision + 1);
       project.setState(state, true);
+      // The looks before were another house's.
+      forgetLooks();
       documents.setState((s) => ({ history: createHistory(active), preview: null, staged: null, revision: s.revision + 1 }));
       session.setState({ activeLevelId: null, selection: null, hover: null, erased: [], wallDraft: null, openingDraft: null, furnitureDraft: null, stairsDraft: null, snap: null, drag: null });
     },
@@ -1070,8 +1160,8 @@ export function createEditorActions({ documents, session, project }: EditorStore
     setMode(mode: Mode) {
       const s = session.getState();
       if (s.mode === mode) return;
-      // Porches, chimneys and dormers are picked only in Exterior.
-      session.setState({ mode, ...(s.selection && ["element", "extension", "wing"].includes(s.selection.kind) ? { selection: null } : {}) });
+      // What's on the outside of the house and in the garden is picked only in Exterior.
+      session.setState({ mode, ...(s.selection && ["element", "extension", "wing", "ground"].includes(s.selection.kind) ? { selection: null } : {}) });
     },
 
     setWorkspace(workspace: Workspace) {
@@ -1154,6 +1244,21 @@ export function createEditorActions({ documents, session, project }: EditorStore
       } else session.setState({ show3d });
     },
 
+    /**
+     * Puts a whole new plan in place of this one and, when it was made for a
+     * different list of rooms, the brief with it: one step, which Undo and
+     * Redo take both ways together.
+     */
+    replaceDesign(document: PlanDocument, brief?: HouseBrief): CommandResult {
+      const result = this.dispatch({ type: "replaceDocument", document });
+      if (!result.ok || !brief) return result;
+      const before = project.getState().brief;
+      this.setBrief(brief);
+      const after = project.getState().brief;
+      if (after !== before) changedBriefs.set(current(), { before, after });
+      return result;
+    },
+
     /** Switches between sizing houses from the rooms and using the user's own house. */
     setSizing(sizing: Sizing | undefined) {
       project.setState((p) => ({ sizing, revision: p.revision + 1 }));
@@ -1168,9 +1273,17 @@ export function createEditorActions({ documents, session, project }: EditorStore
       project.setState((p) => ({ appearance: { ...DEFAULT_APPEARANCE, ...p.appearance, ...patch }, revision: p.revision + 1 }));
     },
 
-    /** Puts on a whole look (one the assistant made), as one step that `undoLook` takes back. */
-    replaceLook(appearance: Appearance) {
-      changeLook(() => appearance);
+    /**
+     * Puts on a whole look (one the assistant made), as one step that `undoLook`
+     * takes back; `withPlan` makes it part of the plan change just made, so one
+     * undo takes back both.
+     */
+    replaceLook(appearance: Appearance, withPlan = false) {
+      if (!withPlan) return void changeLook(() => appearance);
+      const before = lookNow();
+      if (sameAppearance(before, appearance)) return;
+      putLook(appearance);
+      restoredLooks.set(documents.getState().history.present, { before, after: appearance });
     },
 
     /** Applies a whole exterior style preset as one step that `undoLook` takes back. */
@@ -1180,16 +1293,48 @@ export function createEditorActions({ documents, session, project }: EditorStore
 
     /** A validated exterior edit (roof shape and finish stay consistent, pitch stays in range); one step for `undoLook`. */
     setExterior(change: ExteriorChange) {
-      changeLook((a) => setExteriorAppearance(a, change));
+      changeLook((a) => setExteriorAppearance(a, change), Object.keys(change).join() === "roofPitch");
     },
 
     /** Takes back the last exterior change. False when there is none. */
     undoLook(): boolean {
-      const before = lookUndo.pop();
-      if (!before) return false;
-      project.setState((p) => ({ appearance: before, revision: p.revision + 1 }));
-      session.setState((s) => ({ view3d: { ...s.view3d, lookUndoDepth: lookUndo.length } }));
+      const step = lookUndo.pop();
+      if (!step) return false;
+      pitchMoved = 0;
+      lookRedo.push({ look: lookNow(), plan: step.plan });
+      putLook(step.look);
+      countLooks();
       return true;
+    },
+
+    /** Puts the last exterior change taken back on again. False when there is none. */
+    redoLook(): boolean {
+      const step = lookRedo.pop();
+      if (!step) return false;
+      lookUndo.push({ look: lookNow(), plan: step.plan });
+      putLook(step.look);
+      countLooks();
+      return true;
+    },
+
+    /**
+     * Undo in Exterior, where both the plan (a porch, a storey) and the look
+     * (a roof colour, a style) are changed: takes back whichever came last.
+     */
+    undoOutside(): boolean {
+      const { past } = documents.getState().history;
+      const look = lookUndo.at(-1);
+      if (documents.getState().staged || !look) return this.undo();
+      // The plan has changed since the look did when the look's plan is behind this one.
+      return past.includes(look.plan) ? this.undo() : this.undoLook();
+    },
+
+    /** Puts back what `undoOutside` took away, in the order it was done. */
+    redoOutside(): boolean {
+      const { future } = documents.getState().history;
+      const look = lookRedo.at(-1);
+      if (!look) return this.redo();
+      return future.includes(look.plan) ? this.redo() : this.redoLook();
     },
 
     /** Sets every wall on a floor (the ground floor by default) and its ceiling height, as one undoable step; floors above restack. */

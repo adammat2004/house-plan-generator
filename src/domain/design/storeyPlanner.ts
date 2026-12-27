@@ -1,4 +1,5 @@
 import { EPS, roundToPrecision } from "../geometry/numeric";
+import { rectRing } from "../geometry/outline";
 import type { Ring } from "../geometry/polygons";
 import type { Rect } from "../geometry/vector";
 import { STAIR_PRESET } from "../plan/defaults";
@@ -7,6 +8,8 @@ import { bandOf, downRules, LIVING, UP } from "./bands";
 import { programGraph, type GraphPrefs } from "./concept/programGraph";
 import type { Program, SpaceSpec } from "./program";
 import { clearMin, proportionOk, ROOM_RULES, SLOT_WALLS } from "./roomRules";
+import { sizeCost } from "./layoutCost";
+import { frontCost } from "./streetFront";
 import type { LabeledRoom, LayoutPlan } from "./wingLayout";
 import { dayRow, frameOf, MIN_DAY_WIDTH, nightOrders, nightSpaces, quietCost, slotBand, slotMin, type Box, type Frame, type Placed, type ZoneOptions } from "./zonePlanner";
 
@@ -183,7 +186,7 @@ function groundLayouts(spine: Spine, spaces: SpaceSpec[], V: number, line: Retur
     if (!ok) continue;
     const rooms = [...row.rooms, ...placedBehind];
     // Hall area weighs as in zone layouts; a long hall or an oversized WC costs.
-    const score = row.score + miss(placedBehind) + (area(hall) / ((len(spine.column) + len(spine.u)) * V)) * 25;
+    const score = row.score + sizesOf(rooms) + miss(placedBehind) + (area(hall) / ((len(spine.column) + len(spine.u)) * V)) * 25;
     out.push({ tag, hall, rooms, score });
   }
   return out.sort((a, b) => a.score - b.score);
@@ -241,7 +244,7 @@ function upperLayouts(spine: Spine, program: Program, W: number, V: number, line
         const all = [...frontRoom, ...rooms, ...placedBehind];
         const masterBox = all.find((r) => r.type === "primary_bedroom");
         const quiet = masterBox && masterBox.box.v1 >= V - EPS ? 0 : quietCost(opts);
-        const score = miss(all) + quiet + (area(hall) / (W * V)) * 25;
+        const score = miss(all) + sizesOf(all) + quiet + (area(hall) / (W * V)) * 25;
         out.push({ tag: `o${oi}${front ? `f${front.type[0]}` : ""}${kind ? kind[0] : "s"}`, hall, rooms: all, score });
       }
     }
@@ -344,6 +347,9 @@ export function planStoreys(axis: Rect, ground: Program, upper: Program, opts: S
   }
   const cross = crossPlans(frame, ground, upper, opts);
   plans.push(...cross.plans);
+  // What faces the street, on both floors; the rooms' sizes are in each floor's score already.
+  const ring = rectRing(axis);
+  for (const p of plans) p.score += frontCost(p.ground.rooms, ring, opts.rearSide) + frontCost(p.upper.rooms, ring, opts.rearSide);
   if (!plans.length) problem = cross.problem ?? problem;
   plans.sort((a, b) => a.score - b.score || a.id.localeCompare(b.id));
   return { plans, problem: plans.length ? null : problem };
@@ -516,7 +522,7 @@ function crossGround(c: Cross, spaces: SpaceSpec[], W: number, V: number, door: 
       const hallArea = ENTRY * c.middle[0] + hallEnd * (c.middle[0] > 0 ? MIDDLE : len(c.middle));
       // The kitchen at the back, on the garden, when the brief asks.
       const kitchenFront = kitchenGarden && f.rooms.some((r) => r.type === "kitchen" || r.type === "kitchen_dining") ? programGraph(prefs).kitchenAway : 0;
-      const score = f.score + b.score + miss(farPlaced ? [farPlaced] : []) + (hallArea / (W * V)) * 25 + kitchenFront;
+      const score = f.score + b.score + sizesOf(rooms) + miss(farPlaced ? [farPlaced] : []) + (hallArea / (W * V)) * 25 + kitchenFront;
       const entry = c.middle[0] > 0 ? { entry: { u0: 0, u1: ENTRY, v0: 0, v1: c.middle[0] } } : {};
       out.push({ tag: `${far ? far.type[0] : "n"}${frontSet.map((x) => x.key).join("")}`, hall: { u0: 0, u1: hallEnd, v0: c.middle[0], v1: c.middle[1] }, rooms, score, ...entry });
     }
@@ -567,12 +573,15 @@ function crossUpper(c: Cross, program: Program, W: number, V: number, door: numb
       const master = rooms.find((r) => r.type === "primary_bedroom");
       // The master bedroom on the garden side, and the biggest bedroom.
       const quiet = (master && master.box.v0 >= c.middle[1] - EPS ? 0 : quietCost(opts)) + (master && rooms.some((r) => r.type === "bedroom" && area(r.box) > area(master.box) + 0.2) ? 2 : 0);
-      const score = f.score + b.score + miss(farPlaced ? [farPlaced] : []) + quiet + ((landingEnd * (c.middle[0] > 0 ? MIDDLE : len(c.middle))) / (W * V)) * 25;
+      const score = f.score + b.score + sizesOf(rooms) + miss(farPlaced ? [farPlaced] : []) + quiet + ((landingEnd * (c.middle[0] > 0 ? MIDDLE : len(c.middle))) / (W * V)) * 25;
       out.push({ tag: `${far ? far.type[0] : "n"}${frontSet.map((x) => x.key).join("")}`, hall: { u0: 0, u1: landingEnd, v0: c.middle[0], v1: c.middle[1] }, rooms, score });
     }
   }
   return out.sort((a, b) => a.score - b.score).slice(0, 3);
 }
+
+/** What a floor's room sizes cost it, on top of how far each is from its target. */
+const sizesOf = (rooms: readonly Placed[]) => sizeCost(rooms.map((r) => ({ ...r, area: area(r.box) })));
 
 /** Plans with the stairs across the middle, each way round. */
 function crossPlans(frame: Frame, ground: Program, upper: Program, opts: StoreyOptions): { plans: StoreyPlan[]; problem: string | null } {

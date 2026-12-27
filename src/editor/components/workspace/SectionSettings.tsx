@@ -2,6 +2,8 @@
 
 import { EXTENSION_LIMITS, EXTERIOR_FINISH_LABEL, EXTERIOR_FINISHES, SECTION_PITCH, SECTION_ROOF_FINISHES, SECTION_ROOF_FORMS, SECTION_ROOF_LABEL, sectionRoofFinish, takesWallColour, WALL_COLOUR_LABEL, WALL_COLOURS } from "@/domain/exterior/catalog";
 import { extensionReach, type ExtensionParts, type Wing } from "@/domain/exterior/extensions";
+import { countedParts } from "@/domain/exterior/hidden";
+import { inWords } from "@/domain/words";
 import type { ExtensionChanges } from "@/domain/commands";
 import type { Level, PlanDocument, SectionRoof, SectionRoofForm, WallColour, WallFinish } from "@/domain/plan/types";
 import { DEFAULT_APPEARANCE } from "@/domain/project/schema";
@@ -28,7 +30,7 @@ const ROOF_ART: Record<SectionRoofForm, string> = {
 };
 
 /** A length by slider, seen in 3D as it moves and kept as one edit when it's let go, or typed exactly. */
-function SizeControl({ label, value, min, max, onTry, onSet, testId }: { label: string; value: number; min: number; max: number; onTry: (v: number) => void; onSet: (v: number) => boolean | string; testId: string }) {
+export function SizeControl({ label, value, min, max, onTry, onSet, testId }: { label: string; value: number; min: number; max: number; onTry: (v: number) => void; onSet: (v: number) => boolean | string; testId: string }) {
   const settle = () => editor.commitPreview();
   return (
     <div className="size-control">
@@ -112,11 +114,17 @@ export function ExtensionSettings({ level, x }: { level: Level; x: ExtensionPart
   const place = (Object.keys(places) as Array<keyof typeof places>).find((k) => Math.abs(places[k] - x.offset) < 0.03);
   const front = level.walls[x.frontWallId];
   const walls = [x.sideAId, x.frontWallId, x.sideBId];
+  const behind = countedParts([...(x.extension.covered?.elements ?? []), ...(x.extension.covered?.openings ?? [])]);
   return (
     <section className="panel-section" data-testid="extension-settings">
       <div>
         <h2 className="panel-title">{extensionName(level, id)}</h2>
         <p className="field-hint">Pull its handles in the picture, drag it along the house, or set it here. Click it again to pick one of its walls, doors or windows.</p>
+        {behind.length > 0 && (
+          <p className="field-hint" data-testid="extension-hides">
+            Hidden behind it: {inWords(behind)}. They come back if you move or remove it.
+          </p>
+        )}
       </div>
       <div className="panel-group">
         <h3 className="detail-heading">Size</h3>

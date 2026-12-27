@@ -64,6 +64,9 @@ test.describe("Editing a concept in Design", () => {
     await freshHome(page);
     await page.getByTestId("start-rooms").click();
     await openRoomPicker(page);
+    // Four bedrooms, so some of the layouts have two side by side.
+    await page.getByTestId("rooms-tab-presets").click();
+    await page.getByTestId("preset-family-4").click();
     await page.getByTestId("generate-layouts").click();
     await expect(page.getByTestId("concept-board").locator(".layout-card:not(.is-loading)")).toHaveCount(5);
 

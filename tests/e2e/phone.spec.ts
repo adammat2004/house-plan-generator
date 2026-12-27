@@ -108,3 +108,17 @@ test("turns a damaged link away kindly", async ({ page }) => {
   await expect(page.getByTestId("start-failed")).toBeVisible();
   await expect(page.getByTestId("start-rooms")).toBeVisible();
 });
+
+test("Exterior shows the house, with its settings folded into a sheet", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("home-style-traditional_brick").tap();
+  await expect(page.locator("canvas.three-canvas")).toBeVisible();
+  const height = async () => (await page.getByTestId("exterior-panel").boundingBox())!.height;
+  // Folded, it leaves the house nearly the whole screen.
+  expect(await height()).toBeLessThan(100);
+  await page.getByTestId("exterior-sheet-toggle").tap();
+  await expect(page.getByTestId("exterior-sheet-toggle")).toHaveAttribute("aria-expanded", "true");
+  expect(await height()).toBeGreaterThan(200);
+  await page.getByTestId("exterior-sheet-toggle").tap();
+  await expect.poll(height).toBeLessThan(100);
+});

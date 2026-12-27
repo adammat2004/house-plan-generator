@@ -247,3 +247,41 @@ export function clearGlass(house: THREE.Object3D, inside: boolean) {
     m.opacity = inside ? 0.1 : m.userData.outsideOpacity;
   });
 }
+
+/**
+ * Has the walls cast their shadows from both faces while looking round inside.
+ * From their far faces alone, as is usual, a low sun behind a corner shows as
+ * a bright line down it, where one wall's inner face meets the next.
+ */
+export function sealWalls(house: THREE.Object3D, inside: boolean) {
+  house.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || !o.userData.shell) return;
+    for (const m of [o.material].flat() as THREE.Material[]) m.shadowSide = inside ? THREE.DoubleSide : null;
+  });
+}
+
+/**
+ * Keeps the garden, seen through the windows, lit by the whole sky while the
+ * rooms are not. `sky` is how strongly the sky lights things outside, or null
+ * to put the garden back to the scene's own light. Call before `enter`.
+ */
+export function lightGarden(house: THREE.Object3D, scene: THREE.Scene, outside: { minX: number; minY: number; maxX: number; maxY: number }, sky: number | null) {
+  const out = new Set<THREE.MeshStandardMaterial>();
+  const indoors = new Set<THREE.Material>();
+  const box = new THREE.Box3();
+  house.updateMatrixWorld();
+  house.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    box.setFromObject(o);
+    const within = box.min.x > outside.minX - 1 && box.max.x < outside.maxX + 1 && -box.max.z > outside.minY - 1 && -box.min.z < outside.maxY + 1;
+    for (const m of [o.material].flat() as THREE.Material[]) {
+      if (within) indoors.add(m);
+      else if (m instanceof THREE.MeshStandardMaterial) out.add(m);
+    }
+  });
+  for (const m of out) {
+    if (indoors.has(m)) continue;
+    m.envMap = sky === null ? null : scene.environment;
+    m.envMapIntensity = sky ?? 1;
+  }
+}

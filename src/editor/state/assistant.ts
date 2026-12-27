@@ -5,6 +5,8 @@ import type { Id, PlanDocument } from "@/domain/plan/types";
 import { validateDocument } from "@/domain/commands";
 import type { Appearance } from "@/domain/project/schema";
 import { levelOf } from "@/domain/plan/levels";
+import { generationPlot } from "@/domain/project/site";
+import { tracedSite } from "@/domain/site/fit";
 import type { EditorActions, EditorStores } from "./stores";
 
 /**
@@ -52,6 +54,8 @@ export interface AssistantState {
   running: boolean;
   /** Whether the server has an AI key: "no" shows the unavailable state. */
   available: "unknown" | "yes" | "no";
+  /** What a project's chat opens by saying: how its rooms were made when the AI couldn't read the description. */
+  opening: { projectId: Id; text: string } | null;
 }
 
 /** Where a turn's changes stand against the plan as it is now. */
@@ -84,7 +88,7 @@ export function createAssistant(
   /** The tab the user is in and what they've picked, sent with each turn. */
   contextOf?: () => AgentContext | null,
 ) {
-  const store = createStore<AssistantState>(() => ({ turns: [], running: false, available: "unknown" }));
+  const store = createStore<AssistantState>(() => ({ turns: [], running: false, available: "unknown", opening: null }));
   let nextTurn = 1;
   let nextStep = 1;
 
@@ -97,6 +101,15 @@ export function createAssistant(
     return staged?.proposalId === stageId(turn.id) && staged.source === present();
   };
   const look = () => stores.project.getState().appearance;
+
+  /** How this project sizes its houses, in case the assistant lays the house out again. */
+  const sizingNow = () => {
+    const { sizing, site } = stores.project.getState();
+    const auto = sizing?.footprint === "auto";
+    const plot = generationPlot({ site, sizing });
+    const fit = auto ? tracedSite(site)?.fit : undefined;
+    return { footprint: auto ? ("auto" as const) : ("source" as const), ...(plot ? { plot } : {}), ...(fit ? { fit } : {}) };
+  };
 
   /** Reads the response's lines as they arrive. */
   async function readEvents(response: Response, onEvent: (event: AgentStreamEvent) => void) {
@@ -160,12 +173,15 @@ export function createAssistant(
         const selected = session.selection?.kind === "room" ? session.selection.id : null;
         const base = contextOf?.() ?? undefined;
         const context = base && marked ? { ...base, marked } : base;
+        // Only the plot's size and gaps, never the traced boundary: that says where the user lives.
+        const site = stores.project.getState().site;
+        const plot = site ? { setbacks: site.setbacks, ...(site.plot ? { plot: site.plot } : {}) } : null;
         let response: Response;
         try {
           response = await fetch(endpoint, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text: request, history, document: source, brief: stores.project.getState().brief, ...(sourceLook ? { appearance: sourceLook } : {}), selectedRoomId: selected, ...(context ? { context } : {}), ...(photo ? { photo } : {}) }),
+            body: JSON.stringify({ text: request, history, document: source, brief: stores.project.getState().brief, ...(sourceLook ? { appearance: sourceLook } : {}), ...(plot ? { site: plot } : {}), sizing: sizingNow(), selectedRoomId: selected, ...(context ? { context } : {}), ...(photo ? { photo } : {}) }),
             signal: AbortSignal.timeout(timeoutMs),
           });
         } catch (error) {
@@ -209,13 +225,13 @@ export function createAssistant(
         }
         // A photo is a direct request to build the room, so it lands as one step without a preview.
         if (planChanged) {
-          const applied = editor.dispatch({ type: "replaceDocument", document: result.document });
+          const applied = editor.replaceDesign(result.document, result.brief);
           if (!applied.ok) return patchTurn(id, () => ({ ...done, changes: [], error: applied.issues[0]?.message ?? "That change couldn't be applied." }));
         }
         const lookPatch: Partial<AssistantTurn> = {};
         if (result.appearance) {
           const lookBefore = look();
-          editor.replaceLook(result.appearance);
+          editor.replaceLook(result.appearance, planChanged);
           const lookAfter = look();
           if (lookAfter !== lookBefore && lookBefore && lookAfter) Object.assign(lookPatch, { lookBefore, lookAfter });
         }

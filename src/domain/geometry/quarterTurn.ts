@@ -3,6 +3,9 @@ import type { FurnitureRotation, Level, PlanDocument, Point2 } from "../plan/typ
 import { analyzeEnvelope } from "./envelope";
 import { roundToPrecision } from "./numeric";
 
+/** Compass sides counterclockwise. */
+const TURN = ["north", "west", "south", "east"] as const;
+
 /**
  * A whole house turned a quarter turn on its site, rooms, stairs, furniture
  * and all: 1 is counterclockwise, which brings the west side round to the
@@ -24,6 +27,7 @@ export function quarterTurn(document: PlanDocument, direction: 1 | -1): PlanDocu
       vertices: each(l.vertices, move),
       rooms: each(l.rooms, (r) => ({ ...r, seed: move(r.seed) })),
       furniture: each(l.furniture, (f) => ({ ...f, position: move(f.position), rotation: rotate(f.rotation) })),
+      ...(l.grounds ? { grounds: each(l.grounds, (g) => ({ ...g, position: move(g.position), facing: TURN[(TURN.indexOf(g.facing) + direction + 4) % 4] })) } : {}),
       rearWallId: null,
     };
     if (l.rearWallId === null) return turned;

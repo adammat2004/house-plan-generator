@@ -126,6 +126,10 @@ export const SITE_THEME = {
   gravel: "#e3dccd",
   paving: "#ebe5da",
   pavingJoint: "#cfc7b8",
+  /** What patios and driveways are laid in, and the roof of a garage standing apart. */
+  surface: { paving: "#ebe5da", brick: "#d9b3a2", gravel: "#e3dccd", tarmac: "#c3c3c1", concrete: "#dcdad4", decking: "#dcc3a1" },
+  outbuilding: "#d9d3c8",
+  outbuildingLine: "#8b857a",
 } as const;
 
 /** Floor finishes as drawn on the plan in Designs (light enough for labels). */

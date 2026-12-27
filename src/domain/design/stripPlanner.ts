@@ -12,14 +12,15 @@ import { dot, sub } from "../geometry/vector";
 import { axialParam, distanceToAxis } from "../geometry/walls";
 import { DEFAULT_HOUSE, DOOR_PRESET } from "../plan/defaults";
 import type { Id, Opening, PlanDocument, Point2, RoomType } from "../plan/types";
-import type { HouseBrief } from "../brief/schema";
 import type { LayoutPlanner, PlanCandidate, PlanningRequest, PlanningResult } from "./planner";
-import { fitToSite, NOTHING_FITS_ON_SITE, type SiteFit } from "../site/fit";
+import { fitToSite, NOTHING_FITS_ON_SITE } from "../site/fit";
 import { floorFor, programFromBrief, type Program, type Relaxation, type SpaceSpec, type WindowSize } from "./program";
 import { ENSUITE_TARGET } from "./roomRules";
 import { planRoomChange } from "./roomPlanner";
 import { footprintsFor, minimumFootprint, type Footprint, type FootprintShape } from "./footprint";
 import { assessSense } from "./sense";
+import { dressFront } from "./streetFront";
+import { attachGarages, garagesOf, plotBeside, withoutGarages } from "./attachedGarage";
 import { planStoreyLayouts } from "./storeyLayouts";
 import { planAutoShapes, planWingLayouts, shellFrom } from "./wingPlanner";
 import { conceptOf, likeBase } from "./concept/descriptor";
@@ -54,9 +55,10 @@ export function arrangementTitle(id: string): string | null {
  * (`pickIdeas`). Seeds number the result. On a traced site, layouts that
  * fit nowhere on it are left out first.
  */
-function merge(all: PlanCandidate[], count: number, similarTo?: string, brief?: HouseBrief, site?: SiteFit): PlanCandidate[] {
-  // On a traced site, only the layouts that fit somewhere on it, before any are picked.
-  const candidates = fitToSite(all, site);
+function merge(all: PlanCandidate[], request: PlanningRequest): PlanCandidate[] {
+  const { count, similarTo, brief } = request.intent as Extract<PlanningRequest["intent"], { action: "generate_layouts" }>;
+  // With the garages on, so on a traced site only the layouts that fit somewhere on it are picked from.
+  const candidates = fitToSite(attachGarages(all, request.garages), request.site);
   const base = similarTo?.split("@")[0];
   const like = (c: PlanCandidate) => likeBase(c.arrangement, base!);
   const first = base ? candidates.filter(like).slice(0, count) : [];
@@ -102,11 +104,27 @@ export function createStripPlanner(): LayoutPlanner {
 export function planLayouts(request: PlanningRequest): PlanningResult {
   const { intent } = request;
   if (intent.action !== "generate_layouts") return planRoomChange(request);
-  const result = planGenerated(request);
+  const result = planWithGarages(request);
   // Layouts were made but none fits on the traced site.
   if (request.site && !result.candidates.length && !result.issues.length) return { candidates: [], issues: [{ code: "does-not-fit", message: NOTHING_FITS_ON_SITE }] };
   // Every hall says what it's for: entrance hall, corridor, landing or hub.
   return { ...result, candidates: result.candidates.map((c) => ({ ...c, document: labelCirculation(c.document) })) };
+}
+
+/**
+ * A house sized from the rooms is planned without its garages, and they're
+ * built onto it. Where that finds nothing (a plot too narrow for a garage
+ * beside the house), and in a house the user drew, the garage is a room like
+ * any other.
+ */
+function planWithGarages(request: PlanningRequest): PlanningResult {
+  const intent = request.intent as Extract<PlanningRequest["intent"], { action: "generate_layouts" }>;
+  const garages = intent.footprint === "auto" ? garagesOf(intent.brief) : [];
+  if (garages.length) {
+    const result = planGenerated({ ...request, garages, intent: { ...intent, brief: withoutGarages(intent.brief), ...(intent.plot ? { plot: plotBeside(intent.plot, garages) } : {}) } });
+    if (result.candidates.length) return result;
+  }
+  return planGenerated(request);
 }
 
 function planGenerated(request: PlanningRequest): PlanningResult {
@@ -139,7 +157,7 @@ function planWholeLayouts(request: PlanningRequest): PlanningResult {
     const wings = planWingLayouts({ ...request, intent: { ...intent, count: withSpares(intent.count) } });
     const zoned = zoneCandidates(shellFrom(request.source, sourceEnv.info, `${request.idPrefix}-z`)!, request, `${request.idPrefix}-`, (id) => excluded.has(id)).candidates;
     const all = [...zoned, ...wings.candidates];
-    return all.length ? { candidates: merge(all, intent.count, intent.similarTo, intent.brief, request.site), issues: [] } : wings;
+    return all.length ? { candidates: merge(all, request), issues: [] } : wings;
   }
   const fresh = allowed.filter((a) => !excluded.has(a.id));
   const arrangements = intent.similarTo ? similarOrder(intent.similarTo, fresh) : fresh;
@@ -167,7 +185,7 @@ function planWholeLayouts(request: PlanningRequest): PlanningResult {
     }
   }
   const exhausted = excluded.size > 0 && !arrangements.length && !zones.length;
-  if (candidates.length || zones.length) return { candidates: merge([...zones, ...candidates], intent.count, intent.similarTo, intent.brief, request.site), issues: [] };
+  if (candidates.length || zones.length) return { candidates: merge([...zones, ...candidates], request), issues: [] };
   if (exhausted) return { candidates, issues: [{ code: "does-not-fit", message: "There are no more distinct layouts for this brief. Change the brief to explore other options." }] };
   return { candidates, issues: [{ code: "does-not-fit", message: tooSmallMessage(request, allowed) ?? `No layout fits: ${lastProblem}`, tooSmall: true }] };
 }
@@ -209,14 +227,14 @@ function planAuto(request: PlanningRequest, allowed: readonly Arrangement[], exc
     const zones = autoZoneCandidates(request, excluded, shape);
     const shaped = planAutoShapes(request, [shape], excluded);
     const all = [...zones, ...shaped.candidates];
-    return all.length ? { candidates: merge(all, intent.count, intent.similarTo, intent.brief, request.site), issues: [] } : shaped;
+    return all.length ? { candidates: merge(all, request), issues: [] } : shaped;
   }
   // L, or any shape: zone layouts in L houses compete with the wing planner's, and with rectangles when the shape is open.
   const ls = autoZoneCandidates(request, excluded, "L");
   const shaped = planAutoShapes(request, shape === "L" ? ["L"] : ["L", "U", "T"], excluded);
   const boxes = shape === "any" ? planAutoRectangles(request, allowed, excluded) : { candidates: [], issues: [] };
   const all = [...ls, ...boxes.candidates, ...shaped.candidates];
-  if (all.length) return { candidates: merge(all, intent.count, intent.similarTo, intent.brief, request.site), issues: [] };
+  if (all.length) return { candidates: merge(all, request), issues: [] };
   return { candidates: [], issues: boxes.issues.length ? boxes.issues : shaped.issues };
 }
 
@@ -307,7 +325,7 @@ function planAutoRectangles(request: PlanningRequest, allowed: readonly Arrangem
     }
   }
   const zones = autoZoneCandidates(request, excluded);
-  if (candidates.length || zones.length) return { candidates: merge([...zones, ...candidates], intent.count, intent.similarTo, intent.brief, request.site), issues: [] };
+  if (candidates.length || zones.length) return { candidates: merge([...zones, ...candidates], request), issues: [] };
   if (excluded.size && !queue.length) {
     return { candidates, issues: [{ code: "does-not-fit", message: "There are no more distinct layouts for these rooms. Change the rooms to explore other options." }] };
   }
@@ -545,6 +563,7 @@ function buildLayout(source: PlanDocument, program: Program, arrangement: Arrang
   }
   if (skipped) notes.push(`${skipped} door${skipped > 1 ? "s or windows" : " or window"} didn't fit and ${skipped > 1 ? "were" : "was"} left out.`);
 
+  doc = dressFront(doc, prefix);
   const issues = validateDocument(doc);
   if (issues.length) return { ok: false, reason: issues[0].message };
   return { ok: true, document: doc, notes };

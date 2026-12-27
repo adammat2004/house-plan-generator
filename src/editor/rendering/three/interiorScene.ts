@@ -22,7 +22,8 @@ const TONES: Record<Exclude<DetailTone, "front" | "wood">, THREE.MeshStandardMat
   metal: { color: "#a9a59d", roughness: 0.32, metalness: 0.85 },
   dark: { color: "#33302c", roughness: 0.5, metalness: 0.3 },
   glass: { color: "#dfe9ec", roughness: 0.05, transparent: true, opacity: 0.2, depthWrite: false },
-  mirror: { color: "#dfe5e6", roughness: 0.03, metalness: 1 },
+  // Pale as the room it would show: real metal has only the sky and the ground outside to reflect, and looks black.
+  mirror: { color: "#c6d0d2", roughness: 0.06 },
   mount: { color: "#f7f5ef", roughness: 0.9 },
   art: { color: "#ffffff", roughness: 0.85 },
 };

@@ -1,13 +1,16 @@
 import type { z } from "zod";
+import type { GROUND_SURFACES } from "../exterior/catalog";
 import type {
   doorSchema,
   elementSchema,
   porchSchema,
+  balconySchema,
   chimneySchema,
   dormerSchema,
   extensionSchema,
   sectionRoofSchema,
   furnitureSchema,
+  groundSchema,
   levelSchema,
   openingSchema,
   planDocumentSchema,
@@ -60,6 +63,11 @@ export type ElementKind = ExteriorElement["kind"];
 export type Porch = z.infer<typeof porchSchema>;
 export type Chimney = z.infer<typeof chimneySchema>;
 export type Dormer = z.infer<typeof dormerSchema>;
+export type Balcony = z.infer<typeof balconySchema>;
+export type Ground = z.infer<typeof groundSchema>;
+export type GroundKind = Ground["kind"];
+export type DetachedGarage = Extract<Ground, { kind: "garage" }>;
+export type GroundSurface = (typeof GROUND_SURFACES)[number];
 export type Extension = z.infer<typeof extensionSchema>;
 export type SectionRoof = z.infer<typeof sectionRoofSchema>;
 export type SectionRoofForm = SectionRoof["form"];
@@ -68,3 +76,5 @@ export type WindowStyle = NonNullable<Window["style"]>;
 export type WallColour = NonNullable<Wall["finishColour"]>;
 /** An element as given to `addElement`: the id is made when absent. */
 export type NewElement = ExteriorElement extends infer E ? (E extends ExteriorElement ? Omit<E, "id"> & { id?: Id } : never) : never;
+/** A patio, driveway or garage as given to `addGround`: the id is made when absent. */
+export type NewGround = Ground extends infer G ? (G extends Ground ? Omit<G, "id"> & { id?: Id } : never) : never;
