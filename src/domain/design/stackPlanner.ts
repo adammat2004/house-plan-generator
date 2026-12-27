@@ -1,6 +1,6 @@
 import { EPS, roundToPrecision } from "../geometry/numeric";
-import { OPPOSITE_SIDE, outlineEdges, type EnvelopeSide, type OutlineEdge } from "../geometry/outline";
-import { DEFAULT_PARTITION, partitionOutline, sharedSide, type OutlinePartition } from "../geometry/partition";
+import { OPPOSITE_SIDE, outlineEdges, rectRing, type EnvelopeSide, type OutlineEdge } from "../geometry/outline";
+import { DEFAULT_PARTITION, outsideReach, partitionOutline, sharedSide, type OutlinePartition } from "../geometry/partition";
 import type { Ring } from "../geometry/polygons";
 import type { Rect } from "../geometry/vector";
 import { annexLayouts, doorwaysOn, type Annex } from "./annexPlanner";
@@ -8,6 +8,7 @@ import { DOWN, LIVING, UP } from "./bands";
 import { frameOf } from "./zonePlanner";
 import type { Program, SpaceSpec } from "./program";
 import { ROOM_KINDS, ROOM_RULES } from "./roomRules";
+import { layoutCost } from "./layoutCost";
 import { planStoreys, type StoreyOptions, type StoreyPlan } from "./storeyPlanner";
 import type { LabeledRoom } from "./wingLayout";
 
@@ -58,7 +59,7 @@ const MAX_STACKS = 8;
  * beside them need about six; past nine and a half the rooms don't fill it.
  */
 const STACK_WIDTHS = [6.5, 7.5, 8.5, 9.5];
-const PLANS_PER_SPLIT = 6;
+const PLANS_PER_SPLIT = 10;
 const MAX_SPLITS = 3;
 /** The front door needs this much of the hall on the street side, and a room with a window this much outside wall, m. */
 const STREET_REACH = 1.2;
@@ -67,36 +68,10 @@ const WINDOW_REACH = 1;
 const area = (r: Rect) => (r.maxX - r.minX) * (r.maxY - r.minY);
 const sameRect = (a: Rect, b: Rect) => Math.abs(a.minX - b.minX) < EPS && Math.abs(a.maxX - b.maxX) < EPS && Math.abs(a.minY - b.minY) < EPS && Math.abs(a.maxY - b.maxY) < EPS;
 
-/** The axis ring of a rectangle, counterclockwise. */
-export const rectRing = (r: Rect): Ring => [
-  { x: r.minX, y: r.minY },
-  { x: r.maxX, y: r.minY },
-  { x: r.maxX, y: r.maxY },
-  { x: r.minX, y: r.maxY },
-];
-
-/**
- * How much of a rectangle's side facing `side` is outside wall: the outline
- * along it, or just beyond it past a bay.
- */
-export function outsideReach(rect: Rect, side: EnvelopeSide, edges: readonly OutlineEdge[]): number {
-  const face = side === "north" ? rect.maxY : side === "south" ? rect.minY : side === "east" ? rect.maxX : rect.minX;
-  const across = side === "north" || side === "south";
-  const [a, b] = across ? [rect.minX, rect.maxX] : [rect.minY, rect.maxY];
-  let total = 0;
-  for (const e of edges) {
-    if (e.facing !== side) continue;
-    const beyond = side === "north" || side === "east" ? e.line - face : face - e.line;
-    if (beyond < -EPS || beyond > DEFAULT_PARTITION.maxFringe + EPS) continue;
-    total += Math.max(0, Math.min(b, e.max) - Math.max(a, e.min));
-  }
-  return total;
-}
-
 const SIDES: readonly EnvelopeSide[] = ["north", "south", "east", "west"];
 
 /** The other cores as wings, each hanging off the core or a wing already placed; null if one hangs off nothing. */
-function annexTree(cores: readonly Rect[], root: number): Annex[] | null {
+export function annexTree(cores: readonly Rect[], root: number): Annex[] | null {
   const placed = [root];
   const out: Annex[] = [];
   while (placed.length < cores.length) {
@@ -383,7 +358,7 @@ export function planStacks(ring: Ring, ground: Program, upper: Program, opts: St
             core: stack.tag,
             wings: stack.annexes.length,
             main: stack.core,
-            score: plan.score + filled.score + split.score + (above?.score ?? 0),
+            score: plan.score + filled.score + split.score + (above?.score ?? 0) + layoutCost(filled.rooms, ring, opts.rearSide) - layoutCost(plan.ground.rooms, rectRing(stack.core), opts.rearSide),
           });
         }
       }

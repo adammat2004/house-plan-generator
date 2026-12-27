@@ -58,6 +58,7 @@ export const ROOM_KINDS = {
   utility: { type: "utility", target: 4.5, minSlot: 1.8 },
   office: { type: "office", target: 8, minSlot: 2.4 },
   garage: { type: "garage", target: 18, minSlot: 3 },
+  double_garage: { type: "garage", target: 30, minSlot: 5.4 },
   master: { type: "primary_bedroom", target: 14, minSlot: 2.9 },
   master_with_ensuite: { type: "primary_bedroom", target: 14, minSlot: 3.3 },
   double: { type: "bedroom", target: 11, minSlot: 2.6 },

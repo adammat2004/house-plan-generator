@@ -5,7 +5,7 @@ import type { RenderRecord } from "@/persistence/planStorage";
 import type { EditorStores } from "./stores";
 
 /**
- * Home's project covers: the chosen plan seen from the garden, rendered in
+ * Home's project covers: the chosen plan seen from the street, rendered in
  * the editor a while after the last change and kept with the project's
  * photos as its "cover" view. Home only reads the picture, so three.js never
  * loads there; a project without one shows its plan drawing.

@@ -9,7 +9,7 @@ import type { PlanDocument, Window } from "../plan/types";
 import { extensionWallIds } from "../exterior/extensions";
 import { setExteriorAppearance, type ExteriorChange } from "../project/exterior";
 import { DOOR_COLOURS, EXTERIOR_STYLES, FRAME_FINISHES, ROOF_FINISHES, ROOF_FORMS, type Appearance } from "../project/schema";
-import { addDormersOn, addOn, runAll, wallsFacing } from "./exteriorTools";
+import { addDormersOn, addOn, gableEnd, runAll, wallsFacing } from "./exteriorTools";
 import { bayFits } from "./bays";
 import { frontWindowCommands } from "./frontWindows";
 import { addGarageOn, hasGarageDoor } from "./garage";
@@ -271,11 +271,8 @@ export function matchPhoto(document: PlanDocument, appearance: Appearance | unde
     const n = clampInt(reading.dormers.count, 1, 4);
     const where = reading.dormers.side === "back" || reading.dormers.side === "front" ? `the ${reading.dormers.side}` : `the ${reading.dormers.side} side`;
     const facing = side(reading.dormers.side);
-    const top = analyzeEnvelope(doc.levels[doc.levels.length - 1]);
-    const alongX = top.ok && ridgeAlongX(top.info.width, top.info.depth, look.gableFacing ? ridgeAxis(look.gableFacing, rear) : undefined);
-    const gableHere = look.roofForm === "gabled" && top.ok && (facing === "east" || facing === "west") === alongX;
     if (look.roofForm !== "hipped" && look.roofForm !== "gabled") skipped.push("dormers (they need a pitched roof)");
-    else if (gableHere) skipped.push(`dormers on ${where} (that's a gable end, with no roof slope to hold them)`);
+    else if (gableEnd(doc, look, facing)) skipped.push(`dormers on ${where} (that's a gable end, with no roof slope to hold them)`);
     else {
       // Narrower dormers, then fewer, rather than none on a short roof.
       const top = doc.levels[doc.levels.length - 1];

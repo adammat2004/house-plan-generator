@@ -16,7 +16,7 @@ const BETWEEN = 0.35;
 const EDGE = 0.15;
 
 /** Left to right along a side, as someone facing it sees it. */
-const ACROSS: Record<EnvelopeSide, (p: { x: number; y: number }) => number> = { south: (p) => p.x, north: (p) => -p.x, east: (p) => p.y, west: (p) => -p.y };
+export const ACROSS: Record<EnvelopeSide, (p: { x: number; y: number }) => number> = { south: (p) => p.x, north: (p) => -p.x, east: (p) => p.y, west: (p) => -p.y };
 
 export interface BayFit {
   windowId: Id;

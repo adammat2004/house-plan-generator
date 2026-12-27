@@ -22,7 +22,11 @@ export const ROOM_PICKS = [
   "office",
   "utility",
   "garage",
+  "double_garage",
 ] as const;
+
+/** The rooms an open plan takes the place of, a living room aside. */
+export const OPEN_KITCHEN = ["kitchen", "kitchen_dining", "dining_room"] as const;
 
 export type RoomPick = (typeof ROOM_PICKS)[number];
 export type RoomPicks = Partial<Record<RoomPick, number>>;
@@ -58,7 +62,8 @@ export const ROOM_PICK_SPECS: Record<RoomPick, RoomPickSpec> = {
   dining_room: { id: "dining_room", label: "Dining room", hint: "Formal dining", group: "living", max: 1 },
   office: { id: "office", label: "Home office", hint: "A quiet place to work", group: "other", max: 2 },
   utility: { id: "utility", label: "Utility room", hint: "Laundry and storage", group: "other", max: 1 },
-  garage: { id: "garage", label: "Garage", hint: "Single garage", group: "other", max: 1 },
+  garage: { id: "garage", label: "Garage", hint: "Room for one car", group: "other", max: 1 },
+  double_garage: { id: "double_garage", label: "Double garage", hint: "Room for two cars", group: "other", max: 1 },
 };
 
 export const ROOM_PICK_GROUPS: ReadonlyArray<{ group: RoomPickGroup; picks: RoomPick[] }> = (["bedrooms", "bathrooms", "living", "other"] as const).map((group) => ({
@@ -80,7 +85,7 @@ export function pickedSpaces(p: RoomPicks): BriefSpace[] {
   if (open || n(p, "kitchen_dining") || n(p, "dining_room")) spaces.add("dining");
   if (n(p, "office")) spaces.add("office");
   if (n(p, "utility")) spaces.add("utility");
-  if (n(p, "garage")) spaces.add("garage");
+  if (n(p, "garage") || n(p, "double_garage")) spaces.add("garage");
   return [...spaces];
 }
 
@@ -152,7 +157,10 @@ export function reconcilePicks(p: RoomPicks, target: { bedrooms: number; bathroo
         delete picks.kitchen_dining;
         add("kitchen");
       }
-    } else delete picks[space];
+    } else {
+      delete picks[space];
+      if (space === "garage") delete picks.double_garage;
+    }
   }
   return cleanPicks(picks);
 }

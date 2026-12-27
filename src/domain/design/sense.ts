@@ -4,13 +4,14 @@ import { OPPOSITE_SIDE } from "../geometry/outline";
 import type { Id, Level, RoomType } from "../plan/types";
 import { roomBounds, roomConnections, roomRegion, roomWalls, type RoomConnection } from "./analysis";
 import { ROOM_RULES } from "./roomRules";
+import { streetFront, streetFrontCost, type StreetFront } from "./streetFront";
 
 /**
  * Does a plan make sense to a person? validateDocument only checks that the
  * geometry holds together; this checks what someone walking round the house
  * would notice. Findings are things a sensible house doesn't do; the score
  * ranks plans (less circulation, doors in corners, a garden door from the
- * living space), and each finding costs it what it's worth.
+ * living space, a street front with rooms and windows along it), and each finding costs it what it's worth.
  *
  * The hard rules (HARD_RULES: a room you can't reach, a front door on the
  * wrong side or into a bedroom, a living room with no window, a bathroom
@@ -78,6 +79,10 @@ export interface SenseMetrics {
   utilityByKitchen: boolean;
   /** The primary bedroom shares no wall with a living space (true when there's none). */
   primaryPrivate: boolean;
+  /** The ground floor from the street; null when its street side isn't known. */
+  streetFront?: StreetFront | null;
+  /** How far short of the biggest other bedroom the master falls, 0–1 (0 when it's the biggest, or there's none). */
+  masterShort: number;
 }
 
 export interface PlanSense {
@@ -133,7 +138,7 @@ export function assessSense(level: Level): PlanSense {
   const env = analyzeEnvelope(level);
   const rear = env.ok && level.rearWallId ? env.info.sideOfWall[level.rearWallId] : undefined;
   const street = rear ? OPPOSITE_SIDE[rear] : undefined;
-  const outsideDoors = rooms.flatMap((r) => doorsTo(r).filter((c) => c.target.kind === "outside").map((c) => ({ room: r, door: c })));
+  const outsideDoors = rooms.flatMap((r) => doorsTo(r).filter((c) => c.target.kind === "outside" && !c.garage).map((c) => ({ room: r, door: c })));
   const front = outsideDoors.filter(({ door }) => !street || door.side === street);
   if (!outsideDoors.length) find("front_door", [], "There's no front door.");
   else if (!front.length) find("front_door", outsideDoors.map((d) => d.room.id), `The front door isn't on the street side; it's on the ${outsideDoors[0].door.side} wall.`);
@@ -153,12 +158,18 @@ export function assessSense(level: Level): PlanSense {
       }
     }
   }
-  const unreachable = rooms.filter((r) => !reached.has(r.id));
+  // A garage with a door for the car is walked into from the drive.
+  const unreachable = rooms.filter((r) => !reached.has(r.id) && !(r.type === "garage" && r.connections.some((c) => c.garage)));
   if (anyWayIn && unreachable.length) find("reachable", unreachable.map((r) => r.id), `${list(unreachable.map((r) => r.name))} can't be reached from the front door.`);
 
-  // ── Daylight in rooms people live in ──
+  // ── Daylight in rooms people live in: a window, or glass doors onto a balcony ──
+  const balconies = Object.values(level.elements ?? {}).filter((e) => e.kind === "balcony");
+  const ontoBalcony = (openingId: Id) => {
+    const o = level.openings[openingId];
+    return balconies.some((b) => b.wallId === o.wallId && b.offset < o.offset + o.width && b.offset + b.width > o.offset);
+  };
   for (const r of rooms) {
-    if (ROOM_RULES[r.type].habitable && !r.connections.some((c) => c.kind === "window" && c.target.kind !== "room")) find("daylight", [r.id], `${r.name} has no window.`);
+    if (ROOM_RULES[r.type].habitable && !r.connections.some((c) => (c.kind === "window" || ontoBalcony(c.openingId)) && c.target.kind !== "room")) find("daylight", [r.id], `${r.name} has no window.`);
   }
 
   // ── The kitchen opens to where people eat or sit ──
@@ -199,6 +210,8 @@ export function assessSense(level: Level): PlanSense {
   }
 
   // ── Soft scores ──
+  const biggestOther = Math.max(0, ...rooms.filter((r) => r.type === "bedroom").map((r) => r.area));
+  const masterShort = biggestOther ? Math.max(0, ...rooms.filter((r) => r.type === "primary_bedroom").map((m) => 1 - m.area / biggestOther)) : 0;
   const total = rooms.reduce((sum, r) => sum + r.area, 0);
   const hallArea = rooms.filter((r) => r.type === "hall").reduce((sum, r) => sum + r.area, 0);
   const hallShare = total > 0 ? hallArea / total : 0;
@@ -220,7 +233,7 @@ export function assessSense(level: Level): PlanSense {
   const primaryPrivate = rooms
     .filter((r) => r.type === "primary_bedroom")
     .every((m) => !roomWalls(level, m.id).some((w) => !w.external && rooms.some((o) => LIVING.has(o.type) && roomWalls(level, o.id).some((ow) => ow.wallId === w.wallId))));
-  const metrics: SenseMetrics = { hallShare, circulationShare, areaMiss, cornerDoors, gardenDoorFromLiving, irregularRooms: irregular, utilityByKitchen, primaryPrivate };
+  const metrics: SenseMetrics = { hallShare, circulationShare, areaMiss, cornerDoors, gardenDoorFromLiving, irregularRooms: irregular, utilityByKitchen, primaryPrivate, streetFront: streetFront(level), masterShort };
   const result: PlanSense = { findings, metrics, score: senseScore(metrics, findings) };
   cache.set(level, result);
   return result;
@@ -236,6 +249,8 @@ export function senseScore(m: SenseMetrics, findings: ReadonlyArray<{ rule: stri
   score -= m.irregularRooms * 4;
   score -= m.utilityByKitchen ? 0 : 4;
   score -= m.primaryPrivate ? 0 : 4;
+  score -= m.masterShort * 15;
+  score -= streetFrontCost(m.streetFront);
   score -= findingsCost(findings);
   score -= extra;
   return Math.max(0, Math.min(100, Math.round(score * 10) / 10));

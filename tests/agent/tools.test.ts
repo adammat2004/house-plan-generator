@@ -129,7 +129,15 @@ describe("agent tools", () => {
 
   it("adds a floor, and records what it can't do", () => {
     const doc = house();
-    expect(changed(doc, "add_floor", {}).document.levels).toHaveLength(2);
+    const added = changed(doc, "add_floor", {});
+    expect(added.document.levels).toHaveLength(2);
+    expect(Object.keys(added.document.levels[1].rooms).length).toBeGreaterThan(2);
+    expect(added.document.staircases).toBeDefined();
+    const empty = changed(doc, "add_floor", { empty: true });
+    expect(Object.keys(empty.document.levels[1].rooms)).toHaveLength(1);
+    expect(empty.summary).toMatch(/empty first floor/);
+    expect(Object.keys(changed(empty.document, "fill_floor", {}).document.levels[1].rooms).length).toBeGreaterThan(2);
+    expect(call(added.document, "fill_floor", {})).toMatchObject({ ok: false });
     expect(call(doc, "report_unsupported", { request: "paint it blue", reason: "no colour tool" })).toMatchObject({ ok: true, kind: "unsupported" });
   });
 

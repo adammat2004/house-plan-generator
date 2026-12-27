@@ -66,14 +66,14 @@ function ElevationDrawing({ elevation, palette }: { elevation: Elevation; palett
   const rect = (r: { u0: number; u1: number; z0: number; z1: number }) => ({ x: x(r.u0), y: y(r.z1), width: r.u1 - r.u0, height: r.z1 - r.z0 });
   const far = (a: { depth: number }, b: { depth: number }) => b.depth - a.depth;
   const texture = (finish: Finish) => PATTERNED[finish];
-  const piece = (p: ElementPiece) => {
+  const piece = (p: ElementPiece, i: number) => {
     const facing = p.finish ?? ((p.element === "dormer" || p.element === "bay") && lightFacing(palette.houseFinish) !== palette.houseFinish ? lightFacing(palette.houseFinish) : undefined);
     const fill =
       p.paint === "cladding" ? palette.facing(facing) : p.paint === "deck" ? DECK : p.paint === "pot" ? POT : p.paint === "glass" ? GLASS : p.paint === "roof" ? palette.roof : palette.frame;
     const finish = p.paint === "cladding" ? (facing ?? palette.houseFinish) : null;
     const pattern = finish && texture(finish);
     return (
-      <g key={`p${p.element}${p.paint}${p.u0},${p.u1},${p.z0},${p.z1},${p.depth}`} className={`elevation-element elevation-${p.element}`} data-element={p.element}>
+      <g key={`p${p.element}${p.front}${i}`} className={`elevation-element elevation-${p.element}`} data-element={p.element}>
         <rect {...rect(p)} fill={fill} className={`elevation-piece elevation-piece-${p.paint}`} />
         {pattern && <rect {...rect(p)} fill={`url(#${prefix}-${pattern})`} />}
       </g>
@@ -82,7 +82,7 @@ function ElevationDrawing({ elevation, palette }: { elevation: Elevation; palett
   const roofOutline = (r: { points: Array<{ u: number; z: number }> }) => r.points.map((p) => `${x(p.u)},${y(p.z)}`).join(" ");
   /** Element pieces and small roofs, painted far first. */
   const elementLayer = (front: boolean) =>
-    [...elevation.elements.filter((e) => e.front === front).map((p) => ({ depth: p.depth, node: piece(p) })), ...elevation.elementRoofs.filter((r) => r.front === front).map((r, i) => ({ depth: r.depth, node: <polygon key={`er${front}${i}`} points={roofOutline(r)} fill={palette.roof} className={`elevation-roof elevation-element elevation-${r.element}`} data-element={r.element} /> }))]
+    [...elevation.elements.filter((e) => e.front === front).map((p, i) => ({ depth: p.depth, node: piece(p, i) })), ...elevation.elementRoofs.filter((r) => r.front === front).map((r, i) => ({ depth: r.depth, node: <polygon key={`er${front}${i}`} points={roofOutline(r)} fill={palette.roof} className={`elevation-roof elevation-element elevation-${r.element}`} data-element={r.element} /> }))]
       .sort(far)
       .map((item) => item.node);
   return (
@@ -112,7 +112,7 @@ function ElevationDrawing({ elevation, palette }: { elevation: Elevation; palett
             {o.shutters.map((s, j) => (
               <rect key={j} {...rect(s)} fill={palette.door} className="elevation-shutter" />
             ))}
-            <rect {...rect(o)} fill={o.garage ? GARAGE : o.kind === "door" ? palette.door : GLASS} stroke={palette.frame} strokeWidth={0.06} className={`elevation-${o.kind}`} data-style={o.style} />
+            <rect {...rect(o)} fill={o.garage ? GARAGE : o.kind === "door" && !o.glazed ? palette.door : GLASS} stroke={palette.frame} strokeWidth={0.06} className={`elevation-${o.kind}`} data-style={o.style} />
             {o.bars.map((b, j) => (
               <rect key={`bar${j}`} {...rect(b)} fill={o.garage ? GARAGE_SEAM : palette.frame} className="elevation-bar" />
             ))}

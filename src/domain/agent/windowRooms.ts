@@ -2,7 +2,12 @@ import { roomAtPoint } from "../design/analysis";
 import { deriveLevelGeometry, roomFaceIndices } from "../geometry/derive";
 import { findFaceIndexContaining } from "../geometry/faces";
 import { pointAtParam } from "../geometry/walls";
-import type { Id, Level } from "../plan/types";
+import type { Id, Level, RoomType } from "../plan/types";
+
+/** Rooms whose windows stay small and high. */
+export const PRIVATE_ROOMS: ReadonlySet<RoomType> = new Set(["bathroom", "ensuite", "wc"]);
+/** The most a private room's window is made without its room being asked for, and how it's usually set, m. */
+export const PRIVATE_WINDOW = { max: 0.9, width: 0.7, height: 0.8, sillHeight: 1.3 } as const;
 
 /** The room each window lights; one between two rooms (or none) is left out. */
 export function windowRooms(level: Level): Map<Id, Id> {
