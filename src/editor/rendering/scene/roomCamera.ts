@@ -3,8 +3,9 @@ import { FURNITURE_CATALOG } from "@/domain/furniture/catalog";
 import { backDirection, furnitureRect, rectOverlapArea } from "@/domain/furniture/geometry";
 import { furnitureInRoom, roomContext, type RoomEdge } from "@/domain/furniture/layout";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
+import { levelStairs } from "@/domain/geometry/stairs";
 import { pointInPolygon, type MultiPolygon } from "@/domain/geometry/polygons";
-import type { Furniture, FurnitureKind, Id, Level, Point2 } from "@/domain/plan/types";
+import type { Furniture, FurnitureKind, Id, Level, PlanDocument, Point2 } from "@/domain/plan/types";
 
 /**
  * Where a camera stands to show a room the way an interior photo would: in
@@ -117,16 +118,52 @@ function frontInView(item: Furniture, eye: Point2, angle: number): number {
   return Math.max(0, Math.min(half, Math.max(a, b)) - Math.max(-half, Math.min(a, b)));
 }
 
+type Bounds = { minX: number; minY: number; maxX: number; maxY: number };
+
+/** Stairs as seen on one floor: what they take up, where one steps on, and the way they go from there. */
+export interface Flight {
+  bodies: Bounds[];
+  step: Point2;
+  way: Point2;
+  /** Climbing from this floor, so they hide what's behind them; else a well with a rail round it. */
+  up: boolean;
+}
+
+/** The stairs a floor's rooms are seen with. */
+export function flightsOf(doc: PlanDocument, levelId: Id): Flight[] {
+  return levelStairs(doc, levelId).map(({ plan, role }) => {
+    const up = role !== "end";
+    const zone = up ? plan.departure : plan.arrival;
+    const [a, b] = up ? plan.path : plan.path.slice(-2).reverse();
+    const run = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    return { bodies: plan.footprint, step: { x: (zone.minX + zone.maxX) / 2, y: (zone.minY + zone.maxY) / 2 }, way: { x: (b.x - a.x) / run, y: (b.y - a.y) / run }, up };
+  });
+}
+
+/** How well a view shows a flight of stairs: along them, from the end one steps on at, and near enough to a well to see down it. */
+function stairsInView(flights: readonly Flight[], eye: Point2, dir: Point2): number {
+  let most = 0;
+  for (const { step, way, up } of flights) {
+    const [dx, dy] = [step.x - eye.x, step.y - eye.y];
+    const [behind, beside] = [dx * way.x + dy * way.y, Math.abs(dx * way.y - dy * way.x)];
+    const along = dir.x * way.x + dir.y * way.y;
+    if (behind > -0.5 && behind < (up ? 3 : 0.6) && beside < 1.5 && along > 0.7) most = Math.max(most, along);
+  }
+  return most;
+}
+
 /**
  * Where to stand in a hall, bathroom, utility or cupboard: square on to a wall
  * there's nothing to see but the wall, so look the way that shows the most
  * floor and the most fittings, past nothing tall. The room's own doors are shown shut.
  */
-function smallRoomPose(level: Level, roomId: Id, ctx: NonNullable<ReturnType<typeof roomContext>>, aspect: number): CameraPose | null {
+function smallRoomPose(level: Level, roomId: Id, ctx: NonNullable<ReturnType<typeof roomContext>>, aspect: number, flights: readonly Flight[]): CameraPose | null {
   const items = furnitureInRoom(level, roomId);
   const rects = items.map((item) => ({ item, r: furnitureRect(item), tall: item.height > 1.3 }));
   const within = (r: { minX: number; minY: number; maxX: number; maxY: number }, p: Point2, by = 0) => p.x > r.minX - by && p.x < r.maxX + by && p.y > r.minY - by && p.y < r.maxY + by;
   const shelved = rects.length > 0 && rects.every((r) => r.tall);
+  const wells = flights.flatMap((f) => f.bodies);
+  const climbs = flights.filter((f) => f.up).flatMap((f) => f.bodies);
   const longest = level.rooms[roomId]?.type === "hall" ? 7 : shelved ? 1 : 3;
   const { bounds: b } = ctx;
   const windows = windowsOf(ctx);
@@ -136,17 +173,17 @@ function smallRoomPose(level: Level, roomId: Id, ctx: NonNullable<ReturnType<typ
   for (let x = b.minX + 0.3; x <= b.maxX - 0.299; x += step) {
     for (let y = b.minY + 0.3; y <= b.maxY - 0.299; y += step) {
       const eye = { x, y };
-      if (!standable(ctx.clear, rects.map((r) => r.r), eye)) continue;
+      if (!standable(ctx.clear, [...rects.map((r) => r.r), ...wells], eye)) continue;
       for (let k = 0; k < 16; k++) {
         const angle = (k * Math.PI) / 8;
         const dir = { x: Math.cos(angle), y: Math.sin(angle) };
         let far = 0;
         while (far < 9) {
           const p = { x: x + dir.x * (far + 0.1), y: y + dir.y * (far + 0.1) };
-          if (!inside(ctx.clear, p) || rects.some((r) => r.tall && within(r.r, p))) break;
+          if (!inside(ctx.clear, p) || rects.some((r) => r.tall && within(r.r, p)) || climbs.some((r) => within(r, p))) break;
           far += 0.1;
         }
-        let total = Math.min(far, longest) * 0.6;
+        let total = Math.min(far, longest) * 0.6 + 4 * stairsInView(flights, eye, dir);
         for (const { item, r, tall } of rects) {
           const to = { x: (r.minX + r.maxX) / 2 - x, y: (r.minY + r.maxY) / 2 - y };
           const d = Math.hypot(to.x, to.y);
@@ -168,13 +205,22 @@ function smallRoomPose(level: Level, roomId: Id, ctx: NonNullable<ReturnType<typ
   }
   if (!best) return null;
   const reach = Math.max(1, Math.min(best.far, 3.5));
-  const hfov = best.far > 5 ? 72 : SMALL_LENS;
+  // Down into a stairwell, so the steps show and not only the wall beyond them.
+  const down = stairsInView(flights.filter((f) => !f.up), best.eye, best.dir) > 0;
+  const hfov = down ? SMALL_LENS : best.far > 5 ? 72 : SMALL_LENS;
   return {
     eye: { ...best.eye, z: EYE_HEIGHT },
-    target: { x: best.eye.x + best.dir.x * reach, y: best.eye.y + best.dir.y * reach, z: best.far > 4 ? TARGET_HEIGHT + 0.15 : 0.95 },
+    target: { x: best.eye.x + best.dir.x * reach, y: best.eye.y + best.dir.y * reach, z: down ? 0.3 : best.far > 4 ? TARGET_HEIGHT + 0.15 : 0.95 },
     vfov: (2 * Math.atan(Math.tan((hfov * Math.PI) / 360) / aspect) * 180) / Math.PI,
   };
 }
+
+const corners = (r: { minX: number; minY: number; maxX: number; maxY: number }): Point2[] => [
+  { x: r.minX, y: r.minY },
+  { x: r.maxX, y: r.minY },
+  { x: r.minX, y: r.maxY },
+  { x: r.maxX, y: r.maxY },
+];
 
 /** Across the picture in a room with a bed or sofa, degrees. */
 const ROOM_LENS = 74;
@@ -184,9 +230,9 @@ const ROOM_LENS = 74;
  * that takes in the most of the furniture whole and from its front, with a
  * window in the picture where there is one.
  */
-function furnishedPose(level: Level, roomId: Id, ctx: NonNullable<ReturnType<typeof roomContext>>, aspect: number): CameraPose | null {
+function furnishedPose(level: Level, roomId: Id, ctx: NonNullable<ReturnType<typeof roomContext>>, aspect: number, flights: readonly Flight[]): CameraPose | null {
   const items = furnitureInRoom(level, roomId).map((item) => ({ item, r: furnitureRect(item), back: backDirection(item.rotation), weight: FEATURE[item.kind] ?? 1 }));
-  const rects = items.map((i) => i.r);
+  const rects = [...items.map((i) => i.r), ...flights.flatMap((f) => f.bodies)];
   const { bounds: b } = ctx;
   const windows = windowsOf(ctx);
   const half = (ROOM_LENS * Math.PI) / 360;
@@ -207,13 +253,16 @@ function furnishedPose(level: Level, roomId: Id, ctx: NonNullable<ReturnType<typ
         };
         let far = 0;
         while (far < 7 && inside(ctx.clear, { x: x + dir.x * (far + 0.2), y: y + dir.y * (far + 0.2) })) far += 0.2;
-        let total = far * 0.45;
+        let total = far * 0.45 + 2 * stairsInView(flights, eye, dir);
         for (const { item, r, back, weight } of items) {
           const middle = { x: (r.minX + r.maxX) / 2, y: (r.minY + r.maxY) / 2 };
+          // A wardrobe beside the camera hides half the room, wherever its middle is.
+          const near = { x: Math.max(r.minX, Math.min(r.maxX, x)), y: Math.max(r.minY, Math.min(r.maxY, y)) };
+          if (item.height > 1.2 && Math.hypot(near.x - x, near.y - y) < 1.2 && [near, middle, ...corners(r)].some((p) => aside(p) < half * 0.9)) total -= 4;
           const off = aside(middle);
           if (off > half) continue;
           const d = Math.hypot(middle.x - x, middle.y - y);
-          const seen = [[r.minX, r.minY], [r.maxX, r.minY], [r.minX, r.maxY], [r.maxX, r.maxY]].filter(([cx, cy]) => aside({ x: cx, y: cy }) < half * 0.94).length / 4;
+          const seen = corners(r).filter((p) => aside(p) < half * 0.94).length / 4;
           const front = Math.max(0, dir.x * back.x + dir.y * back.y);
           // The bed or the sofa is what the picture is of; seen from behind it's nothing to look at.
           if (SEATED.has(item.kind) || item.kind === "kitchen_run") total += weight * (0.4 + 1.6 * seen) * Math.min(1, front * 1.6);
@@ -234,19 +283,21 @@ function furnishedPose(level: Level, roomId: Id, ctx: NonNullable<ReturnType<typ
   };
 }
 
-/** A view of one room from inside it, or null if the room isn't on the plan. */
-export function roomCameraPose(level: Level, roomId: Id, aspect: number): CameraPose | null {
+/** A view of one room from inside it, or null if the room isn't on the plan; `stairs` are its floor's, from `flightsOf`. */
+export function roomCameraPose(level: Level, roomId: Id, aspect: number, stairs: readonly Flight[] = []): CameraPose | null {
   const region = roomRegion(level, roomId);
   const ctx = roomContext(level, roomId);
   if (!region || !ctx) return null;
   const clear = region.clear;
+  const flights = stairs.filter((f) => inside(ctx.clear, f.step));
   const narrow = Math.min(ctx.bounds.maxX - ctx.bounds.minX, ctx.bounds.maxY - ctx.bounds.minY) < SMALL;
-  if (narrow && !furnitureInRoom(level, roomId).some((i) => SEATED.has(i.kind))) {
-    const pose = smallRoomPose(level, roomId, ctx, aspect);
+  // An L-shaped hall is narrow whatever it measures corner to corner.
+  if ((narrow || flights.length || level.rooms[roomId]?.type === "hall") && !furnitureInRoom(level, roomId).some((i) => SEATED.has(i.kind))) {
+    const pose = smallRoomPose(level, roomId, ctx, aspect, flights);
     if (pose) return pose;
   }
   if (furnitureInRoom(level, roomId).length) {
-    const pose = furnishedPose(level, roomId, ctx, aspect);
+    const pose = furnishedPose(level, roomId, ctx, aspect, flights);
     if (pose) return pose;
   }
   const blocked = furnitureInRoom(level, roomId).map(furnitureRect);

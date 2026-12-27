@@ -90,7 +90,7 @@ function rails(plan: StairPlan, through: boolean, z0: number): Box[] {
     }
     for (const [a, c] of spans) {
       const r = e.horizontal ? { minX: a, maxX: c, minY: e.line - RAIL / 2, maxY: e.line + RAIL / 2 } : { minX: e.line - RAIL / 2, maxX: e.line + RAIL / 2, minY: a, maxY: c };
-      out.push(rectBox("balustrade", r, z0, RAIL_HEIGHT));
+      out.push(rectBox("stair_rail", r, z0, RAIL_HEIGHT));
     }
   }
   return out;

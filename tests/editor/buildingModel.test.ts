@@ -52,7 +52,7 @@ describe("3D model of a house of several floors", () => {
     // The upstairs floor has the stairwell cut out of it.
     const upstairs = model.floors.find((f) => f.levelId === floor(doc, 1).id)!;
     expect(upstairs.polygons.reduce((sum, p) => sum + polygonArea(p), 0)).toBeCloseTo(upstairs.area - holeArea, 6);
-    expect(model.boxes.filter((b) => b.kind === "balustrade").length).toBeGreaterThan(0);
+    expect(model.boxes.filter((b) => b.kind === "stair_rail").length).toBeGreaterThan(0);
   });
 
   it("carries each wall's own facing up past the floor above it", () => {
