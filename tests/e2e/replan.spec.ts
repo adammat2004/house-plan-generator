@@ -1,25 +1,39 @@
 import { expect, test, type Page } from "@playwright/test";
+import { roomAtPoint } from "@/domain/design/analysis";
+import { backDirection, halfExtents } from "@/domain/furniture/geometry";
+import { furnitureIssues } from "@/domain/furniture/issues";
+import type { PlanDocument } from "@/domain/plan/types";
 import { agentRequestSchema } from "@/domain/agent/request";
 import { agentRegistry } from "@/server/agent";
 import type { AgentClient, AgentContentBlock } from "@/server/agent/loop";
 import { agentStream } from "@/server/agent/stream";
 import { freshHome, getDoc, getProject, openRoomPicker } from "./support";
 
+interface Step {
+  name: string;
+  input: Record<string, unknown>;
+}
+/** The rooms Claude is told about, for picking ids as it would. */
+const roomsTold = (message: string) => [...message.matchAll(/"id":"([^"]+)","name":"([^"]+)"/g)].map(([, id, name]) => ({ id, name }));
+
 /**
  * Asking the chat to change the house itself. Only Claude's answers are
  * scripted: the app's own request goes through the real turn and tools.
  */
-const SCRIPT: Record<string, { name: string; input: Record<string, unknown> }> = {
-  "add a porch": { name: "add_porch", input: {} },
-  "make it five bedrooms over two floors": { name: "replan_house", input: { bedrooms: 5, storeys: 2 } },
+const SCRIPT: Record<string, (message: string) => Step> = {
+  "add a porch": () => ({ name: "add_porch", input: {} }),
+  "make it five bedrooms over two floors": () => ({ name: "replan_house", input: { bedrooms: 5, storeys: 2 } }),
+  "make the floor plan more open plan": (message) => {
+    const of = (name: RegExp) => roomsTold(message).find((r) => name.test(r.name))!.id;
+    return { name: "merge_rooms", input: { roomA: of(/^Kitchen/), roomB: of(/^Living/) } };
+  },
 };
 
 function claudeAnswering(text: string): AgentClient {
   let turn = 0;
   return {
-    async create() {
-      const step = SCRIPT[text];
-      const content: AgentContentBlock[] = turn++ === 0 ? [{ type: "tool_use", id: "t1", ...step }] : [{ type: "text", text: "Done." }];
+    async create({ messages }) {
+      const content: AgentContentBlock[] = turn++ === 0 ? [{ type: "tool_use", id: "t1", ...SCRIPT[text](String(messages.at(-1)?.content)) }] : [{ type: "text", text: "Done." }];
       return { stop_reason: turn === 1 ? "tool_use" : "end_turn", content, model: "scripted" };
     },
   };
@@ -33,7 +47,8 @@ async function ask(page: Page, text: string) {
   await expect(replies).toHaveCount(before + 1);
 }
 
-test("the chat lays the house out again, keeps the outside, and one undo takes it back", async ({ page }) => {
+/** A generated house open in the editor, with the chat's turns scripted. */
+async function openGeneratedHouse(page: Page) {
   let turns = 0;
   await page.route("**/api/design/agent", async (route) => {
     if (route.request().method() === "GET") return route.fulfill({ json: { available: true } });
@@ -47,7 +62,10 @@ test("the chat lays the house out again, keeps the outside, and one undo takes i
   await page.getByTestId("generate-layouts").click();
   await expect(page.getByTestId("concept-board").locator(".layout-card")).toHaveCount(5);
   await page.getByTestId(/^open-concept-/).click();
+}
 
+test("the chat lays the house out again, keeps the outside, and one undo takes it back", async ({ page }) => {
+  await openGeneratedHouse(page);
   const house = async () => {
     const { levels } = await getDoc(page);
     const rooms = levels.flatMap((l) => Object.values(l.rooms));
@@ -69,4 +87,26 @@ test("the chat lays the house out again, keeps the outside, and one undo takes i
 
   await page.getByTestId("assistant-undo").last().click();
   expect(await house()).toEqual(before);
+});
+
+test("opening the kitchen up to the living room leaves a kitchen that works", async ({ page }) => {
+  await openGeneratedHouse(page);
+  const plan = async () => (await getDoc(page)) as unknown as PlanDocument;
+  const before = await plan();
+  await ask(page, "make the floor plan more open plan");
+  const after = await plan();
+  const [ground] = after.levels;
+  expect(Object.keys(ground.rooms)).toHaveLength(Object.keys(before.levels[0].rooms).length - 1);
+
+  const units = Object.values(ground.furniture).find((f) => f.kind === "kitchen_run")!;
+  const back = backDirection(units.rotation);
+  const half = halfExtents(units);
+  const roomId = roomAtPoint(ground, units.position)!;
+  expect(ground.rooms[roomId]).toMatchObject({ type: "kitchen_dining", name: expect.stringMatching(/Kitchen.*Living/) });
+  const behind = { x: units.position.x + back.x * (half.x + 0.2), y: units.position.y + back.y * (half.y + 0.2) };
+  expect(roomAtPoint(ground, behind)).not.toBe(roomId);
+  expect(furnitureIssues(ground).size).toBe(0);
+
+  await page.getByTestId("assistant-undo").last().click();
+  expect(await plan()).toEqual(before);
 });

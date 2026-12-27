@@ -44,6 +44,8 @@ export interface FurnishOptions {
   keepOut?: KeepOut;
   /** A different but still valid arrangement for each number; 0 (the default) is the usual layout. */
   seed?: number;
+  /** Where the kitchen was, so a changed room keeps it at that end. */
+  kitchenNear?: Point2;
 }
 
 /** Where along a wall face an item stands. */
@@ -72,6 +74,7 @@ export class Layout {
   constructor(
     readonly ctx: RoomContext,
     readonly seed = 0,
+    readonly kitchenNear?: Point2,
   ) {}
 
   private varied<T extends Placement>(kind: FurnitureKind, score: (item: T) => number): (item: T) => number {
@@ -206,7 +209,7 @@ function plant(l: Layout) {
 
 /** Kitchen units along the best wall, and a fridge at one end. Returns the units. */
 export function kitchenRun(l: Layout): WallSpot | null {
-  const run = l.wallSized("kitchen_run", [4.2, 3.6, 3, 2.4, 1.8, 1.2], (s) => s.width * 1.2 + doorPenalty(s, 2) + (s.flush ? 0.5 : 0));
+  const run = l.wallSized("kitchen_run", [4.2, 3.6, 3, 2.4, 1.8, 1.2], (s) => s.width * 1.2 + doorPenalty(s, 2) + (s.flush ? 0.5 : 0) - (l.kitchenNear ? dist(s.position, l.kitchenNear) * 0.8 : 0));
   l.add(run, "kitchen_run");
   if (run) {
     const ends = [-1, 1].map((side) => {
@@ -328,7 +331,7 @@ export function furnishRoom(level: Level, roomId: Id, idPrefix: string, options:
   const existing = furnitureInRoom(level, roomId).map((f) => f.id);
   const ctx = roomContext(level, roomId, options.keepExisting ? new Set() : new Set(existing), options.keepOut);
   if (!ctx) return null;
-  const layout = new Layout(ctx, options.seed ?? 0);
+  const layout = new Layout(ctx, options.seed ?? 0, options.kitchenNear);
   RECIPES[room.type]?.(layout);
   return {
     items: layout.placed.map((p, i) => toFurniture(p, `${idPrefix}-f${i + 1}`)),

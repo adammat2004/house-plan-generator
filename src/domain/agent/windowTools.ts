@@ -8,6 +8,7 @@ import { roundToPrecision } from "../geometry/numeric";
 import { WINDOW_PRESET } from "../plan/defaults";
 import type { Level, PlanDocument, RoomType, Window, WindowStyle } from "../plan/types";
 import { wallsFacing } from "./exteriorTools";
+import { withKnockOns } from "./knockOns";
 import type { AgentTool, ToolOutcome } from "./types";
 import { placeOpening } from "./tools";
 import { PRIVATE_ROOMS, windowRooms } from "./windowRooms";
@@ -167,4 +168,4 @@ function firstFit(level: Level, wallId: string, from: number, to: number, widths
   return null;
 }
 
-export const windowTools: AgentTool[] = [resizeWindows as unknown as AgentTool];
+export const windowTools: AgentTool[] = [withKnockOns(resizeWindows as unknown as AgentTool)];

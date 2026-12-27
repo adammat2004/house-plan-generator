@@ -4,16 +4,19 @@ import { compareRoom, neighbourAcross, roomAtPoint, roomBounds, roomRegion, room
 import { addFilledFloor, filledText, fillTopFloor, isBareFloor, type FilledFloor } from "../design/fillFloor";
 import { ROOM_GOAL_LABEL, ROOM_GOALS, SUPPORTED_ROOM_GOALS, type RoomGoal } from "../design/intent";
 import { planRoomChange } from "../design/roomPlanner";
+import { furnitureIssues } from "../furniture/issues";
 import { deriveLevelGeometry, openingHostIntervals } from "../geometry/derive";
 import { roundToPrecision } from "../geometry/numeric";
+import { levelKeepOut } from "../geometry/stairs";
 import { axialParam, pointAtParam } from "../geometry/walls";
 import { DEFAULT_HOUSE, DOOR_PRESET, WINDOW_PRESET } from "../plan/defaults";
 import { levelIndex, levelOf, levelView, spliceLevel, storeyName } from "../plan/levels";
 import { suggestRoomName } from "../plan/rooms";
 import { ROOM_TYPES } from "../plan/schema";
-import type { Id, Level, PlanDocument, Point2, Room } from "../plan/types";
+import type { Id, Level, Opening, PlanDocument, Point2, Room, RoomType } from "../plan/types";
 import type { HouseBrief } from "../brief/schema";
 import { briefForChange, picksOfHouse } from "./houseRooms";
+import { withKnockOns } from "./knockOns";
 import type { AgentTool, ToolContext, ToolOutcome } from "./types";
 import { PRIVATE_ROOMS, PRIVATE_WINDOW } from "./windowRooms";
 
@@ -98,6 +101,37 @@ export function placeOpening(level: Level, wallId: Id, from: number, to: number,
   const centre = pointAtParam(axis, offset + width / 2);
   const swingSide = toward && (toward.x - centre.x) * axis.normal.x + (toward.y - centre.y) * axis.normal.y > 0 ? ("left" as const) : ("right" as const);
   return { offset, swingSide, stretch };
+}
+
+/**
+ * Where a door goes on part of a wall so it opens into the least furniture:
+ * the middle of the widest stretch when that's clear, else further along or
+ * opening the other way.
+ */
+function placeDoor(document: PlanDocument, level: Level, id: Id, wallId: Id, from: number, to: number, width: number, toward: Point2 | null): Opening | null {
+  const first = placeOpening(level, wallId, from, to, width, toward);
+  if (!first) return null;
+  const axis = deriveLevelGeometry(level).axes.get(wallId)!;
+  const at = (c: number): Point2 => (axis.orientation === "horizontal" ? { x: c, y: axis.line } : { x: axis.line, y: c });
+  const [a, b] = [axialParam(axis, at(from)), axialParam(axis, at(to))].sort((p, q) => p - q);
+  const offsets = freeStretches(level, wallId, a, b, width).flatMap(([lo, hi]) => {
+    const steps = Math.max(1, Math.floor((hi - lo - width - 0.1) / 0.3));
+    return Array.from({ length: steps + 1 }, (_, i) => roundToPrecision(lo + 0.05 + ((hi - lo - width - 0.1) * i) / steps));
+  });
+  offsets.sort((p, q) => Math.abs(p - first.offset) - Math.abs(q - first.offset));
+  const keepOut = levelKeepOut(document, level.id);
+  const standing = furnitureIssues(level, keepOut);
+  let best: { door: Opening; inTheWay: number } | null = null;
+  for (const offset of [first.offset, ...offsets]) {
+    for (const swingSide of [first.swingSide, first.swingSide === "left" ? "right" : "left"] as const) {
+      const door: Opening = { id, wallId, kind: "door", offset, width, height: DOOR_PRESET.height, hinge: "start", swingSide };
+      const displaced = [...furnitureIssues({ ...level, openings: { ...level.openings, [id]: door } }, keepOut).keys()].filter((f) => !standing.has(f));
+      const inTheWay = displaced.reduce((sum, f) => sum + 1 + level.furniture[f].width * level.furniture[f].depth, 0);
+      if (!best || inTheWay < best.inTheWay) best = { door, inTheWay };
+      if (!inTheWay) return door;
+    }
+  }
+  return best!.door;
 }
 
 /** The stretch of `wall` that has room `otherId` on its far side. */
@@ -189,6 +223,8 @@ const resizeRoom = tool({
       if (typeof command === "string") return fail("cannot-resize", command);
       const result = runAll(current, [command], `${idPrefix}${dimension}-`);
       if (failed(result)) return result;
+      const [was, now] = [levelOfRoom(current, roomId), result.document.levels[levelIndex(result.document, found.level.id)]];
+      if (!now.rooms[roomId] || Object.keys(now.rooms).length !== Object.keys(was.rooms).length) return fail("too-far", `${m(size)} m would take the wall right through the room next door, or leave ${lower(found.room.name)} with nothing. Try a smaller change.`);
       current = result.document;
     }
     if (current === document) return fail("no-change", `${found.room.name} is already ${before}.`);
@@ -371,9 +407,9 @@ const addDoor = tool({
       if (!wall) return fail("no-outside-wall", `The ${side} side of ${lower(room.name)} isn't an outside wall.`);
       target = { wall, from: wall.from, to: wall.to };
     }
-    const spot = placeOpening(level, target.wall.wallId, target.from, target.to, width, room.seed);
-    if (!spot) return fail("no-space", `There's no free stretch of wall wide enough for a ${m(width)} m door there.`);
-    const result = runAll(document, [{ type: "addOpening", opening: { id: `${idPrefix}door`, wallId: target.wall.wallId, kind: "door", offset: spot.offset, width, height: DOOR_PRESET.height, hinge: "start", swingSide: spot.swingSide } }], idPrefix);
+    const door = placeDoor(document, level, `${idPrefix}door`, target.wall.wallId, target.from, target.to, width, room.seed);
+    if (!door) return fail("no-space", `There's no free stretch of wall wide enough for a ${m(width)} m door there.`);
+    const result = runAll(document, [{ type: "addOpening", opening: door }], idPrefix);
     if (failed(result)) return result;
     return { ok: true, kind: "change", document: result.document, summary: `Added a ${m(width)} m door from ${lower(room.name)} to ${toRoomId ? lower(label) : "outside"}.`, roomIds: toRoomId ? [roomId, toRoomId] : [roomId] };
   },
@@ -394,9 +430,30 @@ const removeOpening = tool({
   },
 });
 
+const OPEN_LIVING: ReadonlySet<RoomType> = new Set(["living", "dining", "kitchen", "kitchen_dining"]);
+const COOKS: ReadonlySet<RoomType> = new Set(["kitchen", "kitchen_dining"]);
+
+/** What two rooms knocked into one are called and used for: living spaces share the room, and anything else gives way to the living space or the larger room. */
+function joinedUse(level: Level, a: Room, b: Room): { name: string; type: RoomType } {
+  const living = [a, b].filter((r) => OPEN_LIVING.has(r.type));
+  if (living.length === 1) return { name: living[0].name, type: living[0].type };
+  if (!living.length) {
+    const [larger] = [a, b].sort((p, q) => (roomRegion(level, q.id)?.clearArea ?? 0) - (roomRegion(level, p.id)?.clearArea ?? 0));
+    return { name: larger.name, type: larger.type };
+  }
+  const parts = [...living]
+    .sort((p, q) => Number(COOKS.has(q.type)) - Number(COOKS.has(p.type)))
+    .flatMap((r) => r.name.split(" / "))
+    .map((name) => name.replace(/(?<=.) room$/i, ""));
+  const name = parts.filter((p, i) => parts.findIndex((q) => lower(q) === lower(p)) === i).join(" / ");
+  const type = living.some((r) => COOKS.has(r.type)) ? (living.every((r) => r.type === "kitchen") ? "kitchen" : "kitchen_dining") : "living";
+  return { name: name.slice(0, 80), type };
+}
+
 const mergeRooms = tool({
   name: "merge_rooms",
-  description: "Knock down the wall between two neighbouring rooms so they become one open space. Fails if the wall also divides other rooms, or is an outside wall.",
+  description:
+    "Knock down the wall between two neighbouring rooms so they become one open space, as when the user wants the plan they have more open. The joined room is named and used for both, and its furniture is arranged again: kitchen units that stood on the wall move to one that's still there. The result says what moved. Fails if the wall also divides other rooms, or is an outside wall.",
   input: z.object({ roomA: roomIdSchema, roomB: roomIdSchema }),
   run({ document, idPrefix }, { roomA, roomB }) {
     const a = roomOf(document, roomA);
@@ -411,7 +468,11 @@ const mergeRooms = tool({
     const after = result.document.levels[levelIndex(result.document, a.level.id)];
     if (Object.keys(after.rooms).length !== Object.keys(a.level.rooms).length - 1) return fail("wall-shared", "That wall also divides other rooms, so taking it out would change more than those two.");
     const survivor = Object.values(after.rooms).find((r) => r.id === roomA || r.id === roomB);
-    return { ok: true, kind: "change", document: result.document, summary: `Took out the wall between ${lower(a.room.name)} and ${lower(b.room.name)}; they are now one room${survivor ? ` ("${survivor.name}", ${dimensions(after, survivor.id)})` : ""}.`, roomIds: survivor ? [survivor.id] : [] };
+    if (!survivor) return fail("no-room", "Taking that wall out didn't leave one room.");
+    const use = joinedUse(a.level, a.room, b.room);
+    const joined = runAll(result.document, [{ type: "updateRoom", roomId: survivor.id, changes: use }], `${idPrefix}u`);
+    if (failed(joined)) return joined;
+    return { ok: true, kind: "change", document: joined.document, summary: `Took out the wall between ${lower(a.room.name)} and ${lower(b.room.name)}; they are now one room ("${use.name}", ${dimensions(after, survivor.id)}).`, roomIds: [survivor.id] };
   },
 });
 
@@ -472,6 +533,21 @@ const reportUnsupported = tool({
   },
 });
 
-export const builtinTools: AgentTool[] = [renameRoom, setRoomType, swapRooms, resizeRoom, improveRoom, addRoom, addWindow, addDoor, removeOpening, mergeRooms, addFloor, fillFloor, reportUnsupported];
+/** Rooms that swap uses swap what's in them too. */
+const tradePlaces = (input: unknown): ReadonlyMap<Id, Id> => {
+  const { roomA, roomB } = input as { roomA: Id; roomB: Id };
+  return new Map([
+    [roomA, roomB],
+    [roomB, roomA],
+  ]);
+};
+
+export const builtinTools: AgentTool[] = [
+  renameRoom,
+  withKnockOns(setRoomType, { allowLoss: true }),
+  withKnockOns(swapRooms, { furnitureFrom: tradePlaces }),
+  ...[resizeRoom, improveRoom, addRoom, addWindow, addDoor, removeOpening].map((t) => withKnockOns(t)),
+  withKnockOns(mergeRooms, { allowLoss: true }),
+  addFloor, fillFloor, reportUnsupported];
 
 export type { ToolContext };
