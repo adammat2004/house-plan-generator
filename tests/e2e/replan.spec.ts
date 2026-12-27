@@ -60,6 +60,7 @@ test("the chat lays the house out again, keeps the outside, and one undo takes i
     };
   };
   await ask(page, "add a porch");
+  await page.getByTestId("assistant-accept").click();
   const before = await house();
   expect(before).toMatchObject({ floors: 1, porches: 1 });
 
