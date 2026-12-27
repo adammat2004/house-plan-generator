@@ -1,4 +1,5 @@
-import type { Circulation, Door, NewElement, WallColour, WallFinish, WindowStyle, ExternalWallPreference, FloorMaterial, FloorTone, Furniture, FurnitureColour, Id, Opening, PlanDocument, Point2, RoomInteriorStyle, SectionRoof, RoomType, Staircase, RoomPaint, Window, WorktopMaterial } from "../plan/types";
+import type { Circulation, Door, NewElement, NewGround, WallColour, WallFinish, WindowStyle, ExternalWallPreference, FloorMaterial, FloorTone, Furniture, FurnitureColour, GroundSurface, Id, Opening, PlanDocument, Point2, RoomInteriorStyle, SectionRoof, RoomType, Staircase, RoomPaint, Window, WorktopMaterial } from "../plan/types";
+import type { EnvelopeSide } from "../geometry/outline";
 
 export type IssueCode =
   | "not-found"
@@ -31,7 +32,8 @@ export type IssueCode =
   | "level-overhang"
   | "level-stack"
   | "stairs-blocked"
-  | "stairs-invalid";
+  | "stairs-invalid"
+  | "ground-clash";
 
 /** A structured validation or command failure. */
 export interface PlanIssue {
@@ -60,7 +62,7 @@ export type OpeningChanges = Partial<OpeningCommon> &
     garage?: boolean | null;
   };
 
-/** Edits of a porch, chimney or dormer. `finish: null` goes back to brick. */
+/** Edits of a porch, chimney, dormer or balcony. `finish: null` goes back to brick. */
 export interface ElementChanges {
   /** Moves it to another outside wall on the same floor; `offset` is then along that wall. */
   wallId?: Id;
@@ -68,6 +70,22 @@ export interface ElementChanges {
   width?: number;
   depth?: number;
   roof?: "flat" | "gabled";
+  finish?: WallFinish | null;
+  /** Balconies only. */
+  balustrade?: "metal" | "glass" | "timber";
+}
+
+/** Edits of a patio, driveway or detached garage. */
+export interface GroundChanges {
+  position?: Point2;
+  facing?: EnvelopeSide;
+  width?: number;
+  depth?: number;
+  /** Patios and driveways. */
+  surface?: GroundSurface;
+  /** Garages. */
+  roof?: "gabled" | "hipped" | "flat";
+  /** Garages: `null` goes back to the house's own facing. */
   finish?: WallFinish | null;
 }
 
@@ -207,6 +225,19 @@ export type PlanCommand = CommandBase &
       }
     | { type: "updateElement"; elementId: Id; changes: ElementChanges }
     | { type: "deleteElement"; elementId: Id }
+    | {
+        /** A patio, driveway or detached garage in the garden. Without an id one is made. */
+        type: "addGround";
+        ground: NewGround;
+      }
+    | { type: "updateGround"; groundId: Id; changes: GroundChanges }
+    | { type: "deleteGround"; groundId: Id }
+    | {
+        /** Draws the garden without the terrace or drive it's otherwise given, or with it again. */
+        type: "setBareGarden";
+        part: "patio" | "driveway";
+        bare: boolean;
+      }
     | { type: "addExtension"; extension: NewExtension }
     | {
         /** Moves, resizes or re-roofs an extension; everything on it goes along. */

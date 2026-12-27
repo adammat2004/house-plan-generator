@@ -6,6 +6,7 @@ import { createFootprint, resizeFootprint } from "./handlers/footprint";
 import { addElement, deleteElement, followElements, setWallFinish, updateElement } from "./handlers/exterior";
 import { addExtension, deleteExtension, forgetCovered, liftAll, LIFTS_EXTENSIONS, placeAll, pruneWingRoofs, setWingRoof, updateExtension, withoutExtensions } from "./handlers/extensions";
 import { addFurniture, deleteFurniture, replaceFurniture, updateFurniture } from "./handlers/furniture";
+import { addGround, deleteGround, setBareGarden, updateGround } from "./handlers/grounds";
 import { addLevel, removeLevel, updateLevel } from "./handlers/levels";
 import { setRearWall, updateRoom } from "./handlers/metadata";
 import { addOpening, deleteOpening, updateOpening } from "./handlers/openings";
@@ -124,6 +125,9 @@ function namedEntity(command: PlanCommand): Id | null | undefined {
     case "updateExtension":
     case "deleteExtension":
       return command.extensionId;
+    case "updateGround":
+    case "deleteGround":
+      return command.groundId;
     case "setWallFinish":
       return Array.isArray(command.wallIds) ? command.wallIds[0] : null;
     case "addElement":
@@ -277,6 +281,20 @@ function transform(document: PlanDocument, command: FloorCommand, ids: IdSource)
       break;
     case "deleteElement":
       next = deleteElement(level, command.elementId);
+      break;
+    case "addGround":
+    case "updateGround":
+    case "deleteGround":
+    case "setBareGarden":
+      if (index > 0) fail("invalid-value", "Patios, driveways and garages stand on the ground.");
+      next =
+        command.type === "addGround"
+          ? addGround(level, command.ground, ids)
+          : command.type === "updateGround"
+            ? updateGround(level, command.groundId, command.changes)
+            : command.type === "deleteGround"
+              ? deleteGround(level, command.groundId)
+              : setBareGarden(level, command.part, command.bare);
       break;
     case "addExtension":
     case "updateExtension":

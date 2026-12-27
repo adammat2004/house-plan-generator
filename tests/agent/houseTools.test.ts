@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { bayGarageTools } from "@/domain/agent/bayGarageTools";
 import { exteriorTools, wallsFacing } from "@/domain/agent/exteriorTools";
 import { countRooms, picksOfHouse, setPicks } from "@/domain/agent/houseRooms";
+import { gardenTools } from "@/domain/agent/gardenTools";
 import { houseTools } from "@/domain/agent/houseTools";
 import { roomTools } from "@/domain/agent/roomTools";
 import { builtinTools } from "@/domain/agent/tools";
@@ -12,13 +13,15 @@ import { validateDocument } from "@/domain/commands";
 import { furnitureIssues } from "@/domain/furniture/issues";
 import { furnitureInRoom } from "@/domain/furniture/layout";
 import { describeOutline } from "@/domain/geometry/outlineDescription";
+import { groundRect } from "@/domain/exterior/grounds";
+import { overlapArea, rectToPolygon } from "@/domain/geometry/polygons";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
 import type { PlanDocument, RoomType } from "@/domain/plan/types";
 import { projectFromRooms } from "@/domain/project/fromRooms";
 import { NEW_PROJECT_APPEARANCE } from "@/domain/project/schema";
 import { apply, newHouse } from "../helpers";
 
-const tools = [...builtinTools, ...houseTools, ...exteriorTools, ...bayGarageTools, ...roomTools];
+const tools = [...builtinTools, ...houseTools, ...exteriorTools, ...bayGarageTools, ...gardenTools, ...roomTools];
 let calls = 0;
 function call(document: PlanDocument, name: string, input: unknown, extra: Partial<ToolContext> = {}): ToolOutcome {
   const tool = tools.find((t) => t.name === name)!;
@@ -38,7 +41,62 @@ const roomsOf = (doc: PlanDocument) => doc.levels.flatMap((l) => Object.values(l
 const roomOf = (doc: PlanDocument, type: RoomType) => roomsOf(doc).find((r) => r.type === type)!;
 const elements = (doc: PlanDocument) => doc.levels.flatMap((l) => Object.values(l.elements ?? {}));
 
+const garden = (doc: PlanDocument) => Object.values(doc.levels[0].grounds ?? {});
+
 describe("replan_house", () => {
+  it("keeps the patio, driveway, detached garage and balcony", () => {
+    let doc = made({ bedrooms: 4, storeys: 2 });
+    for (const [name, input] of [
+      ["add_to_garden", { kind: "patio", surface: "decking", widthM: 5 }],
+      ["add_to_garden", { kind: "garage", cars: 2, roof: "hipped" }],
+      ["add_to_garden", { kind: "driveway", surface: "tarmac" }],
+      ["add_balcony", { balustrade: "glass" }],
+    ] as const) doc = changed(call(doc, name, input)).document;
+    const out = changed(call(doc, "replan_house", { bedrooms: 5 }));
+    const now = garden(out.document);
+    expect(now.map((g) => g.kind).sort()).toEqual(["driveway", "garage", "patio"]);
+    const of = <K extends string>(kind: K) => now.find((g) => g.kind === kind)!;
+    expect(of("patio")).toMatchObject({ surface: "decking", width: 5 });
+    expect(of("garage")).toMatchObject({ roof: "hipped", width: 6 });
+    expect(of("driveway")).toMatchObject({ surface: "tarmac" });
+    expect(of("driveway").position.x).toBeCloseTo(of("garage").position.x, 1);
+    const env = analyzeEnvelope(out.document.levels[0]);
+    if (!env.ok) throw new Error("no outline");
+    for (const g of now) expect(overlapArea(rectToPolygon(groundRect(g)), { outer: env.info.outsideRing, holes: [] })).toBeLessThan(0.02);
+    const balcony = Object.values(out.document.levels[1].elements ?? {}).find((e) => e.kind === "balcony");
+    expect(balcony).toMatchObject({ balustrade: "glass" });
+    expect(balcony?.kind === "balcony" && out.document.levels[1].openings[balcony.door!.id]).toBeTruthy();
+    expect(out.data?.notKept).toBeUndefined();
+    expect(out.summary).toMatch(/the balcony.*the detached garage/);
+  });
+
+  it("says so when the driveway is widened to suit its garage", () => {
+    let doc = made({ bedrooms: 3 });
+    for (const input of [{ kind: "driveway", widthM: 2.8 }, { kind: "garage" }]) doc = changed(call(doc, "add_to_garden", input)).document;
+    const out = changed(call(doc, "replan_house", { bedrooms: 4 }));
+    expect(garden(out.document).find((g) => g.kind === "driveway")!.width).toBe(3.4);
+    expect(out.summary).toContain("the driveway (now 3.4 m wide, from 2.8 m)");
+  });
+
+  it("makes a detached garage a double, or takes it away, when that's what's asked", () => {
+    const doc = changed(call(made({ bedrooms: 3 }), "add_to_garden", { kind: "garage", roof: "hipped" })).document;
+    const double = changed(call(doc, "replan_house", { rooms: { double_garage: 1 } })).document;
+    expect(garden(double)).toMatchObject([{ kind: "garage", width: 6, roof: "hipped" }]);
+    expect(Object.keys(double.levels[0].extensions ?? {})).toEqual([]);
+    expect(garden(changed(call(doc, "replan_house", { rooms: { garage: 0 } })).document)).toEqual([]);
+    // Nothing said about garages, or the one it has asked for again: it stays as it is.
+    expect(garden(changed(call(doc, "replan_house", { bedrooms: 4, rooms: { garage: 1 } })).document)).toMatchObject([{ kind: "garage", width: 3.4 }]);
+  });
+
+  it("says a balcony went when its floor did, and keeps a garden without a terrace bare", () => {
+    let doc = made({ bedrooms: 4, storeys: 2 });
+    doc = changed(call(doc, "add_balcony", {})).document;
+    doc = changed(call(doc, "remove_garden_item", { kind: "patio" })).document;
+    const out = changed(call(doc, "replan_house", { bedrooms: 3, storeys: 1 }));
+    expect(JSON.stringify(out.data?.notKept)).toContain("balcony");
+    expect(out.document.levels[0].bareGarden).toEqual(["patio"]);
+  });
+
   it("makes a three-bedroom bungalow five bedrooms over two floors, and the brief with it", () => {
     const doc = made();
     const out = changed(call(doc, "replan_house", { bedrooms: 5, storeys: 2 }));

@@ -1,10 +1,14 @@
 import { deriveLevelGeometry, openingPlacement } from "@/domain/geometry/derive";
 import { analyzeEnvelope, type EnvelopeEdge, type EnvelopeSide } from "@/domain/geometry/envelope";
 import { OPPOSITE_SIDE } from "@/domain/geometry/outline";
-import { difference, distanceToRing, pointInPolygon, rectToPolygon, union, type MultiPolygon, type PolygonWithHoles } from "@/domain/geometry/polygons";
+import { difference, distanceToRing, pointInPolygon, polygonArea, rectToPolygon, union, type MultiPolygon, type PolygonWithHoles } from "@/domain/geometry/polygons";
 import type { Rect } from "@/domain/geometry/vector";
-import type { Level, Point2 } from "@/domain/plan/types";
-import { sitePlot, type Site } from "@/domain/project/site";
+import { groundRect, groundsOf, groundSurface, plotRound, rectOverlap } from "@/domain/exterior/grounds";
+import type { DetachedGarage, GroundSurface, Id, Level, Point2 } from "@/domain/plan/types";
+import type { Site } from "@/domain/project/site";
+import { garageDoorWidth } from "../three/groundsModel";
+
+export { GARDEN_MARGIN } from "@/domain/project/site";
 
 /**
  * The garden round a house, worked out from the house alone: a lawn to the
@@ -12,8 +16,17 @@ import { sitePlot, type Site } from "@/domain/project/site";
  * the garden doors, a path from the front door to the street, hedges on the
  * boundary and trees on the lawn. World metres, y up, like the plan; pure
  * data, so the plan, the 3D view and the layout pictures draw the same one.
- * It's decoration: nothing here is part of the plan or its checks.
+ * All but the patios, driveways and garages people put there themselves is
+ * decoration, no part of the plan or its checks, and makes way for them.
  */
+
+/** A patio or driveway of the plan's, where it shows from under the house. */
+export interface Paving {
+  id: Id;
+  kind: "patio" | "driveway";
+  surface: GroundSurface;
+  shape: MultiPolygon;
+}
 
 export interface GardenTree {
   x: number;
@@ -37,13 +50,17 @@ export interface Garden {
   /** Gravel at the foot of the walls. */
   apron: MultiPolygon;
   terrace: MultiPolygon;
+  /** Drives drawn to garage doors that have no driveway of the plan's own, before anything's cut out of them. Part of the path. */
+  drives: Rect[];
   path: MultiPolygon;
   hedges: MultiPolygon;
   trees: GardenTree[];
+  /** The plan's own patios and driveways, drawn over the rest. */
+  paving: Paving[];
+  /** Detached garages, by their footprints. */
+  garages: DetachedGarage[];
 }
 
-/** How far the plot reaches past the house on each side when there's no plot of its own, m. */
-export const GARDEN_MARGIN = { rear: 9, front: 5, side: 4.5 } as const;
 const APRON = 0.6;
 const TERRACE_DEPTH = 3;
 const TERRACE_MIN = 4;
@@ -53,14 +70,6 @@ const HEDGE = 0.7;
 const TREE_CLEAR = 2.4;
 
 const OUT: Record<EnvelopeSide, Point2> = { north: { x: 0, y: 1 }, south: { x: 0, y: -1 }, east: { x: 1, y: 0 }, west: { x: -1, y: 0 } };
-
-/** The plot round a house: the house plus a margin, deepest on the garden side. */
-export function gardenPlot(house: Rect, rear: EnvelopeSide, margin: { rear: number; front: number; side: number } = GARDEN_MARGIN): Rect {
-  const grow: Record<EnvelopeSide, number> = { north: margin.side, south: margin.side, east: margin.side, west: margin.side };
-  grow[rear] = margin.rear;
-  grow[OPPOSITE_SIDE[rear]] = margin.front;
-  return { minX: house.minX - grow.west, maxX: house.maxX + grow.east, minY: house.minY - grow.south, maxY: house.maxY + grow.north };
-}
 
 const horizontal = (side: EnvelopeSide) => side === "north" || side === "south";
 
@@ -85,6 +94,10 @@ function faceOf(edge: EnvelopeEdge): { face: number; lo: number; hi: number } {
     ? { face: start.y, lo: Math.min(start.x, end.x), hi: Math.max(start.x, end.x) }
     : { face: start.x, lo: Math.min(start.y, end.y), hi: Math.max(start.y, end.y) };
 }
+
+const grown = (r: Rect, by: number): Rect => ({ minX: r.minX - by, maxX: r.maxX + by, minY: r.minY - by, maxY: r.maxY + by });
+
+const ringRect = (ring: readonly Point2[]): Rect => ({ minX: Math.min(...ring.map((p) => p.x)), maxX: Math.max(...ring.map((p) => p.x)), minY: Math.min(...ring.map((p) => p.y)), maxY: Math.max(...ring.map((p) => p.y)) });
 
 /** Coordinate along a face. */
 const along = (side: EnvelopeSide, p: Point2) => (horizontal(side) ? p.x : p.y);
@@ -129,6 +142,18 @@ function outsideDoors(level: Level, edges: EnvelopeEdge[]): Door[] {
   return doors;
 }
 
+/** The plan's patios and driveways, less what the house and any garage stand on. Patios lie over driveways. */
+export function pavingOf(level: Level): Paving[] {
+  const all = groundsOf(level);
+  if (!all.length) return [];
+  const env = analyzeEnvelope(level);
+  const built: PolygonWithHoles[] = [...(env.ok ? [{ outer: env.info.outsideRing, holes: [] }] : []), ...all.filter((g) => g.kind === "garage").map((g) => rectToPolygon(groundRect(g)))];
+  const out: Paving[] = [];
+  for (const kind of ["driveway", "patio"] as const)
+    for (const g of all) if (g.kind === kind) out.push({ id: g.id, kind, surface: groundSurface(g)!, shape: difference(rectToPolygon(groundRect(g)), built) });
+  return out;
+}
+
 const cache = new WeakMap<Level, Map<string, Garden | null>>();
 
 /**
@@ -151,38 +176,43 @@ function makeGarden(level: Level, site: Site | undefined): Garden | null {
   const rear: EnvelopeSide = (level.rearWallId && sideOfWall[level.rearWallId]) || "north";
   const front = OPPOSITE_SIDE[rear];
   // The site's plot, though never less than the house and the gravel round it.
-  const given = sitePlot(house, rear, site);
+  const round = plotRound(level, site)!;
+  const given = round.given ? round.plot : null;
   const least = HEDGE + APRON + 0.3;
   const plot = given
     ? { minX: Math.min(given.minX, house.minX - least), minY: Math.min(given.minY, house.minY - least), maxX: Math.max(given.maxX, house.maxX + least), maxY: Math.max(given.maxY, house.maxY + least) }
-    : gardenPlot(house, rear);
+    : round.plot;
   const housePoly: PolygonWithHoles = { outer: outsideRing, holes: [] };
   const everyDoor = outsideDoors(level, edges);
   const doors = everyDoor.filter((d) => !d.garage);
   const garageDoors = everyDoor.filter((d) => d.garage);
+  // What's been put in the garden: everything made up round it keeps clear.
+  const placed = groundsOf(level);
+  const items = placed.map((g) => rectToPolygon(groundRect(g)));
+  const bare = (part: "patio" | "driveway") => !!level.bareGarden?.includes(part);
 
   // Gravel along every face, its ends reaching round the corners.
   const skirt = edges.map((e) => {
     const f = faceOf(e);
     return strip(f.face, e.facing, f.lo - APRON, f.hi + APRON, 0, APRON);
   });
-  const apron = difference(union([housePoly, ...skirt])[0] ?? housePoly, [housePoly]);
+  const apron = difference(union([housePoly, ...skirt])[0] ?? housePoly, [housePoly, ...items]);
 
-  // A terrace on the garden side, across the garden doors if there are any.
+  // A terrace on the garden side, across the garden doors if there are any, until there's a patio of the plan's own.
   const rearEdges = edges.filter((e) => e.facing === rear);
   const gardenDoors = doors.filter((d) => d.edge.facing === rear);
   const main = gardenDoors.length
     ? gardenDoors.reduce((a, b) => (b.hi - b.lo > a.hi - a.lo ? b : a)).edge
     : rearEdges.find((e) => e.wallId === level.rearWallId) ?? rearEdges.reduce<EnvelopeEdge | undefined>((a, b) => (!a || b.outside.length > a.outside.length ? b : a), undefined);
   let terrace: MultiPolygon = [];
-  if (main) {
+  if (main && !bare("patio") && !placed.some((g) => g.kind === "patio")) {
     const f = faceOf(main);
     const onFace = gardenDoors.filter((d) => d.edge === main);
     let [lo, hi] = onFace.length ? [Math.min(...onFace.map((d) => d.lo)) - 1.2, Math.max(...onFace.map((d) => d.hi)) + 1.2] : [(f.lo + f.hi) / 2 - (f.hi - f.lo) * 0.3, (f.lo + f.hi) / 2 + (f.hi - f.lo) * 0.3];
     if (hi - lo < TERRACE_MIN) [lo, hi] = [(lo + hi) / 2 - TERRACE_MIN / 2, (lo + hi) / 2 + TERRACE_MIN / 2];
     [lo, hi] = [Math.max(lo, f.lo), Math.min(hi, f.hi)];
     const room = Math.abs(boundary(plot, rear) - f.face) - HEDGE - 1;
-    if (hi - lo > 1 && room > 1) terrace = difference(strip(f.face, rear, lo, hi, 0, Math.min(TERRACE_DEPTH, room)), [housePoly]);
+    if (hi - lo > 1 && room > 1) terrace = difference(strip(f.face, rear, lo, hi, 0, Math.min(TERRACE_DEPTH, room)), [housePoly, ...items]);
   }
 
   // A path from the front door to the street, round the corner from a door in a side wall.
@@ -211,22 +241,41 @@ function makeGarden(level: Level, site: Site | undefined): Garden | null {
     }
   }
 
-  // A drive from each garage door on the street side, as wide as the door.
+  // A drive from each garage door on the street side, as wide as the door, unless it has a driveway of the plan's own.
   const gates = gate ? [gate] : [];
-  for (const d of garageDoors.filter((g) => g.edge.facing === front)) {
-    const f = faceOf(d.edge);
-    const drive = strip(f.face, front, d.lo - 0.2, d.hi + 0.2, 0, Math.abs(street - f.face));
-    path = union([...path, ...difference(drive, [housePoly])]);
+  const outward = horizontal(front) ? OUT[front].y : OUT[front].x;
+  const doorways = [
+    ...garageDoors.filter((d) => d.edge.facing === front).map((d) => ({ face: faceOf(d.edge).face, lo: d.lo, hi: d.hi })),
+    ...placed.filter((g) => g.kind === "garage" && g.facing === front).map((g) => {
+      const half = garageDoorWidth(g.width) / 2;
+      const mid = along(front, g.position);
+      return { face: (horizontal(front) ? g.position.y : g.position.x) + (outward * g.depth) / 2, lo: mid - half, hi: mid + half };
+    }),
+  ];
+  const own = placed.filter((g) => g.kind === "driveway").map(groundRect);
+  const drives: Rect[] = [];
+  for (const d of bare("driveway") ? [] : doorways) {
+    const out = (street - d.face) * outward;
+    if (out < 0.3) continue;
+    const drive = strip(d.face, front, d.lo - 0.2, d.hi + 0.2, 0, out);
+    const over = ringRect(drive.outer);
+    if (own.some((r) => rectOverlap(r, over) > 1)) continue;
+    const clear = difference(drive, [housePoly]);
+    // A garage behind the house has no way through to the street.
+    if (clear.reduce((sum, p) => sum + polygonArea(p), 0) < polygonArea(drive) - 0.5) continue;
+    drives.push(over);
+    path = union([...path, ...clear]);
     gates.push(strip(street, front, d.lo - 0.4, d.hi + 0.4, -(HEDGE + 0.1), 0.1));
   }
+  path = path.flatMap((p) => difference(p, items));
 
   // Hedges round the plot, with a gap where the path and any drive go through.
   const inner: Rect = { minX: plot.minX + HEDGE, minY: plot.minY + HEDGE, maxX: plot.maxX - HEDGE, maxY: plot.maxY - HEDGE };
-  const hedges = difference(rectToPolygon(plot), [rectToPolygon(inner), ...gates]);
-  const lawn = difference(rectToPolygon(inner), [housePoly, ...apron, ...terrace, ...path]);
+  const hedges = difference(rectToPolygon(plot), [rectToPolygon(inner), ...gates, ...placed.map((g) => rectToPolygon(grown(groundRect(g), 0.2)))]);
+  const lawn = difference(rectToPolygon(inner), [housePoly, ...apron, ...terrace, ...path, ...items]);
 
-  const lawnToEdge = given ? lawn : difference(rectToPolygon(plot), [housePoly, ...apron, ...terrace, ...path]);
-  return { plot, fromSite: !!given, rear, lawn, lawnToEdge, apron, terrace, path, hedges, trees: plantTrees(inner, house, lawn, [...terrace, ...path], outsideRing) };
+  const lawnToEdge = given ? lawn : difference(rectToPolygon(plot), [housePoly, ...apron, ...terrace, ...path, ...items]);
+  return { plot, fromSite: !!given, rear, lawn, lawnToEdge, apron, terrace, drives, path, hedges, trees: plantTrees(inner, house, lawn, [...terrace, ...path, ...items], outsideRing), paving: pavingOf(level), garages: placed.filter((g) => g.kind === "garage") };
 }
 
 /**

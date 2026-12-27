@@ -12,8 +12,20 @@ import { nearestWall, outsideAxes, SNAP, STEP } from "./elementPlacement";
  * metres. "left" and "right" are as seen facing its front from outside.
  */
 
-export const GRIPS = ["topLeft", "topRight", "bottomLeft", "bottomRight", "left", "right", "front", "top"] as const;
+export const GRIPS = ["topLeft", "topRight", "bottomLeft", "bottomRight", "left", "right", "front", "top", "back"] as const;
 export type Grip = (typeof GRIPS)[number];
+
+/** What the handles stand round: an extension, or something in the garden. Width and depth are across its front and back from it. */
+export interface Handled extends Boxed {
+  kind: "extension" | "ground";
+  id: Id;
+  /** What it's called on its buttons: "extension", "patio". */
+  noun: string;
+}
+type Boxed = Pick<ExtensionParts, "facing" | "rect" | "width" | "depth" | "height">;
+
+/** An extension as the handles see it. */
+export const handledExtension = (x: ExtensionParts): Handled => ({ kind: "extension", id: x.extension.id, noun: "extension", facing: x.facing, rect: x.rect, width: x.width, depth: x.depth, height: x.height });
 
 /** How far a drag has gone: along the house to the right, out from it, and up. */
 export interface Travel {
@@ -23,7 +35,7 @@ export interface Travel {
 }
 
 /** An extension's own directions on the plan: along its front, left to right, and out from the house. */
-export function extensionFrame(x: ExtensionParts): { along: Point2; out: Point2; back: Point2 } {
+export function extensionFrame(x: Boxed): { along: Point2; out: Point2; back: Point2 } {
   const out = SIDE_NORMAL[x.facing];
   const along = { x: -out.y || 0, y: out.x || 0 };
   const mid = { x: (x.rect.minX + x.rect.maxX) / 2, y: (x.rect.minY + x.rect.maxY) / 2 };
@@ -31,7 +43,7 @@ export function extensionFrame(x: ExtensionParts): { along: Point2; out: Point2;
 }
 
 /** A point on an extension's box: `s` along its front from the left (0 to 1), `d` out from the house (0 to 1). */
-export function extensionPoint(x: ExtensionParts, s: number, d: number): Point2 {
+export function extensionPoint(x: Boxed, s: number, d: number): Point2 {
   const { along, out, back } = extensionFrame(x);
   const a = (s - 0.5) * x.width;
   return { x: back.x + along.x * a + out.x * d * x.depth, y: back.y + along.y * a + out.y * d * x.depth };

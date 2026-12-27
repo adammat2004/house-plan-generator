@@ -42,6 +42,8 @@ export interface RoofPiece {
   gable?: boolean;
   /** For a porch's or dormer's own roof: which element it tops. */
   elementId?: string;
+  /** For a detached garage's roof: which one. */
+  groundId?: string;
   /** For the roof of a wing or extension with its own: which one, its form, and its covering and facing where they aren't the house's. */
   section?: RoofSection;
   form?: SectionRoofForm;

@@ -2,9 +2,12 @@
 
 import { useState } from "react";
 import { extensionParts, extensionWallIds, openWingsOf } from "@/domain/exterior/extensions";
-import { ELEMENT_LIMITS, EXTERIOR_FINISH_LABEL, SECTION_ROOF_LABEL, WINDOW_STYLE_LABEL, WINDOW_STYLES } from "@/domain/exterior/catalog";
-import type { ElementKind, Id, PlanDocument } from "@/domain/plan/types";
+import { ELEMENT_LIMITS, EXTERIOR_FINISH_LABEL, GROUND_SURFACE_LABEL, SECTION_ROOF_LABEL, WINDOW_STYLE_LABEL, WINDOW_STYLES } from "@/domain/exterior/catalog";
+import { groundsOf, groundSurface } from "@/domain/exterior/grounds";
+import { describeEntity } from "@/domain/commands";
+import type { ElementKind, Id, Level, NewGround, PlanDocument } from "@/domain/plan/types";
 import { Segmented, Toggle } from "@/components/ui/controls";
+import { TrashIcon } from "@/components/ui/icons";
 import { editor, editorStores, useDocumentState, useProjectState, useSessionState } from "../../state/editor";
 import { elementName, extensionName, wingName, outsideOf, outsideWall, type OutsideWall } from "../../state/outside";
 import { activeLevelOf, workingDocument } from "../../state/stores";
@@ -13,7 +16,9 @@ import { ChevronDownIcon } from "@/components/ui/icons";
 import { usePhoneLayout } from "../shell/phone";
 import { ExteriorLook } from "../present/ExteriorLook";
 import { OpeningInspector } from "../inspector/OpeningInspector";
-import { commitPart, dormerProblem, dormerShowsAt, pickElement, pickExtension, pickWing } from "./outsideParts";
+import { addBalconyOutside, addGround, commitPart, dormerProblem, dormerShowsAt, drawnGrounds, pickElement, pickExtension, pickGround, pickWing } from "./outsideParts";
+import { reveal3d } from "../../rendering/three/registry";
+import { GroundSettings } from "./GroundSettings";
 import { ExtensionSettings, WingSettings } from "./SectionSettings";
 
 /** Picks an outside wall: its floor comes on show, and the wall is selected. */
@@ -29,9 +34,9 @@ const pickHouse = () => editor.select(null);
 /**
  * Exterior's panel, beside the house: the outside of the house as a list
  * (the whole house, then each outside wall, floor by floor, with what's on
- * it, its wings and its extensions), and the settings of what's picked. The whole house holds the roof,
+ * it, its wings and its extensions, then what's in the garden), and the settings of what's picked. The whole house holds the roof,
  * frames, door and the house-wide facing; a wall holds its own facing, its
- * windows and its porch, chimney or dormers. On a phone it's a sheet under the
+ * windows and its porch, chimney, dormers or balcony. On a phone it's a sheet under the
  * house, folded to one line until it's opened; where the plan is read-only it
  * holds the house-wide look alone, since the rest is edits to the plan.
  */
@@ -43,7 +48,7 @@ export function ExteriorPanel() {
   const readOnly = useSessionState((s) => s.readOnly);
   const [open, setOpen] = useState(false);
   const floors = outsideOf(plan);
-  // A porch, chimney or dormer shows with the wall it's on.
+  // A porch, chimney, dormer or balcony shows with the wall it's on.
   const pickedElement = selection?.kind === "element" ? selection.id : null;
   // A door or window shows on its own, with the wall it's in picked in the list.
   const openingLevel = selection?.kind === "opening" ? plan.levels.find((l) => l.openings[selection.id]) : undefined;
@@ -57,7 +62,8 @@ export function ExteriorPanel() {
   const wings = openWingsOf(plan.levels);
   const wing = selection?.kind === "wing" ? wings.find((w) => w.wing.wallId === selection.id) : undefined;
   const ofExtension = extensionWallIds(ground);
-  const house = !wall && !extension && !wing;
+  const garden = selection?.kind === "ground" ? ground.grounds?.[selection.id] : undefined;
+  const house = !wall && !extension && !wing && !garden;
   const houseFinish = useProjectState((s) => s.appearance?.exterior);
   const finishOf = (w: OutsideWall) => {
     const f = activeLevelOf(plan, w.levelId).walls[w.wallId]?.finish;
@@ -147,6 +153,7 @@ export function ExteriorPanel() {
               </ul>
             </li>
           ))}
+          <GardenRows level={ground} picked={garden?.id ?? null} />
         </ul>
       </section>
       {pickedOpening && openingLevel ? (
@@ -157,6 +164,8 @@ export function ExteriorPanel() {
         <ExtensionSettings key={extension.extension.id} level={ground} x={extension} />
       ) : wing ? (
         <WingSettings key={wing.wing.wallId} plan={plan} level={wing.level} wing={wing.wing} />
+      ) : garden ? (
+        <GroundSettings key={garden.id} plan={plan} level={ground} ground={garden} />
       ) : wall ? (
         <WallSettings wall={wall} plan={plan} picked={pickedElement} />
       ) : (
@@ -175,6 +184,59 @@ export function ExteriorPanel() {
       )}
       {(!phone || open) && settings}
     </aside>
+  );
+}
+
+/** The patios, driveways and garages in the garden, and the terrace and drives it's drawn with until the plan has its own. */
+function GardenRows({ level, picked }: { level: Level; picked: Id | null }) {
+  // The plot decides where the garden's own terrace and drives reach.
+  useProjectState((s) => s.site);
+  const own = groundsOf(level);
+  const drawn = drawnGrounds(level);
+  if (!own.length && !drawn.patio && !drawn.driveways.length) return null;
+  const adopt = (ground: NewGround) => {
+    const why = addGround(ground);
+    if (why) editor.notify("info", why);
+  };
+  return (
+    <li>
+      <h3 className="tree-floor">Garden</h3>
+      <ul data-testid="outside-garden">
+        {own.map((g) => {
+          const surface = groundSurface(g);
+          return (
+            <li key={g.id}>
+              <button type="button" className={`tree-row${picked === g.id ? " is-current" : ""}`} aria-current={picked === g.id || undefined} onClick={() => {
+                  pickGround(g.id);
+                  reveal3d();
+                }} data-testid="outside-ground">
+                <span>{describeEntity(level, g.id)}</span>
+                <span className="tree-meta">{surface ? GROUND_SURFACE_LABEL[surface] : `${g.width.toFixed(1)} × ${g.depth.toFixed(1)} m`}</span>
+              </button>
+            </li>
+          );
+        })}
+        {drawn.patio && <DrawnRow name="Terrace" onEdit={() => adopt(drawn.patio!)} onRemove={() => editor.dispatch({ type: "setBareGarden", part: "patio", bare: true })} testId="outside-terrace" />}
+        {drawn.driveways.length > 0 && (
+          <DrawnRow name={drawn.driveways.length > 1 ? "Drives" : "Drive"} onEdit={() => adopt(drawn.driveways[0])} onRemove={() => editor.dispatch({ type: "setBareGarden", part: "driveway", bare: true })} testId="outside-drive" />
+        )}
+      </ul>
+    </li>
+  );
+}
+
+/** Something the garden is drawn with on its own: picking it makes it one to move and size. */
+function DrawnRow({ name, onEdit, onRemove, testId }: { name: string; onEdit: () => void; onRemove: () => void; testId: string }) {
+  return (
+    <li className="drawn-row">
+      <button type="button" className="tree-row" onClick={onEdit} data-testid={testId}>
+        <span>{name}</span>
+        <span className="tree-meta">Click to change</span>
+      </button>
+      <button type="button" className="drawn-remove" aria-label={`Remove the ${name.toLowerCase()}`} title={`Remove the ${name.toLowerCase()}`} onClick={onRemove} data-testid={`${testId}-remove`}>
+        <TrashIcon width={16} height={16} />
+      </button>
+    </li>
   );
 }
 
@@ -226,7 +288,7 @@ function WallSettings({ wall, plan, picked }: { wall: OutsideWall & { floorLabel
   );
 }
 
-/** Where a new porch, chimney or dormer goes: the picked wall if it can take one, else the best wall for it. */
+/** Adds a porch, chimney, dormer or balcony to the picked wall if it can take one, else to the best wall for it. */
 export function addToOutside(kind: ElementKind): string | null {
   const plan = editor.current();
   const s = editorStores.session.getState();
@@ -234,6 +296,7 @@ export function addToOutside(kind: ElementKind): string | null {
   const floors = outsideOf(plan);
   const top = floors.length - 1;
   const pickedId = s.selection?.kind === "wall" ? s.selection.id : s.selection?.kind === "element" ? plan.levels.flatMap((l) => Object.values(l.elements ?? {})).find((e) => e.id === s.selection!.id)?.wallId : undefined;
+  if (kind === "balcony") return addBalconyOutside(pickedId ?? null);
   const picked = pickedId ? outsideWall(plan, pickedId) : null;
   const floorIndex = kind === "dormer" ? top : 0;
   const floor = floors[floorIndex];

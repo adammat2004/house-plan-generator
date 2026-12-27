@@ -4,7 +4,10 @@ import { analyzeEnvelope } from "@/domain/geometry/envelope";
 import { deriveLevelGeometry } from "@/domain/geometry/derive";
 import { roundToPrecision } from "@/domain/geometry/numeric";
 import {
+  BALUSTRADE_LABEL,
+  BALUSTRADES,
   ELEMENT_LABEL,
+  elementGroup,
   ELEMENT_LIMITS,
   EXTERIOR_FINISH_LABEL,
   EXTERIOR_FINISHES,
@@ -14,13 +17,14 @@ import {
   WINDOW_STYLE_LABEL,
   WINDOW_STYLES,
 } from "@/domain/exterior/catalog";
+import type { ElementChanges } from "@/domain/commands";
 import type { ElementKind, ExteriorElement, Id, Level, WallFinish, Window } from "@/domain/plan/types";
 import { Button, NumberField, Segmented, SelectField, Toggle } from "@/components/ui/controls";
 import { TrashIcon } from "@/components/ui/icons";
 import { editor, useProjectState } from "../../state/editor";
 import { outsideOf } from "../../state/outside";
 import { MM_FIELD, run, Section } from "./frame";
-import { commitPart, dormerShowsAt } from "../workspace/outsideParts";
+import { addBalconyOutside, changeElement, commitPart, dormerShowsAt } from "../workspace/outsideParts";
 
 const HOUSE = "house";
 const NATURAL = "natural";
@@ -34,7 +38,7 @@ export function elementSpot(level: Level, wallId: Id, kind: ElementKind, width: 
   const axis = deriveLevelGeometry(level).axes.get(wallId);
   if (!axis || axis.length < width) return null;
   const taken = Object.values(level.elements ?? {})
-    .filter((e) => e.wallId === wallId && (e.kind === "dormer") === (kind === "dormer"))
+    .filter((e) => e.wallId === wallId && elementGroup(e.kind) === elementGroup(kind))
     .map((e) => [e.offset, e.offset + e.width] as const);
   if (kind === "chimney") for (const o of Object.values(level.openings)) if (o.wallId === wallId) taken.push([o.offset, o.offset + o.width]);
   const door = kind === "porch" ? Object.values(level.openings).find((o) => o.wallId === wallId && o.kind === "door" && !o.garage) : undefined;
@@ -61,7 +65,7 @@ export function moveDormerIntoView(element: Pick<ExteriorElement, "id" | "width"
   return "No side of this roof can hold it. Pick a hipped roof, or make the dormer narrower.";
 }
 
-/** An outside wall's own facing, and the porches, chimneys and dormers on it. */
+/** An outside wall's own facing, and the porches, chimneys, dormers and balconies on it. */
 export function WallExterior({ level, wallId, ground, top, picked = null, onPick }: { level: Level; wallId: Id; ground: boolean; top: boolean; picked?: Id | null; onPick?: (elementId: Id) => void }) {
   const wall = level.walls[wallId];
   const appearance = useProjectState((p) => p.appearance);
@@ -73,6 +77,11 @@ export function WallExterior({ level, wallId, ground, top, picked = null, onPick
   const setFinish = (value: string) => run({ type: "setWallFinish", wallIds: [wallId], finish: value === HOUSE ? null : (value as WallFinish) });
   const elements = Object.values(level.elements ?? {}).filter((e) => e.wallId === wallId);
   const add = (kind: ElementKind) => {
+    if (kind === "balcony") {
+      const refused = addBalconyOutside(wallId);
+      if (refused) editor.notify("info", refused);
+      return;
+    }
     const { width } = ELEMENT_LIMITS[kind];
     const offset = elementSpot(level, wallId, kind, width.default);
     const why =
@@ -83,7 +92,7 @@ export function WallExterior({ level, wallId, ground, top, picked = null, onPick
           : `There's no room for a ${ELEMENT_LABEL[kind].toLowerCase()} on this wall.`;
     if (why) editor.notify("info", why);
   };
-  const kinds: ElementKind[] = [...(ground ? (["porch", "chimney"] as const) : []), ...(top && pitched ? (["dormer"] as const) : [])];
+  const kinds: ElementKind[] = [...(ground ? (["porch", "chimney"] as const) : (["balcony"] as const)), ...(top && pitched ? (["dormer"] as const) : [])];
   return (
     <>
       <Section title="Outside finish">
@@ -132,7 +141,7 @@ export function WallExterior({ level, wallId, ground, top, picked = null, onPick
 
 function ElementRow({ element, picked, onPick }: { element: ExteriorElement; picked: boolean; onPick?: (elementId: Id) => void }) {
   const hidden = element.kind === "dormer" && !dormerShowsAt(element);
-  const update = (changes: Record<string, unknown>) => run({ type: "updateElement", elementId: element.id, changes });
+  const update = (changes: ElementChanges) => changeElement(element.id, changes) ?? true;
   return (
     <div className={`element-row${picked ? " is-picked" : ""}`} data-testid={`element-${element.kind}`} aria-current={picked || undefined}>
       <div className="rear-row">
@@ -165,6 +174,7 @@ function ElementRow({ element, picked, onPick }: { element: ExteriorElement; pic
       </div>
       <NumberField label="From wall start" value={element.offset} {...MM_FIELD} onCommit={(offset) => update({ offset })} />
       {"roof" in element && <Segmented label="Roof" value={element.roof} options={ROOF_OPTIONS} onChange={(roof) => update({ roof })} />}
+      {element.kind === "balcony" && <Segmented label="Railing" value={element.balustrade ?? "metal"} options={BALUSTRADES.map((b) => ({ value: b, label: BALUSTRADE_LABEL[b] }))} onChange={(balustrade) => update({ balustrade })} />}
       {element.kind === "chimney" && (
         <SelectField
           label="Facing"

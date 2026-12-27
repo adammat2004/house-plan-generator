@@ -1,4 +1,6 @@
 import type { AgentContext } from "@/domain/agent/request";
+import { describeEntity } from "@/domain/commands/describe";
+import { sideOfGround } from "@/domain/exterior/grounds";
 import { ELEMENT_LABEL } from "@/domain/exterior/catalog";
 import { extensionById, extensionParts, wingsOf } from "@/domain/exterior/extensions";
 import { analyzeEnvelope, type EnvelopeSide } from "@/domain/geometry/envelope";
@@ -144,6 +146,14 @@ export function focusOf(plan: PlanDocument, selection: Selection): NonNullable<A
   if (selection.kind === "extension") {
     const x = extensionById(plan.levels[0], selection.id);
     return x ? { kind: "extension", id: selection.id, label: extensionName(plan.levels[0], selection.id), side: x.facing } : null;
+  }
+  if (selection.kind === "ground") {
+    const level = plan.levels[0];
+    const ground = level.grounds?.[selection.id];
+    if (!ground) return null;
+    const side = sideOfGround(level, ground);
+    const where = { front: "in front of the house", back: "behind the house", left: "to the left of the house", right: "to the right of the house" }[facingOf(side, rearSide(plan))];
+    return { kind: "ground", id: ground.id, label: `${describeEntity(level, ground.id)} ${where}`, side };
   }
   if (selection.kind === "wing") return { kind: "wing", id: selection.id, label: wingName(plan, selection.id) };
   if (selection.kind === "room") {

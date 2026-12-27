@@ -253,7 +253,7 @@ const STEPS = [
   },
   {
     title: "Shape the outside",
-    text: "Exterior is the house in 3D. Choose its style, roof, walls, window frames and front door, or give one wall its own facing. Add storeys, extensions, windows, doors, porches, chimneys and dormers. Photos and Drawings show the same house as pictures and elevations.",
+    text: "Exterior is the house in 3D. Choose its style, roof, walls, window frames and front door, or give one wall its own facing. Add storeys, extensions, windows, doors, porches, chimneys, dormers and balconies, and put a patio, driveway or garage in the garden. Photos and Drawings show the same house as pictures and elevations.",
   },
   {
     title: "Arrange the rooms",
@@ -287,6 +287,8 @@ const OUTSIDE_TOOLS: Array<[string, string]> = [
   ["Storeys", "Plus adds a floor on top with its rooms, stairs and windows. Minus takes it off."],
   ["Extension", "Pull its handles to resize it, or drag it to another wall. It can have its own roof and walls. Whatever it hides comes back when you move or remove it."],
   ["Dormer", "Goes in a hipped or gabled roof, above a wall the roof slopes down to."],
+  ["Balcony", "Goes upstairs, off a bedroom where there is one, with glass doors. Take it away and the window comes back."],
+  ["Garden", "Patios, driveways and garages. Pull their handles to resize them, or drag them about. The terrace and drive already there can be changed or removed too."],
   ["Draw", "Mark a box on a wall, then choose what goes there or ask for it in words."],
 ];
 

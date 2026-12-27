@@ -12,7 +12,10 @@ import { analyzeEnvelope } from "../geometry/envelope";
 import { describeOutline } from "../geometry/outlineDescription";
 import { polygonArea } from "../geometry/polygons";
 import type { PlanDocument } from "../plan/types";
+import type { Site } from "../project/site";
 import type { SiteFit } from "../site/fit";
+import { garageFronts } from "../exterior/grounds";
+import { carryGarden } from "./carryGarden";
 import { carryExterior, carryInterior } from "./carryOver";
 import { runAll } from "./exteriorTools";
 import { planGarages } from "./houseGarages";
@@ -40,6 +43,8 @@ export interface ReplanRequest {
   brief: HouseBrief;
   sizing?: HouseSizing;
   roofForm?: "flat" | "hipped" | "gabled";
+  /** The plot, so what's in the garden stays on it. */
+  site?: Site;
   change: Omit<RoomsChange, "storeys"> & { storeys?: 1 | 2 | 3 };
   /** Asked for another arrangement of the same rooms. */
   different?: boolean;
@@ -148,7 +153,20 @@ export function replanHouse(request: ReplanRequest): ReplanResult {
       continue;
     }
     notes.push(...parked.notes);
-    const inside = carryInterior(document, parked.document, `${prefix}i`, outside.rooms);
+    // The garden goes round the house as it ends up, garages and all.
+    let grown = parked.document;
+    let step = 0;
+    const garden = carryGarden(
+      document,
+      () => grown,
+      (commands) => {
+        const put = runAll(grown, commands, `${prefix}y${step++}-`);
+        if (put.ok) grown = put.document;
+        return put.ok;
+      },
+      { site: request.site, garages: garageFronts(request.document.levels[0]) },
+    );
+    const inside = carryInterior(document, grown, `${prefix}i`, outside.rooms);
     const issues = validateDocument(inside.document);
     if (issues.length) {
       problem = issues[0].message;
@@ -156,11 +174,11 @@ export function replanHouse(request: ReplanRequest): ReplanResult {
     }
     // Another layout may still take a new garage on the side the old one was.
     const moved = garages.add.flatMap((g, n) => (g.side && parked.sides[n] !== g.side ? [`the garage's place on the ${g.side} (it's on the ${parked.sides[n]} now)`] : []));
-    const lost = [...house.unplanned.map((r) => `the ${r.name.toLowerCase()} (layouts can't include one)`), ...outside.lost, ...moved, ...inside.lost, ...missingFurniture(document, inside.document)];
+    const lost = [...house.unplanned.map((r) => `the ${r.name.toLowerCase()} (layouts can't include one)`), ...outside.lost, ...moved, ...garden.lost, ...inside.lost, ...missingFurniture(document, inside.document)];
     if (best && best.lost <= lost.length) continue;
     best = {
       lost: lost.length,
-      result: { ok: true, document: inside.document, brief: asBrief(added ? withPicks(wanted, { ...wanted.rooms, [added]: 1 }) : wanted), kept: [...outside.kept, ...inside.kept], lost, notes: [...new Set(notes)], made: { ...countRooms(inside.document), storeys: inside.document.levels.length } },
+      result: { ok: true, document: inside.document, brief: asBrief(added ? withPicks(wanted, { ...wanted.rooms, [added]: 1 }) : wanted), kept: [...outside.kept, ...garden.kept, ...inside.kept], lost, notes: [...new Set(notes)], made: { ...countRooms(inside.document), storeys: inside.document.levels.length } },
     };
     if (!lost.length) break;
   }

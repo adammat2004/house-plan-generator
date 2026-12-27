@@ -1,9 +1,12 @@
 import type { RoomPicks } from "../brief/rooms";
 import type { GarageWish } from "../design/attachedGarage";
 import { ROOM_KINDS } from "../design/roomRules";
+import { applyCommand, type PlanCommand } from "../commands";
+import { GARAGE_DOUBLE, GROUND_LIMITS } from "../exterior/catalog";
+import { groundsOf, resizeGround } from "../exterior/grounds";
 import { extensionParts } from "../exterior/extensions";
 import { compassSide, rearSideOf } from "../exterior/facing";
-import type { Id, PlanDocument } from "../plan/types";
+import type { Ground, Id, PlanDocument } from "../plan/types";
 import { runAll } from "./exteriorTools";
 
 /**
@@ -15,6 +18,9 @@ import { runAll } from "./exteriorTools";
  */
 
 type GaragePick = "garage" | "double_garage";
+
+/** A garage standing on its own this wide is for two cars, m. */
+const DOUBLE_WIDE = 5;
 
 /** A garage door wider than this is for two cars, m. */
 const DOUBLE_FROM = 4;
@@ -68,7 +74,9 @@ export function planGarages(document: PlanDocument, picks: RoomPicks, change: Ro
   const built = builtGarages(document);
   const inside = picks.garage ?? 0;
   const count = (cars: 1 | 2) => built.filter((g) => g.cars === cars).length;
-  const asked = askedFor(change, { garage: inside + count(1), double_garage: count(2) });
+  const alone = groundsOf(document.levels[0]).filter((g) => g.kind === "garage");
+  const doubles = alone.filter((g) => g.width >= DOUBLE_WIDE).length;
+  const asked = askedFor(change, { garage: inside + count(1) + alone.length - doubles, double_garage: count(2) + doubles });
   const rooms = change && { ...change };
   delete rooms?.garage;
   delete rooms?.double_garage;
@@ -84,7 +92,21 @@ export function planGarages(document: PlanDocument, picks: RoomPicks, change: Ro
     return true;
   });
   const goes = built.filter((g) => !stays.includes(g));
-  const taken = goes.length ? runAll(document, goes.map((g) => ({ type: "deleteExtension" as const, extensionId: g.extensionId })), `${idPrefix}garage-`) : null;
+  // One standing on its own counts too. Where the other size is wanted it's made that size where it is.
+  const apart: PlanCommand[] = [];
+  if (left) {
+    const sizeOf = (g: Ground) => (g.width >= DOUBLE_WIDE ? 2 : 1) as 1 | 2;
+    const over = alone.filter((g) => (left[pickOf(sizeOf(g))] > 0 ? !left[pickOf(sizeOf(g))]-- : true));
+    for (const g of over) {
+      const other = sizeOf(g) === 2 ? 1 : 2;
+      const sizes = left[pickOf(other)] > 0 ? resizeGround(g, other === 2 ? GARAGE_DOUBLE : GROUND_LIMITS.garage.width.default, g.depth) : [];
+      const swap = sizes.map((changes): PlanCommand => ({ type: "updateGround", groundId: g.id, changes })).find((c) => applyCommand(document, c).ok);
+      if (swap) left[pickOf(other)]--;
+      apart.push(swap ?? { type: "deleteGround", groundId: g.id });
+    }
+  }
+  const off: PlanCommand[] = [...goes.map((g) => ({ type: "deleteExtension" as const, extensionId: g.extensionId })), ...apart];
+  const taken = off.length ? runAll(document, off, `${idPrefix}garage-`) : null;
 
   // A new one goes where the one it replaces was.
   const sides = goes.map((g) => g.side);

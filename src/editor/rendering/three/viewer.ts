@@ -8,13 +8,17 @@ import type { Id, PlanDocument, RoomType } from "@/domain/plan/types";
 import type { ExtensionChanges } from "@/domain/commands";
 import { extensionById, extensionParts, extensionReach, extensionSetback, openWingsOf, type ExtensionParts } from "@/domain/exterior/extensions";
 import { ELEMENT_LIMITS, EXTENSION_LIMITS } from "@/domain/exterior/catalog";
-import type { ElementKind, Level, Opening } from "@/domain/plan/types";
+import type { Ground as GardenItem, ElementKind, GroundKind, Level, NewGround, Opening } from "@/domain/plan/types";
 import { effectiveRoofPitch } from "@/domain/project/exterior";
 import type { Appearance } from "@/domain/project/schema";
 import { PLAN_THEME } from "../konva/theme";
 import { buildBuildingModel } from "./buildingModel";
 import { alongWall, facePoint, isOpeningKind, nearestWall, offsetFor, OPENING_SIZE, outsideAxes, outwardOf, STEP, wallAngle, type OpeningSize, type PartKind, type Spot } from "./elementPlacement";
-import { extensionFrame, extensionPoint, houseAxes, movedTo, nearEdge, newExtensionWidth, resized, type Grip, type Travel } from "./extensionDrag";
+import { extensionFrame, extensionPoint, handledExtension, houseAxes, movedTo, nearEdge, newExtensionWidth, resized, type Grip, type Handled, type Travel } from "./extensionDrag";
+import { groundMoved, groundResized, handledGround, newGroundAt } from "./groundDrag";
+import { groundOver, groundRect } from "@/domain/exterior/grounds";
+import { GARAGE_WALLS, GROUND_KINDS } from "@/domain/exterior/catalog";
+import type { GroundChanges } from "@/domain/commands";
 import { buildInteriors, roomAround, type RoomInterior } from "./interiorModel";
 import { clearGlass, InteriorLook } from "./interiorLook";
 import { buildInteriorScene, shutDoorsOf } from "./interiorScene";
@@ -72,7 +76,7 @@ export interface ViewerState {
 }
 
 /** What a click in the view picks. */
-export type ViewerPick = { kind: "room" | "element" | "wall" | "opening" | "extension" | "wing"; id: Id };
+export type ViewerPick = { kind: "room" | "element" | "wall" | "opening" | "extension" | "wing" | "ground"; id: Id };
 
 /** A porch, chimney or dormer moved to a spot, or a new one added there; or the same for a door or window. */
 export type PartChange =
@@ -80,6 +84,7 @@ export type PartChange =
   | { kind: "add"; element: ElementKind; width: number; spot: Spot }
   | { kind: "moveOpening"; openingId: Id; spot: Spot; sill?: number }
   | { kind: "addExtension"; width: number; spot: Spot }
+  | { kind: "addGround"; ground: NewGround }
   | { kind: "addOpening"; opening: "window" | "door"; size: OpeningSize; spot: Spot };
 
 /** A rectangle marked out on an outside wall: along it from `from` to `to`, and from `bottom` to `top` above its floor. */
@@ -98,7 +103,10 @@ export interface Sketch {
 
 /** Where something carried over the house would go, and why it can't when it can't. */
 export interface PlacePreview {
-  spot: Spot;
+  /** On which wall; absent for something in the garden. */
+  spot?: Spot;
+  /** For a patio, driveway or garage: the whole of it, where it would lie. */
+  ground?: NewGround;
   problem: string | null;
   /** For an extension: how wide it fits there. */
   width?: number;
@@ -116,6 +124,10 @@ export interface ViewerHandlers {
   settleExtension?(keep: boolean): void;
   copyExtension?(id: Id): void;
   removeExtension?(id: Id): void;
+  /** The same for a patio, driveway or detached garage; `settleExtension` keeps it or puts it back. */
+  tryGround?(id: Id, changes: GroundChanges): void;
+  copyGround?(id: Id): void;
+  removeGround?(id: Id): void;
   /** A rectangle was marked out on a wall while drawing. */
   drawn?(sketch: Sketch): void;
 }
@@ -158,10 +170,12 @@ interface PartDrag {
   problem: string | null;
 }
 
-/** An extension being moved, or resized by one of its handles. */
+/** An extension, patio, driveway or garage being moved, or resized by one of its handles. */
 interface ExtensionDrag {
-  /** The extension and its floor as they were when it was grabbed. */
-  x: ExtensionParts;
+  /** What it is and its floor as they were when it was grabbed. */
+  x: Handled;
+  extension?: ExtensionParts;
+  ground?: GardenItem;
   level: Level;
   grip: Grip | "move";
   /** The point grabbed, in the scene, and where on the page. */
@@ -177,6 +191,8 @@ interface ExtensionDrag {
 const OK_COLOUR = PLAN_THEME.accent;
 const BAD_COLOUR = "#c2462f";
 const UP = new THREE.Vector3(0, 1, 0);
+
+const isGround = (kind: string): kind is GroundKind => (GROUND_KINDS as readonly string[]).includes(kind);
 
 const EYE = 1.6;
 const DAY_ROOMS: ReadonlySet<RoomType> = new Set(["living", "kitchen", "kitchen_dining", "dining", "office"]);
@@ -254,9 +270,9 @@ export class HouseViewer {
     this.scene.add(this.outline, this.ghost);
     this.overlay = new ExtensionOverlay({
       grab: (grip, e, from) => this.grabExtension(grip, e, from),
-      nudge: (by) => this.nudgeExtension(by),
-      copy: (id) => handlers.copyExtension?.(id),
-      remove: (id) => handlers.removeExtension?.(id),
+      nudge: (along, out) => this.nudgeExtension(along, out),
+      copy: ({ kind, id }) => (kind === "ground" ? handlers.copyGround?.(id) : handlers.copyExtension?.(id)),
+      remove: ({ kind, id }) => (kind === "ground" ? handlers.removeGround?.(id) : handlers.removeExtension?.(id)),
     });
     this.overlay.group.userData.noOcclusion = true;
     this.scene.add(this.overlay.group);
@@ -291,7 +307,7 @@ export class HouseViewer {
     if (rebuilt || prev.selectedPart?.id !== state.selectedPart?.id || prev.selectedPart?.kind !== state.selectedPart?.kind || prev.editParts !== state.editParts) this.showOutline();
     this.held.frames = 0;
     if (prev?.problem !== state.problem) this.overlay.problem(state.problem ?? null);
-    if (this.extensionDrag && !(state.editParts && state.selectedPart?.kind === "extension")) this.endExtensionDrag(false);
+    if (this.extensionDrag && !(state.editParts && (state.selectedPart?.kind === "extension" || state.selectedPart?.kind === "ground"))) this.endExtensionDrag(false);
     if (!state.editParts && this.partDrag) this.cancelPartDrag();
     if ((!state.editParts || !state.drawing) && this.sketch) this.endSketch();
     if (prev?.drawing !== state.drawing) this.renderer.domElement.style.cursor = state.drawing ? "crosshair" : "";
@@ -299,6 +315,8 @@ export class HouseViewer {
 
   setActive(active: boolean) {
     this.active = active;
+    // Sizes and handles stand over the picture, so they go when it does.
+    this.labelRenderer.domElement.style.visibility = active ? "" : "hidden";
     if (active) this.last = performance.now();
   }
 
@@ -423,9 +441,11 @@ export class HouseViewer {
       }
     }
     const extension = pick?.kind === "extension" ? extensionById(this.state!.plan.levels[0], pick.id) : undefined;
-    // Trees step out of the way of the extension being worked on.
-    this.showTrees(!extension);
-    this.overlay.show(extension ?? null, extension ? this.roofTopOf(extension.extension.id) : 0);
+    const garden = pick?.kind === "ground" ? this.state!.plan.levels[0].grounds?.[pick.id] : undefined;
+    // Trees step out of the way of what's being worked on.
+    this.showTrees(!extension && !garden);
+    const handled = extension ? handledExtension(extension) : garden ? handledGround(this.state!.plan.levels[0], garden) : null;
+    this.overlay.show(handled, handled ? this.roofTopOf(handled.id) : 0);
     if (!box.isEmpty()) box.expandByScalar(0.04);
     (this.outline.material as THREE.LineBasicMaterial).color.set(drag?.problem || (this.openingDrag?.moved && this.openingDrag.problem) ? BAD_COLOUR : OK_COLOUR);
     this.outline.visible = !box.isEmpty();
@@ -446,10 +466,11 @@ export class HouseViewer {
     }
   }
 
-  /** The highest point of an extension's or wing's own roof. */
+  /** The highest point of an extension's, wing's or detached garage's own roof. */
   private roofTopOf(id: Id): number {
-    const boxes = (this.model?.boxes ?? []).filter((b) => b.section?.id === id).map((b) => b.z0 + b.height);
-    return Math.max(0, roofTop((this.model?.roofs ?? []).filter((p) => p.section?.id === id)), ...boxes);
+    const boxes = (this.model?.boxes ?? []).filter((b) => b.section?.id === id || b.groundId === id).map((b) => b.z0 + b.height);
+    const roofs = [...(this.model?.roofs ?? []).filter((p) => p.section?.id === id), ...(this.model?.elementRoofs ?? []).filter((p) => p.groundId === id)];
+    return Math.max(0, roofs.length ? roofTop(roofs) : 0, ...boxes);
   }
 
   /** The highest the roof gets over a rectangle, near enough for an outline round it. */
@@ -482,7 +503,13 @@ export class HouseViewer {
 
   // ── Cameras ──────────────────────────────────────────────────────────
   private frame() {
-    const o = this.model?.outside ?? { minX: -5, minY: -5, maxX: 5, maxY: 5 };
+    const o = { ...(this.model?.outside ?? { minX: -5, minY: -5, maxX: 5, maxY: 5 }) };
+    // A garage standing apart is part of the picture.
+    for (const g of Object.values(this.state?.plan.levels[0].grounds ?? {})) {
+      if (g.kind !== "garage") continue;
+      const r = groundRect(g);
+      Object.assign(o, { minX: Math.min(o.minX, r.minX), minY: Math.min(o.minY, r.minY), maxX: Math.max(o.maxX, r.maxX), maxY: Math.max(o.maxY, r.maxY) });
+    }
     const c = new THREE.Vector3((o.minX + o.maxX) / 2, 0, -(o.minY + o.maxY) / 2);
     const size = Math.max(o.maxX - o.minX, o.maxY - o.minY, 4);
     // How much taller than a bungalow the house stands: cameras rise and aim higher by part of it.
@@ -573,7 +600,7 @@ export class HouseViewer {
     };
     this.controls.minDistance = inside ? 0 : 2;
     this.controls.maxDistance = 120;
-    this.showTrees(this.state?.selectedPart?.kind !== "extension");
+    this.showTrees(this.state?.selectedPart?.kind !== "extension" && this.state?.selectedPart?.kind !== "ground");
     this.camera.lookAt(target);
     if (mode === "walk") {
       const d = target.clone().sub(position);
@@ -581,10 +608,89 @@ export class HouseViewer {
       this.renderer.domElement.focus();
     }
     this.controls.update();
+    this.revealing = mode !== "walk" && !inside;
     if (this.state) {
       this.light();
       this.highlight();
     }
+  }
+
+  /** The next frame brings every handle of what's picked in the garden out from under the panels. */
+  private revealing = false;
+
+  /** Makes sure what's picked in the garden can be worked on: see `showHandles`. */
+  reveal() {
+    this.revealing = true;
+  }
+
+  /** The part of the view no bar or panel lies over, in its own pixels. */
+  private clearView(): { left: number; right: number; top: number; bottom: number } {
+    const box = this.container.getBoundingClientRect();
+    const view = { left: 0, right: box.width, top: 0, bottom: box.height };
+    for (const el of document.querySelectorAll<HTMLElement>("[data-chrome]")) {
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height || r.right <= box.left || r.left >= box.right || r.bottom <= box.top || r.top >= box.bottom) continue;
+      if (el.dataset.chrome === "left") view.left = Math.max(view.left, r.right - box.left);
+      else if (el.dataset.chrome === "right") view.right = Math.min(view.right, r.left - box.left);
+      else if (el.dataset.chrome === "top") view.top = Math.max(view.top, r.bottom - box.top);
+      else if (el.dataset.chrome === "bottom") view.bottom = Math.min(view.bottom, r.top - box.top);
+    }
+    return view;
+  }
+
+  /**
+   * Steps the camera back and across, looking the same way, until every handle
+   * of the patio, driveway or garage picked stands clear of the bars and panels.
+   * A view that shows them all already is left alone.
+   */
+  private showHandles() {
+    const x = this.overlay.showing;
+    if (x?.kind !== "ground" || this.extensionDrag) return;
+    const EDGE = 28;
+    const view = this.clearView();
+    const [w, h] = [Math.max(this.container.clientWidth, 1), Math.max(this.container.clientHeight, 1)];
+    // Its little bar stands above it, so more is kept clear at the top.
+    const room = { left: view.left + EDGE, right: view.right - EDGE, top: view.top + EDGE + 60, bottom: view.bottom - EDGE };
+    if (room.right - room.left < 80 || room.bottom - room.top < 80) return;
+    const points = Object.values(GRIP_AT).map(([along, out]) => extensionPoint(x, along, out)).map((p) => new THREE.Vector3(p.x, 0, -p.y));
+    if (x.height > 1) points.push(...points.map((p) => p.clone().setY(this.roofTopOf(x.id))));
+    const middle = new THREE.Box3().setFromPoints(points).getCenter(new THREE.Vector3());
+    const [across, up, ahead] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    const shift = (by: THREE.Vector3) => {
+      this.camera.position.add(by);
+      this.controls.target.add(by);
+    };
+    if (this.mode === "exterior") {
+      // From eye height the hedge hides what lies on the ground, and its handles bunch together: look down on it.
+      const from = this.camera.position.clone().sub(this.controls.target);
+      this.camera.position.y = Math.max(this.camera.position.y, this.controls.target.y + Math.hypot(from.x, from.z) * Math.tan(THREE.MathUtils.degToRad(32)));
+      this.camera.lookAt(this.controls.target);
+    }
+    for (let i = 0; i < 30; i++) {
+      this.camera.updateMatrixWorld();
+      this.camera.matrixWorld.extractBasis(across, up, ahead);
+      ahead.negate();
+      const nearest = Math.min(...points.map((p) => p.clone().sub(this.camera.position).dot(ahead)));
+      if (nearest < 2) {
+        this.camera.position.addScaledVector(ahead, nearest - 4);
+        continue;
+      }
+      const seen = points.map((p) => p.clone().project(this.camera)).map((p) => ({ x: ((p.x + 1) / 2) * w, y: ((1 - p.y) / 2) * h }));
+      const [x0, x1] = [Math.min(...seen.map((p) => p.x)), Math.max(...seen.map((p) => p.x))];
+      const [y0, y1] = [Math.min(...seen.map((p) => p.y)), Math.max(...seen.map((p) => p.y))];
+      const depth = middle.clone().sub(this.camera.position).dot(ahead);
+      const over = Math.max((x1 - x0) / (room.right - room.left), (y1 - y0) / (room.bottom - room.top));
+      if (over > 1) {
+        this.camera.position.addScaledVector(ahead, -depth * Math.max(0.03, over - 1));
+        continue;
+      }
+      const dx = x0 < room.left ? room.left - x0 : x1 > room.right ? room.right - x1 : 0;
+      const dy = y0 < room.top ? room.top - y0 : y1 > room.bottom ? room.bottom - y1 : 0;
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) break;
+      const perPixel = (2 * depth * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / h;
+      shift(across.clone().multiplyScalar(-dx * perPixel).addScaledVector(up, dy * perPixel));
+    }
+    this.controls.update();
   }
 
   // ── Input ────────────────────────────────────────────────────────────
@@ -622,11 +728,12 @@ export class HouseViewer {
       // Porches, chimneys, dormers, doors and windows can be grabbed.
       const hit = this.pickHits(this.rayAt(e.clientX, e.clientY))[0];
       const extension = hit && !this.partOf(hit.object) ? this.extensionAt(hit.object) : null;
+      const garden = hit ? this.groundOf(hit.object) : null;
       const picked = this.state.selectedPart;
       this.renderer.domElement.style.cursor =
-        extension && picked?.kind === "extension" && picked.id === extension
+        (extension && picked?.kind === "extension" && picked.id === extension) || (garden && picked?.id === garden)
           ? "move"
-          : extension && !this.within(extension)
+          : garden || (extension && !this.within(extension))
             ? "pointer"
             : hit && (this.partOf(hit.object) || hit.object.userData.openingId)
               ? "grab"
@@ -685,6 +792,8 @@ export class HouseViewer {
     const { openingId, outsideWallId, roof } = hit.object.userData as { openingId?: Id; outsideWallId?: Id; roof?: boolean };
     const element = this.partOf(hit.object);
     if (element) return this.handlers.select({ kind: "element", id: element });
+    const garden = this.groundOf(hit.object);
+    if (garden) return this.handlers.select({ kind: "ground", id: garden });
     const extension = this.extensionAt(hit.object);
     if (extension && (roof || !this.within(extension))) return this.handlers.select({ kind: "extension", id: extension });
     if (openingId) return this.handlers.select({ kind: "opening", id: openingId });
@@ -744,13 +853,19 @@ export class HouseViewer {
     return ray.intersectObject(this.house, true).filter((h) => {
       if (!(h.object instanceof THREE.Mesh) || !h.object.visible) return false;
       const material = Array.isArray(h.object.material) ? h.object.material[0] : h.object.material;
-      return !material?.transparent || !!h.object.userData.openingId;
+      return !material?.transparent || !!h.object.userData.openingId || !!this.partOf(h.object);
     });
   }
 
   /** The element a mesh belongs to, if any. */
   private partOf(o: THREE.Object3D): Id | null {
     for (let p: THREE.Object3D | null = o; p && p !== this.house; p = p.parent) if (p.userData.elementId) return p.userData.elementId as Id;
+    return null;
+  }
+
+  /** The patio, driveway or garage a mesh belongs to, if any. */
+  private groundOf(o: THREE.Object3D): Id | null {
+    for (let p: THREE.Object3D | null = o; p && p !== this.house; p = p.parent) if (p.userData.groundId) return p.userData.groundId as Id;
     return null;
   }
 
@@ -761,6 +876,11 @@ export class HouseViewer {
   /** Starts a drag when the pointer goes down on a porch, chimney or dormer. */
   private grabPart(e: PointerEvent) {
     const hit = this.pickHits(this.rayAt(e.clientX, e.clientY))[0];
+    const garden = hit ? this.groundOf(hit.object) : null;
+    if (garden) {
+      if (this.state?.selectedPart?.id === garden) this.grabExtension("move", e, this.renderer.domElement, hit!.point);
+      return;
+    }
     const extension = hit && !this.partOf(hit.object) ? this.extensionAt(hit.object) : null;
     if (extension) {
       const picked = this.state?.selectedPart;
@@ -886,13 +1006,14 @@ export class HouseViewer {
    * this point of the page, as a see-through block, green or red; null when
    * it's not over the house.
    */
-  previewPart(kind: PartKind | "extension", clientX: number, clientY: number, size?: OpeningSize): PlacePreview | null {
+  previewPart(kind: PartKind | GroundKind | "extension", clientX: number, clientY: number, size?: OpeningSize): PlacePreview | null {
     const plan = this.state?.plan;
     const rect = this.renderer.domElement.getBoundingClientRect();
     const inside = clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom;
     if (kind === "extension") return inside && plan ? this.previewExtension(clientX, clientY) : (this.endPreview(), null);
+    if (isGround(kind)) return inside && plan ? this.previewGround(kind, clientX, clientY) : (this.endPreview(), null);
     if (isOpeningKind(kind)) return inside && plan ? this.previewOpening(kind, size ?? OPENING_SIZE[kind], clientX, clientY) : (this.endPreview(), null);
-    const level = plan ? (kind === "dormer" ? plan.levels[plan.levels.length - 1] : plan.levels[0]) : null;
+    const level = plan ? (kind === "dormer" ? plan.levels[plan.levels.length - 1] : kind === "balcony" ? this.upperLevelAt(clientX, clientY) : plan.levels[0]) : null;
     const width = ELEMENT_LIMITS[kind].width.default;
     const spot = inside && level ? this.spotAt(clientX, clientY, level, kind, width) : null;
     const axis = spot && level ? outsideAxes(level).get(spot.wallId) : undefined;
@@ -909,9 +1030,39 @@ export class HouseViewer {
         ? [0, ELEMENT_LIMITS.porch.depth.default, z, z + 2.5]
         : kind === "chimney"
           ? [0, ELEMENT_LIMITS.chimney.depth.default, z, wallTop + 1.5]
-          : [-1.6, -0.3, wallTop - 0.2, wallTop + 1.4];
+          : kind === "balcony"
+            ? [0, ELEMENT_LIMITS.balcony.depth.default, z - 0.18, z + 1.05]
+            : [-1.6, -0.3, wallTop - 0.2, wallTop + 1.4];
     this.showGhost(axis, spot.offset, width, d0, d1, z0, z1, !!problem);
     return { spot, problem };
+  }
+
+  /** The upper floor under the pointer, for a balcony; the first floor where it's over the ground floor, and the ground floor in a house with no other. */
+  private upperLevelAt(clientX: number, clientY: number): Level | null {
+    const levels = this.state?.plan.levels ?? [];
+    const hit = this.solidHits(this.rayAt(clientX, clientY))[0];
+    const level = hit ? this.levelAt(hit.point.y) : null;
+    return level && level !== levels[0] ? level : (levels[1] ?? levels[0] ?? null);
+  }
+
+  /** Where a new patio, driveway or garage would lie with the pointer here: its middle on the ground under it. */
+  private previewGround(kind: GroundKind, clientX: number, clientY: number): PlacePreview | null {
+    const level = this.state!.plan.levels[0];
+    const at = this.rayAt(clientX, clientY).ray.intersectPlane(new THREE.Plane(UP, 0), new THREE.Vector3());
+    const ground = at && at.distanceTo(this.camera.position) < 150 ? newGroundAt(level, kind, { x: at.x, y: -at.z }, this.state!.display.site) : null;
+    if (!ground) {
+      this.ghost.visible = false;
+      return null;
+    }
+    const problem = this.handlers.check?.({ kind: "addGround", ground }) ?? null;
+    const r = groundRect(ground);
+    const height = kind === "garage" ? GARAGE_WALLS : 0.1;
+    this.ghost.position.set((r.minX + r.maxX) / 2, height / 2 + 0.02, -(r.minY + r.maxY) / 2);
+    this.ghost.rotation.set(0, 0, 0);
+    this.ghost.scale.set(r.maxX - r.minX, height, r.maxY - r.minY);
+    (this.ghost.material as THREE.MeshBasicMaterial).color.set(problem ? BAD_COLOUR : OK_COLOUR);
+    this.ghost.visible = true;
+    return { ground, problem };
   }
 
   /** Puts the see-through block on a wall: `d0` to `d1` out from its face, `z0` to `z1` up. */
@@ -958,16 +1109,16 @@ export class HouseViewer {
     this.showGhost(axis, offset, width, -t - 0.04, 0.04, z0, z0 + height, bad);
   }
 
-  // ── Extensions ───────────────────────────────────────────────────────
-  /** Takes hold of the picked extension: by a handle, or anywhere on it (or by its bar) to move it. */
+  // ── Extensions, patios, driveways and garages ────────────────────────
+  /** Takes hold of what's picked: by a handle, or anywhere on it (or by its bar) to move it. */
   private grabExtension(grip: Grip | "move", e: PointerEvent, holder: HTMLElement, at?: THREE.Vector3) {
     const x = this.overlay.showing;
     const level = this.state?.plan.levels[0];
     if (!x || !level || e.button !== 0 || this.extensionDrag) return;
     const spot = grip === "move" ? null : GRIP_AT[grip];
     const p = extensionPoint(x, spot?.[0] ?? 0.5, spot?.[1] ?? 0.5);
-    const anchor = at ?? new THREE.Vector3(p.x, spot ? spot[2] * x.height : this.roofTopOf(x.extension.id) + 0.5, -p.y);
-    this.extensionDrag = { x, level, grip, anchor, start: { x: e.clientX, y: e.clientY, id: e.pointerId }, base: null, moved: false, holder };
+    const anchor = at ?? new THREE.Vector3(p.x, spot ? spot[2] * x.height : this.roofTopOf(x.id) + 0.5, -p.y);
+    this.extensionDrag = { x, ...(x.kind === "ground" ? { ground: level.grounds?.[x.id] } : { extension: extensionById(level, x.id) }), level, grip, anchor, start: { x: e.clientX, y: e.clientY, id: e.pointerId }, base: null, moved: false, holder };
     this.extensionDrag.base = this.travelAt(this.extensionDrag, e.clientX, e.clientY);
     this.controls.enabled = false;
     holder.setPointerCapture(e.pointerId);
@@ -1023,6 +1174,7 @@ export class HouseViewer {
       case "right":
         return single("along", along);
       case "front":
+      case "back":
         return single("out", out);
       case "top":
         return single("up", UP);
@@ -1047,12 +1199,20 @@ export class HouseViewer {
     if (!now) return;
     drag.base ??= now;
     const travel = { along: now.along - drag.base.along, out: now.out - drag.base.out, up: now.up - drag.base.up };
+    const { along, out, back } = extensionFrame(drag.x);
+    if (drag.ground) {
+      const g = drag.ground;
+      const to = { x: g.position.x + along.x * travel.along + out.x * travel.out, y: g.position.y + along.y * travel.along + out.y * travel.out };
+      this.handlers.tryGround?.(g.id, drag.grip === "move" ? groundMoved(drag.level, g, to, this.state?.display.site) : groundResized(drag.level, g, drag.grip, travel, this.state?.display.site));
+      return;
+    }
+    const x = drag.extension;
+    if (!x) return;
     let changes: ExtensionChanges | null;
     if (drag.grip === "move") {
-      const { along, out, back } = extensionFrame(drag.x);
-      changes = movedTo(drag.level, drag.x, { x: back.x + along.x * travel.along + out.x * travel.out, y: back.y + along.y * travel.along + out.y * travel.out });
-    } else changes = resized(drag.level, drag.x, drag.grip, travel);
-    if (changes) this.handlers.tryExtension?.(drag.x.extension.id, changes);
+      changes = movedTo(drag.level, x, { x: back.x + along.x * travel.along + out.x * travel.out, y: back.y + along.y * travel.along + out.y * travel.out });
+    } else changes = resized(drag.level, x, drag.grip, travel);
+    if (changes) this.handlers.tryExtension?.(x.extension.id, changes);
   }
 
   private endExtensionDrag(keep: boolean) {
@@ -1076,10 +1236,21 @@ export class HouseViewer {
     if (!this.houseKey && this.state) this.update(this.state);
   }
 
-  private nudgeExtension(by: number) {
-    const x = this.overlay.showing;
+  private nudgeExtension(by: number, away: number) {
+    const picked = this.overlay.showing;
     const level = this.state?.plan.levels[0];
-    if (!x || !level) return;
+    if (!picked || !level) return;
+    const g = picked.kind === "ground" ? level.grounds?.[picked.id] : undefined;
+    if (g) {
+      const { along, out } = extensionFrame(picked);
+      const { minX, maxX, minY, maxY } = picked.rect;
+      const [dx, dy] = [along.x * by + out.x * away, along.y * by + out.y * away];
+      this.handlers.tryGround?.(g.id, groundOver({ minX: minX + dx, maxX: maxX + dx, minY: minY + dy, maxY: maxY + dy }, g.facing));
+      this.handlers.settleExtension?.(true);
+      return;
+    }
+    const x = extensionById(level, picked.id);
+    if (!x || !by) return;
     const { min, max } = extensionReach(level, x);
     this.handlers.tryExtension?.(x.extension.id, { offset: Math.min(Math.max(x.offset + by, min), max - x.width) });
     this.handlers.settleExtension?.(true);
@@ -1297,18 +1468,16 @@ export class HouseViewer {
   }
 
   partOnScreen(id: Id): { x: number; y: number } | null {
-    const group = this.parts.get(id);
-    if (!group) return null;
     this.camera.updateMatrixWorld();
     const rect = this.renderer.domElement.getBoundingClientRect();
     const meshes: THREE.Object3D[] = [];
-    group.traverse((o) => o instanceof THREE.Mesh && meshes.push(o));
+    this.house.traverse((o) => o instanceof THREE.Mesh && (this.partOf(o) ?? this.groundOf(o)) === id && meshes.push(o));
     for (const mesh of meshes) {
       const p = new THREE.Box3().setFromObject(mesh).getCenter(new THREE.Vector3()).project(this.camera);
       if (Math.abs(p.x) > 1 || Math.abs(p.y) > 1 || p.z > 1) continue;
       const at = { x: rect.left + ((p.x + 1) / 2) * rect.width, y: rect.top + ((1 - p.y) / 2) * rect.height };
       const hit = this.solidHits(this.rayAt(at.x, at.y))[0];
-      if (hit && this.partOf(hit.object) === id) return at;
+      if (hit && (this.partOf(hit.object) ?? this.groundOf(hit.object)) === id) return at;
     }
     return null;
   }
@@ -1410,6 +1579,10 @@ export class HouseViewer {
       p.y = EYE;
       this.camera.rotation.set(this.walk.pitch, this.walk.yaw, 0, "YXZ");
     } else this.controls.update();
+    if (this.revealing) {
+      this.revealing = false;
+      this.showHandles();
+    }
     this.overlay.face(this.camera);
     // Gathering a room's light takes longer by choice, and says nothing about how the outside will draw.
     if (this.picture?.shading && this.held.frames < HOLD) {

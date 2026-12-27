@@ -86,12 +86,13 @@ export function nearestWall(axes: ReadonlyMap<Id, WallAxis>, p: Point2, reach = 
 
 /**
  * Centres a dragged part snaps to on a wall: its middle; for a porch its
- * doors; for a door or window, the doors and windows on the floors above
+ * doors, for a balcony its doors and windows; for a door or window, the doors and windows on the floors above
  * and below it on the same line, so they stack up.
  */
 export function snapCentres(level: Level, axis: WallAxis, kind: PartKind, others: readonly Level[] = [], skip?: Id): number[] {
   const centres = [axis.length / 2];
   if (kind === "porch") for (const o of Object.values(level.openings)) if (o.wallId === axis.wallId && o.kind === "door" && !o.garage) centres.push(o.offset + o.width / 2);
+  if (kind === "balcony") for (const o of Object.values(level.openings)) if (o.wallId === axis.wallId) centres.push(o.offset + o.width / 2);
   if (isOpeningKind(kind)) {
     for (const other of others) {
       if (other.id === level.id) continue;
