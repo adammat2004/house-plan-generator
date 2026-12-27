@@ -70,6 +70,14 @@ describe("replan_house", () => {
     expect(out.summary).toMatch(/the balcony.*the detached garage/);
   });
 
+  it("says so when the driveway is widened to suit its garage", () => {
+    let doc = made({ bedrooms: 3 });
+    for (const input of [{ kind: "driveway", widthM: 2.8 }, { kind: "garage" }]) doc = changed(call(doc, "add_to_garden", input)).document;
+    const out = changed(call(doc, "replan_house", { bedrooms: 4 }));
+    expect(garden(out.document).find((g) => g.kind === "driveway")!.width).toBe(3.4);
+    expect(out.summary).toContain("the driveway (now 3.4 m wide, from 2.8 m)");
+  });
+
   it("makes a detached garage a double, or takes it away, when that's what's asked", () => {
     const doc = changed(call(made({ bedrooms: 3 }), "add_to_garden", { kind: "garage", roof: "hipped" })).document;
     const double = changed(call(doc, "replan_house", { rooms: { double_garage: 1 } })).document;

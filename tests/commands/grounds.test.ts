@@ -98,6 +98,16 @@ describe("where a new one goes", () => {
     expect(rectOverlap(groundRect(at(doc, "garage")), groundRect(g))).toBe(0);
   });
 
+  it("lays a driveway beside the house, not through it, when the garage stands behind", () => {
+    let doc = house();
+    doc = apply(doc, { type: "addGround", ground: at(doc, "garage", { side: "back" }) });
+    const drive = groundRect(at(doc, "driveway"));
+    expect(rectOverlap(drive, { minX: 0, minY: 0, maxX: 12, maxY: 9 })).toBe(0);
+    // With no way past the house, it stops short of the front.
+    const narrow = { plot: { width: 14, depth: 25 }, setbacks: { front: 5, side: 1, rear: 11 } };
+    expect(groundRect(at(doc, "driveway", { site: narrow })).maxY).toBeLessThanOrEqual(0);
+  });
+
   it("keeps to a side asked for and to the plot, and says when there's no room", () => {
     expect(at(house(), "patio", { side: "left" }).facing).toBe("west");
     expect(groundRect(at(house(), "garage", { side: "left" })).maxX).toBeLessThan(0);
