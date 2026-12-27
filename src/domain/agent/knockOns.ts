@@ -48,6 +48,27 @@ function reached(document: PlanDocument, level: Level, closed: (id: Id) => boole
   return seen;
 }
 
+/** Rooms cut off indoors from the main part of a floor: the way to them is out of the house and back in. */
+function cutOff(level: Level): Set<Id> {
+  const groups: Id[][] = [];
+  const seen = new Set<Id>();
+  for (const start of Object.keys(level.rooms)) {
+    if (seen.has(start)) continue;
+    const group = [start];
+    seen.add(start);
+    for (const id of group) {
+      for (const c of roomConnections(level, id)) {
+        if (c.kind !== "door" || c.target.kind !== "room" || seen.has(c.target.roomId)) continue;
+        seen.add(c.target.roomId);
+        group.push(c.target.roomId);
+      }
+    }
+    groups.push(group);
+  }
+  const main = groups.reduce((a, b) => (b.length > a.length ? b : a), []);
+  return new Set(groups.filter((g) => g !== main).flat());
+}
+
 /** Whether a room has glass doors to the outside, which light it as a window does. */
 const glazedOut = (level: Level, roomId: Id) => roomConnections(level, roomId).some((c) => c.kind === "door" && c.target.kind !== "room" && !c.garage && (level.openings[c.openingId]?.width ?? 0) > GLAZED_DOOR);
 
@@ -60,11 +81,17 @@ export function layoutFaults(document: PlanDocument): Map<string, string> {
     const all = reached(document, level, () => false);
     const properly = reached(document, level, (id) => nobodyPasses(level.rooms[id].type));
     const dark = darkRooms(level);
+    const outside = cutOff(level);
     for (const room of rooms) {
       types.add(room.type);
       if (rooms.length > 1 && all.size && !all.has(room.id)) out.set(`${room.id}:way-in`, `${room.name} has no door to the rest of the house.`);
+      else if (outside.has(room.id) && room.type !== "garage") out.set(`${room.id}:indoors`, `${room.name} can only be reached by going outside: no door joins it to the main part of the house.`);
       else if (properly.size && !properly.has(room.id) && !PRIVATE_ACCESS.has(room.type) && all.has(room.id)) out.set(`${room.id}:through`, `${room.name} can only be reached through a bedroom or bathroom.`);
       if (dark.has(room.id) && !glazedOut(level, room.id)) out.set(`${room.id}:dark`, `${room.name} has no window.`);
+      if (room.type === "ensuite") {
+        const off = roomConnections(level, room.id).flatMap((c) => (c.kind === "door" && c.target.kind === "room" ? [level.rooms[c.target.roomId]] : []));
+        if (off.length && !off.some((r) => r.type === "bedroom" || r.type === "primary_bedroom")) out.set(`${room.id}:ensuite`, `${room.name} opens off ${off[0].name}, not a bedroom.`);
+      }
       const b = roomBounds(level, room.id);
       const narrow = b ? Math.min(b.maxX - b.minX, b.maxY - b.minY) : Infinity;
       if (narrow < (NARROWEST[room.type] ?? 0) - 0.01) out.set(`${room.id}:narrow`, `${room.name} is only ${narrow.toFixed(1)} m wide.`);
