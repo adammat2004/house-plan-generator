@@ -4,10 +4,13 @@ import { roomConnections } from "@/domain/design/analysis";
 import { addFilledFloor, filledText, type FilledFloor } from "@/domain/design/fillFloor";
 import { assessHouseSense } from "@/domain/design/houseSense";
 import { displacedText, makeWay } from "@/domain/design/makeWay";
+import { reached } from "@/domain/design/moveDoors";
 import { ROOM_RULES } from "@/domain/design/roomRules";
 import { FURNITURE_CATALOG } from "@/domain/furniture/catalog";
 import { furnitureIssues } from "@/domain/furniture/issues";
-import { levelKeepOut } from "@/domain/geometry/stairs";
+import { rectInRoom, roomContext } from "@/domain/furniture/layout";
+import { levelKeepOut, risersFor, stairPlan } from "@/domain/geometry/stairs";
+import { floorToFloor } from "@/domain/plan/levels";
 import type { FurnitureKind, Level, PlanDocument } from "@/domain/plan/types";
 import { projectFromRooms } from "@/domain/project/fromRooms";
 import { buildTemplatePlan, PROJECT_TEMPLATES } from "@/domain/project/templates";
@@ -61,9 +64,9 @@ function furnitureChanges(before: PlanDocument, after: PlanDocument) {
 }
 
 describe("a new floor comes with rooms", () => {
-  it.each(HOUSES)("over %s: reachable, lit, furnished rooms, and the floor below left as it was", (_name, make) => {
+  it.each(HOUSES)("over %s: reachable, lit, furnished rooms, and stairs in a sensible place below", (_name, make) => {
     const before = make();
-    const { document, filled, displaced } = fill(before);
+    const { document, filled, displaced, stairsIn, spaceFrom } = fill(before);
     expect(filled).toBe(true);
     const lower = (names: string[]) => names.map((n) => n.toLowerCase()).sort();
     expect(furnitureChanges(before, document)).toEqual({ added: [], moved: lower(displaced.moved), smaller: lower(displaced.smaller.map((x) => x.from)), removed: lower(displaced.removed) });
@@ -80,15 +83,50 @@ describe("a new floor comes with rooms", () => {
     // Names aren't used twice in the house.
     const names = document.levels.flatMap((l) => Object.values(l.rooms).map((r) => r.name)).filter((n) => /Bedroom|Bathroom/i.test(n));
     expect(new Set(names).size).toBe(names.length);
-    // Below, only furniture in the way of the stairs has moved.
+    // Below, rooms keep their names and outside walls, and only one may have given up space for the stairs.
     before.levels.forEach((level, i) => {
-      expect(document.levels[i].walls).toEqual(level.walls);
-      expect(document.levels[i].rooms).toEqual(level.rooms);
-      expect(document.levels[i].openings).toEqual(level.openings);
+      const after = document.levels[i];
+      const named = (l: Level) => Object.values(l.rooms).map((r) => r.name).sort();
+      expect(named(after)).toEqual(named(level).filter((n) => !(spaceFrom && !spaceFrom.area && n === spaceFrom.name)));
+      const outside = (l: Level) => Object.values(l.openings).filter((o) => level.envelope.wallIds.includes(o.wallId));
+      expect(outside(after)).toEqual(outside(level));
+      if (!stairsIn || i < before.levels.length - 1) {
+        expect(after.walls).toEqual(level.walls);
+        expect(after.openings).toEqual(level.openings);
+      }
       expect(furnitureIssues(document.levels[i], levelKeepOut(document, level.id)).size).toBeLessThanOrEqual(furnitureIssues(level, levelKeepOut(before, level.id)).size);
     });
     expect(furnitureIssues(top, levelKeepOut(document, top.id)).size).toBe(0);
     expect(Object.keys(top.furniture).length).toBeGreaterThan(0);
+  });
+
+  it.each<[string, () => PlanDocument]>([
+    ["the sample bungalow", buildSamplePlan],
+    ["the 3 bed bungalow", () => template("bungalow-3")],
+    ["the 4 bed bungalow", () => template("detached-4")],
+    ["the L-shaped bungalow", () => template("l-bungalow-3")],
+    ["the semi", () => template("semi-3")],
+    ["a generated bungalow", () => generated(1, "rectangle")],
+    ["a generated L", () => generated(1, "L")],
+  ])("takes the stairs up from the hall of %s, not the middle of a living room", (_name, make) => {
+    const before = make();
+    const floor = fill(before);
+    const ground = floor.document.levels[0];
+    const hall = Object.values(ground.rooms).find((r) => r.name === floor.stairsIn)!;
+    expect(hall.type).toBe("hall");
+    const [stairs] = Object.values(floor.document.staircases!);
+    const plan = stairPlan(stairs, risersFor(floorToFloor(floor.document, 0)));
+    const floorOfHall = roomContext(ground, hall.id, new Set(Object.keys(ground.furniture)))!;
+    for (const r of [...plan.footprint, plan.departure]) expect(rectInRoom(floorOfHall, r)).toBe(true);
+    // Whoever gave up space keeps a room worth having, with its window, and everyone can still get about.
+    if (floor.spaceFrom?.area) {
+      const room = Object.values(ground.rooms).find((r) => r.name === floor.spaceFrom!.name)!;
+      expect(floor.spaceFrom.area).toBeGreaterThanOrEqual(ROOM_RULES[room.type].minArea - 0.5);
+      expect(roomConnections(ground, room.id).some((c) => c.kind === "window")).toBe(true);
+    }
+    expect(reached(ground, hall.id).size).toBe(Object.keys(ground.rooms).length);
+    if (floor.spaceFrom) expect(filledText(floor)).toContain(floor.spaceFrom.name);
+    if (floor.doorsMoved) expect(filledText(floor)).toMatch(/moved/);
   });
 
   it("keeps the dining table and says what moved for the stairs", () => {
@@ -142,6 +180,12 @@ describe("a new floor comes with rooms", () => {
     const room = Object.values(sample.levels[0].rooms).find((r) => r.name === first.stairsIn)!;
     const pinned = fill(apply(sample, { type: "updateRoom", roomId: room.id, changes: { locked: true } }));
     expect(pinned.stairsIn).not.toBe(room.name);
+    // A pinned room gives up nothing either.
+    const doc = template("bungalow-3");
+    const giver = Object.values(doc.levels[0].rooms).find((r) => r.name === fill(doc).spaceFrom!.name)!;
+    const kept = fill(apply(doc, { type: "updateRoom", roomId: giver.id, changes: { locked: true } }));
+    expect(kept.spaceFrom?.name).not.toBe(giver.name);
+    expect(kept.document.levels[0].rooms[giver.id].name).toBe(giver.name);
   });
 
   it.each([1, 2, 3])("gives it %i bedrooms when asked", (count) => {

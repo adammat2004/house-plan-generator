@@ -39,7 +39,7 @@ const NEEDED: ReadonlySet<FurnitureKind> = new Set(["kitchen_run", "fridge", "ki
 const TURNS: FurnitureRotation[] = [0, 90, 180, 270];
 
 const labelOf = (f: Pick<Furniture, "kind">) => FURNITURE_CATALOG[f.kind].label.replace(/^(?!TV)./, (c) => c.toLowerCase());
-const lossOf = (f: Furniture) => 2 + f.width * f.depth + (NEEDED.has(f.kind) ? 5 : 0);
+const lossOf = (f: Furniture) => 2 + f.width * f.depth + (NEEDED.has(f.kind) ? 5 : f.kind === "wardrobe" ? 2 : 0);
 
 const wayOf = (pairs: ReadonlyArray<{ was: Furniture; now: Furniture | null }>): Way => {
   const way: Way = { moved: [], smaller: [], removed: [], remove: [], add: [], loss: 0 };
@@ -61,9 +61,8 @@ const wayOf = (pairs: ReadonlyArray<{ was: Furniture; now: Furniture | null }>):
 /** The same piece, colours and all, standing somewhere else. */
 const placed = (was: Furniture, p: Placement): Furniture => ({ ...was, ...toFurniture(p, was.id) });
 
-/** How the room makes way for `stairs` (their footprint and the way onto them); `keepOut` is all the stairs on the floor, these included. */
-export function makeWay(level: Level, roomId: Id, stairs: readonly Rect[], keepOut: KeepOut, prefix: string): Way {
-  const pieces = furnitureInRoom(level, roomId);
+/** How the room makes way for `stairs` (their footprint and the way onto them); `keepOut` is all the stairs on the floor, these included. `pieces` are what the room held, when its walls have moved since. */
+export function makeWay(level: Level, roomId: Id, stairs: readonly Rect[], keepOut: KeepOut, prefix: string, pieces: readonly Furniture[] = furnitureInRoom(level, roomId)): Way {
   const inWay = (f: Furniture) => stairs.some((r) => rectOverlapArea(furnitureRect(f), r) > 0.005);
   const blocked = pieces.filter(inWay).sort((a, b) => Number(NEEDED.has(b.kind)) - Number(NEEDED.has(a.kind)) || b.width * b.depth - a.width * a.depth || a.id.localeCompare(b.id));
   if (!blocked.length) return wayOf([]);
@@ -102,6 +101,16 @@ export function makeWay(level: Level, roomId: Id, stairs: readonly Rect[], keepO
   );
   return again.loss < shifted.loss ? again : shifted;
 }
+
+/** What two rooms do between them. */
+export const bothWays = (a: Way, b: Way): Way => ({
+  moved: [...a.moved, ...b.moved],
+  smaller: [...a.smaller, ...b.smaller],
+  removed: [...a.removed, ...b.removed],
+  remove: [...a.remove, ...b.remove],
+  add: [...a.add, ...b.add],
+  loss: a.loss + b.loss,
+});
 
 export const makeWayCommand = (levelId: Id, way: Way): PlanCommand => ({ type: "replaceFurniture", levelId, remove: way.remove, add: way.add });
 

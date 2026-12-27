@@ -12,7 +12,7 @@ import { setRearWall, updateRoom } from "./handlers/metadata";
 import { addOpening, deleteOpening, updateOpening } from "./handlers/openings";
 import { createOutline, moveOutlineEdge } from "./handlers/outline";
 import { addStairs, deleteStairs, updateStairs } from "./handlers/stairs";
-import { addWall, deleteWall, moveWall, moveWallEndpoint, updateWall } from "./handlers/walls";
+import { addWall, deleteWall, moveWall, moveWallEndpoint, recessWall, updateWall } from "./handlers/walls";
 import { IdSource } from "./ids";
 import { pinnedMessage, pinnedRoomChanges, roomPinnedBy } from "./locks";
 import { CommandFailure, fail } from "./ops";
@@ -115,6 +115,7 @@ function namedEntity(command: PlanCommand): Id | null | undefined {
     case "moveOutlineEdge":
     case "moveWall":
     case "moveWallEndpoint":
+    case "recessWall":
     case "updateWall":
     case "deleteWall":
     case "setRearWall":
@@ -193,7 +194,7 @@ function transform(document: PlanDocument, command: FloorCommand, ids: IdSource)
   const level = document.levels[index];
   if (!level) fail("invalid-structure", "The document has no level.");
   // A wall around a pinned room stays put (its height may change): say so before anything else the edit would break.
-  if (command.type === "moveWall" || command.type === "deleteWall" || (command.type === "updateWall" && command.thickness !== undefined)) {
+  if (command.type === "moveWall" || command.type === "recessWall" || command.type === "deleteWall" || (command.type === "updateWall" && command.thickness !== undefined)) {
     const room = roomPinnedBy(level, command.wallId);
     if (room) fail("room-pinned", pinnedMessage(room.name), [room.id]);
   }
@@ -224,6 +225,9 @@ function transform(document: PlanDocument, command: FloorCommand, ids: IdSource)
       break;
     case "moveWallEndpoint":
       next = moveWallEndpoint(level, command, ids);
+      break;
+    case "recessWall":
+      next = recessWall(level, command, ids);
       break;
     case "updateWall":
       next = updateWall(level, command);

@@ -181,3 +181,36 @@ describe("furniture when walls move", () => {
     expect(at(doc, "wardrobe")).toEqual({ x: 4, y: 10.4 });
   });
 });
+
+describe("stepping a stretch of a wall back", () => {
+  // A wall across the house with a door at its east end: a hall to the south, a room to the north.
+  const divided = () => {
+    const doc = addWall(newHouse(), "w", [AXIS.west, 4], [AXIS.east, 4]);
+    return apply(doc, { type: "addOpening", opening: { id: "door", kind: "door", wallId: "w", offset: 6, width: 0.9, height: 2.1, hinge: "start", swingSide: "left" } });
+  };
+  const recess = (from: number, to: number) => ({ type: "recessWall" as const, wallId: "w", from, to, line: 5, idPrefix: "r" });
+
+  it("moves floor from the room behind to the one in front, and keeps the door where it stands", () => {
+    const before = divided();
+    const doc = apply(before, recess(1, 4));
+    const [south, north] = rooms(before);
+    const now = rooms(doc);
+    expect(now.map((r) => r.id).sort()).toEqual([south.id, north.id].sort());
+    expect(now.find((r) => r.id === south.id)!.clearArea).toBeCloseTo(south.clearArea + 2.9 * 1, 2);
+    const door = level(doc).openings.door;
+    expect(vertex(doc, door.wallId, "start").x + door.offset).toBeCloseTo(AXIS.west + 6);
+    expect(vertex(doc, door.wallId, "start").y).toBeCloseTo(4);
+  });
+
+  it("uses the outside wall as one side at the end of the wall", () => {
+    const walls = Object.values(level(apply(divided(), recess(0, 3))).walls).filter((w) => w.role === "internal");
+    expect(walls).toHaveLength(3);
+  });
+
+  it("is refused where a door stands, off the end of the wall, and on outside walls", () => {
+    const doc = divided();
+    expect(reject(doc, recess(5, 6.5))[0].entityIds).toContain("door");
+    expect(reject(doc, recess(5, 9))[0].code).toBe("invalid-value");
+    expect(reject(doc, { ...recess(1, 2), wallId: level(doc).envelope.wallIds[0] })[0].code).toBe("envelope-locked");
+  });
+});

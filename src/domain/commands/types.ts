@@ -199,6 +199,20 @@ export type PlanCommand = CommandBase &
         /** New varying coordinate of that end: x for horizontal walls, y for vertical walls. */
         position: number;
       }
+    | {
+        /**
+         * Steps a stretch of an inside wall back into the room behind it, so
+         * the room in front gains a recess. Walls already standing along the
+         * recess's sides or back serve as they are; the rest are built.
+         */
+        type: "recessWall";
+        wallId: Id;
+        /** The stretch, measured along the wall from its start like opening offsets. */
+        from: number;
+        to: number;
+        /** Where the back of the recess stands: y for horizontal walls, x for vertical ones. */
+        line: number;
+      }
     | { type: "updateWall"; wallId: Id; thickness?: number; height?: number }
     | { type: "deleteWall"; wallId: Id }
     | { type: "addOpening"; opening: Opening }
