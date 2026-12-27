@@ -7,6 +7,7 @@ import { garagesOf, withoutGarages } from "@/domain/design/attachedGarage";
 import { sizeCost } from "@/domain/design/layoutCost";
 import { frontCost, streetFront, streetFrontCost } from "@/domain/design/streetFront";
 import { planLayouts } from "@/domain/design/stripPlanner";
+import { deriveLevelGeometry } from "@/domain/geometry/derive";
 import { rectRing } from "@/domain/geometry/outline";
 import type { LabeledRoom } from "@/domain/design/wingLayout";
 import type { Level } from "@/domain/plan/types";
@@ -75,6 +76,38 @@ describe("garages with a generated house", () => {
         expect(roomConnections(level, garages[0].id).find((x) => x.openingId === carDoors[0].id)?.side).toBe("south");
       }
     }
+  });
+
+  /** Every layout has one garage door, with none of the house's outside walls between it and the street. */
+  const expectClearWay = (brief: HouseBrief, count: number, label: string) => {
+    const result = plan(brief, count);
+    expect(result.candidates.length, label).toBeGreaterThan(0);
+    for (const c of result.candidates) {
+      const level = c.document.levels[0];
+      const { axes } = deriveLevelGeometry(level);
+      const span = (from: number, to: number, wallId: string) => {
+        const axis = axes.get(wallId)!;
+        const xs = [from, to].map((s) => axis.start.x + axis.dir.x * s);
+        return { lo: Math.min(...xs), hi: Math.max(...xs), y: Math.min(axis.start.y, axis.end.y) };
+      };
+      const doors = Object.values(level.openings).filter((o) => o.kind === "door" && o.garage);
+      expect(doors, `${label} ${c.arrangement}`).toHaveLength(1);
+      const door = span(doors[0].offset, doors[0].offset + doors[0].width, doors[0].wallId);
+      const inFront = level.envelope.wallIds.map((w) => span(0, axes.get(w)!.length, w)).filter((w) => w.y < door.y - 0.3 && w.lo < door.hi - 0.05 && w.hi > door.lo + 0.05);
+      expect(inFront, `${label} ${c.arrangement}`).toEqual([]);
+    }
+  };
+
+  it.each(["L", "T", "U"] as const)("leaves the way to the garage door clear of the rest of a house that's %s-shaped", (houseShape) => {
+    for (const id of ["family-3", "family-4"]) {
+      const brief = preset(id);
+      expectClearWay(withPicks({ ...brief, houseShape }, { ...brief.rooms, garage: 1 }), 3, id);
+    }
+  });
+
+  it("leaves it clear in the four-bedroom house with a double garage described on Home", () => {
+    const picks = { master_bedroom: 1, double_bedroom: 3, ensuite: 1, family_bathroom: 1, kitchen: 1, living_room: 1, double_garage: 1 };
+    expectClearWay(withPicks({ ...DEFAULT_BRIEF, houseShape: "any" }, picks), 6, "described");
   });
 
   it("plans the house without its garage, on less floor", () => {
