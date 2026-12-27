@@ -171,12 +171,19 @@ function stranded(spot: Placement, items: Furniture[]): boolean {
   return beds.length > 0 && beds.every((bed) => dist(bed.position, spot.position) > Math.hypot(bed.width / 2 + spot.width, bed.depth / 2));
 }
 
+/** Whether kitchen units would butt up against other furniture, as a sofa's arm. */
+function crowded(ctx: RoomContext, spot: Placement): boolean {
+  const { minX, minY, maxX, maxY } = furnitureRect(spot);
+  const round = { minX: minX - 0.3, minY: minY - 0.3, maxX: maxX + 0.3, maxY: maxY + 0.3 };
+  return ctx.bodies.some((b) => rectOverlapArea(round, b) > 0);
+}
+
 function nearest(ctx: RoomContext, was: Furniture): Placement | null {
   for (const kind of [was.kind, SMALLER[was.kind]]) {
     if (!kind) continue;
     const size = kind === was.kind ? { width: was.width, depth: was.depth } : {};
     const spots: Placement[] = FURNITURE_CATALOG[kind].placement === "wall" ? wallSpots(ctx, kind, size) : freeSpots(ctx, kind, was.kind === "armchair" ? [0, 90, 180, 270] : [0, 90], size, 0.15);
-    const spot = best(spots, (s) => -dist(s.position, was.position) - (s.rotation === was.rotation ? 0 : 0.3));
+    const spot = best(spots, (s) => -dist(s.position, was.position) - (s.rotation === was.rotation ? 0 : 0.3) - (kind === "kitchen_run" && crowded(ctx, s) ? 1 : 0));
     if (spot) return spot;
   }
   return null;

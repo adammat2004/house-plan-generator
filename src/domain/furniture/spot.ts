@@ -69,7 +69,7 @@ export function spotFor(ctx: RoomContext, standing: Furniture[], kind: Furniture
   const faces = (p: Placement) => !facing || frontOf(p.rotation) === facing;
   if (FURNITURE_CATALOG[kind].placement === "wall") {
     const spots = wallSpots(ctx, kind, size).filter((s) => (!side || against(s)) && faces(s));
-    const spot = best(spots, (s) => score(s) - (s.edge.hasDoor ? 3 : 0) + (s.flush && !near && !opposite ? 0.5 : 0) - s.offCentre * (near || opposite ? 0 : 0.1));
+    const spot = best(spots, (s) => score(s) - (s.edge.hasDoor && !near ? 3 : 0) + (s.flush && !near && !opposite ? 0.5 : 0) - s.offCentre * (near || opposite ? 0 : 0.1));
     if (spot || side || !STANDS_FREE.has(kind)) return spot;
     return best(freeSpots(ctx, kind, TURNS, size, 0.2).filter(faces), score);
   }

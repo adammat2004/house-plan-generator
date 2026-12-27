@@ -35,5 +35,5 @@ Furniture never blocks an edit in the editor (it's drawn as a problem instead). 
 ## Limits
 
 - Editing by hand still leaves furniture where it is, marked as a problem.
-- Furniture changes aren't checked for taste, only for walls, clearances and what goes with what. A long narrow room can end up with its fridge across from the units.
+- Furniture changes aren't checked for taste, only for walls, clearances and what goes with what.
 - Which tool the model picks, and whether it acts on `leftToPutRight`, depends on the model. The scripted tests can't show that.
