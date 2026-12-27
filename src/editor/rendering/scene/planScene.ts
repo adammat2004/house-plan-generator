@@ -219,6 +219,8 @@ export function openingPrimitive(
     [offsetPoint(axis, s1, -half), offsetPoint(axis, s1, half)],
   ];
   const base = { id: opening.id, kind: opening.kind, wallId: opening.wallId, cut, jambs, floorRoomId: context.floorRoomId };
+  // An opening with no door: the gap in the wall says it all.
+  if (opening.kind === "door" && (opening as { open?: boolean }).open) return base;
   if (opening.kind === "door" && (opening as { garage?: boolean }).garage) {
     // A garage door lifts: one panel across the opening.
     return { ...base, sliders: [[offsetPoint(axis, s0, -0.03), offsetPoint(axis, s1, -0.03), offsetPoint(axis, s1, 0.03), offsetPoint(axis, s0, 0.03)]] };

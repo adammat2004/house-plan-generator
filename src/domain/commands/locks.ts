@@ -97,6 +97,7 @@ function openingsOf({ level, geometry }: Side, face: Face): Signature[] {
     const [a, b] = ordered(placed.start, placed.end);
     const values = [a.x, a.y, b.x, b.y, opening.height];
     if (opening.kind === "window") values.push(opening.sillHeight);
+    else if (opening.open) values.push(0);
     else {
       const hinge = opening.hinge === "start" ? placed.start : placed.end;
       const sign = opening.swingSide === "left" ? 1 : -1;

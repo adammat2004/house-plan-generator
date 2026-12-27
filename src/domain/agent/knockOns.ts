@@ -19,7 +19,7 @@ import { PRIVATE_ROOMS, PRIVATE_WINDOW, windowRooms } from "./windowRooms";
  */
 
 /** Pieces a room is no use without: a change that leaves no space for one is refused. */
-const ESSENTIAL: Partial<Record<FurnitureKind, string>> = { toilet: "toilet", kitchen_run: "kitchen units", bed_king: "bed", bed_double: "bed", bed_single: "bed" };
+const ESSENTIAL: Partial<Record<FurnitureKind, string>> = { toilet: "toilet", basin: "basin", kitchen_run: "kitchen units", bed_king: "bed", bed_double: "bed", bed_single: "bed" };
 const BEDS: ReadonlySet<FurnitureKind> = new Set(["bed_king", "bed_double", "bed_single"]);
 
 /** The narrowest each kind of room works at, m. */
