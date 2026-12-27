@@ -41,6 +41,8 @@ export const groundSurface = (g: Ground) => (g.kind === "patio" ? (g.surface ?? 
 const PAST = 1.2;
 /** Between the house and a garage beside it. */
 const GAP = 0.8;
+/** A corner of the house may stand this far across the way to a garage. */
+const IN_THE_WAY = 0.3;
 /** The hedge on the boundary, which only a drive goes through. */
 const HEDGE = 0.7;
 
@@ -133,18 +135,21 @@ export function windowsFaced(level: Level, r: Rect): Array<{ window: Window; gap
   });
 }
 
-/** Where garages open onto the street: those standing on their own, then those built on. Along the front of the house from the left, and how far out. */
+/** Where garages open onto the street with nothing of the house in the way: those standing on their own, then those built on. Along the front of the house from the left, and how far out. */
 export function garageFronts(level: Level, except?: Id): Array<{ u0: number; u1: number; v1: number }> {
   const env = analyzeEnvelope(level);
   if (!env.ok) return [];
   const front = OPPOSITE_SIDE[rearSideOf(level)];
   const frame = sideFrame(front);
+  const street = frame.span(env.info.outsideRect).v1;
+  const house = { outer: env.info.outsideRing, holes: [] };
+  const open = (f: { u0: number; u1: number; v1: number }) => f.v1 >= street - IN_THE_WAY || overlapArea(rectToPolygon(frame.rect(f.u0 + IN_THE_WAY, f.u1 - IN_THE_WAY, f.v1 + 0.01, street)), house) < 0.05;
   return [
     ...groundsOf(level).filter((g) => g.kind === "garage" && g.id !== except && g.facing === front).map((g) => frame.span(groundRect(g))),
     ...env.info.edges
       .filter((e) => e.facing === front)
       .flatMap((e) => Object.values(level.openings).filter((o) => o.wallId === e.wallId && o.kind === "door" && o.garage).map((o) => ({ ...doorSpan(level, e, o, frame), v1: frame.span(edgeRect(e)).v1 }))),
-  ];
+  ].filter(open);
 }
 
 const clamp = (v: number, { min, max }: { min: number; max: number }) => Math.min(Math.max(v, min), max);
