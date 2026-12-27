@@ -84,6 +84,8 @@ export function pickRoomName(pick: RoomPick, n: number, picks: RoomPicks): strin
       return n === 1 ? "Office" : "Office 2";
     case "garage":
       return "Garage";
+    case "double_garage":
+      return "Double Garage";
     case "master_bedroom":
       return "Master Bedroom";
     case "ensuite":
@@ -144,6 +146,7 @@ function programFromPicks(brief: HouseBrief, picks: RoomPicks, relax: Relaxation
   if (count("utility")) add("utility", name("utility"));
   for (let i = 0; i < count("office"); i++) add("office", name("office", i + 1));
   if (count("garage")) add("garage", name("garage"));
+  if (count("double_garage")) add("double_garage", name("double_garage"));
 
   if (count("master_bedroom")) {
     const ensuite = count("ensuite") > 0;

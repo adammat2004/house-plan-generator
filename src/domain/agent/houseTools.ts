@@ -23,7 +23,7 @@ const input = z.strictObject({
   rooms: z
     .partialRecord(z.enum(ROOM_PICKS), z.number().int().min(0).max(8))
     .optional()
-    .describe("How many of each kind of room, only for the kinds that should change: 1 to have one, 0 to take it out. open_plan is a kitchen, dining and living space in one."),
+    .describe("How many of each kind of room, only for the kinds that should change: 1 to have one, 0 to take it out. open_plan is a kitchen, dining and living space in one. garage holds one car and double_garage two; asking for one replaces the other, and garage 0 takes either off."),
   shape: z.enum(HOUSE_SHAPES).optional().describe("Only when the user asks for a shape."),
   targetAreaM2: z.number().min(BRIEF_LIMITS.minTargetArea).max(BRIEF_LIMITS.maxTargetArea).optional().describe("Floor area of the whole house across all floors, only when the user gives one."),
   roomSizes: z.object({ living: z.enum(ROOM_SIZES).optional(), kitchen: z.enum(ROOM_SIZES).optional(), bedrooms: z.enum(ROOM_SIZES).optional() }).optional(),

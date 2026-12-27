@@ -1,6 +1,6 @@
 import { EPS, roundToPrecision } from "../geometry/numeric";
 import { outlineEdges, type EnvelopeSide } from "../geometry/outline";
-import { partitionOutline } from "../geometry/partition";
+import { outsideReach, partitionOutline } from "../geometry/partition";
 import { ringSignedArea, type Ring } from "../geometry/polygons";
 import type { StairPlan } from "../geometry/stairs";
 import type { Rect } from "../geometry/vector";
@@ -9,7 +9,7 @@ import { annexLayouts, doorwaysOn, ROW_REAR, type Annex, type Doorway } from "./
 import { bandOf, UP } from "./bands";
 import type { SpaceSpec } from "./program";
 import { clearMin, ENSUITE_TARGET, proportionOk, ROOM_KINDS, ROOM_RULES, type RoomKind } from "./roomRules";
-import { annexTree, outsideReach } from "./stackPlanner";
+import { annexTree } from "./stackPlanner";
 import type { LabeledRoom, LayoutPlan } from "./wingLayout";
 import { frameOf, type Box, type Placed } from "./zonePlanner";
 
