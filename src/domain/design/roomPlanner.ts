@@ -2,7 +2,7 @@ import { applyCommand } from "../commands/apply";
 import { pinnedRoomChanges } from "../commands/locks";
 import type { PlanCommand } from "../commands/types";
 import { furnishRoom, islandSpot, kitchenRun, Layout, toFurniture } from "../furniture/furnish";
-import { furnitureIssues } from "../furniture/issues";
+import { settle } from "../furniture/settle";
 import { furnitureInRoom, roomContext, wallSpots, type Placement, type WallSpot } from "../furniture/layout";
 import { deriveLevelGeometry, openingHostIntervals } from "../geometry/derive";
 import { formatArea, roundToPrecision } from "../geometry/numeric";
@@ -113,7 +113,7 @@ export function planRoomChange(request: PlanningRequest): PlanningResult {
     return { candidates: [], issues: [{ code: "does-not-fit", message }] };
   }
   const candidates: PlanCandidate[] = picked.map((o, seed) => ({
-    document: tidyFurniture(o.document, o.changed, `${idPrefix}-${seed}`),
+    document: settle(source, o.document, `${idPrefix}-${seed}-t`),
     summary: o.summary,
     notes: unsupportedNote ? [unsupportedNote] : [],
     seed,
@@ -365,26 +365,6 @@ function openPlanOptions(source: PlanDocument, roomId: Id, prefix: string): Opti
 }
 
 // ── Furniture and fittings ───────────────────────────────────────────────
-
-/**
- * After walls move, furniture in the rooms that changed may run into a wall
- * or a door. Those rooms are laid out again; everything else stays put.
- */
-function tidyFurniture(doc: PlanDocument, roomIds: Id[], prefix: string): PlanDocument {
-  let current = doc;
-  roomIds.forEach((roomId, i) => {
-    const level = current.levels[0];
-    if (!level.rooms[roomId] || level.rooms[roomId].locked) return;
-    const items = furnitureInRoom(level, roomId);
-    const issues = furnitureIssues(level);
-    if (!items.some((f) => issues.has(f.id))) return;
-    const result = furnishRoom(level, roomId, `${prefix}-t${i}`);
-    if (!result) return;
-    const applied = applyCommand(current, { type: "replaceFurniture", remove: result.remove, add: result.items });
-    if (applied.ok) current = applied.document;
-  });
-  return current;
-}
 
 const SIDE_OF_NORMAL = (n: Point2): Side => (n.y > 0 ? "north" : n.y < 0 ? "south" : n.x > 0 ? "east" : "west");
 const metres = (v: number) => `${v.toFixed(1)} m`;
