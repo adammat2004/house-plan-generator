@@ -10,9 +10,10 @@ import { addGround, deleteGround, setBareGarden, updateGround } from "./handlers
 import { addLevel, removeLevel, updateLevel } from "./handlers/levels";
 import { setRearWall, updateRoom } from "./handlers/metadata";
 import { addOpening, deleteOpening, updateOpening } from "./handlers/openings";
+import { openingsGiveWay } from "./handlers/openingsGiveWay";
 import { createOutline, moveOutlineEdge } from "./handlers/outline";
 import { addStairs, deleteStairs, updateStairs } from "./handlers/stairs";
-import { addWall, deleteWall, moveWall, moveWallEndpoint, recessWall, updateWall } from "./handlers/walls";
+import { addWall, deleteWall, moveWall, moveWallEndpoint, openWall, recessWall, updateWall } from "./handlers/walls";
 import { IdSource } from "./ids";
 import { pinnedMessage, pinnedRoomChanges, roomPinnedBy } from "./locks";
 import { CommandFailure, fail } from "./ops";
@@ -115,6 +116,7 @@ function namedEntity(command: PlanCommand): Id | null | undefined {
     case "moveOutlineEdge":
     case "moveWall":
     case "moveWallEndpoint":
+    case "openWall":
     case "recessWall":
     case "updateWall":
     case "deleteWall":
@@ -194,7 +196,7 @@ function transform(document: PlanDocument, command: FloorCommand, ids: IdSource)
   const level = document.levels[index];
   if (!level) fail("invalid-structure", "The document has no level.");
   // A wall around a pinned room stays put (its height may change): say so before anything else the edit would break.
-  if (command.type === "moveWall" || command.type === "recessWall" || command.type === "deleteWall" || (command.type === "updateWall" && command.thickness !== undefined)) {
+  if (command.type === "moveWall" || command.type === "recessWall" || command.type === "openWall" || command.type === "deleteWall" || (command.type === "updateWall" && command.thickness !== undefined)) {
     const room = roomPinnedBy(level, command.wallId);
     if (room) fail("room-pinned", pinnedMessage(room.name), [room.id]);
   }
@@ -228,6 +230,9 @@ function transform(document: PlanDocument, command: FloorCommand, ids: IdSource)
       break;
     case "recessWall":
       next = recessWall(level, command, ids);
+      break;
+    case "openWall":
+      next = openWall(level, command, ids);
       break;
     case "updateWall":
       next = updateWall(level, command);
@@ -323,6 +328,7 @@ function transform(document: PlanDocument, command: FloorCommand, ids: IdSource)
   }
 
   if (next === level) return { document, target: index, fresh };
+  if ("openingsGiveWay" in command && command.openingsGiveWay) next = openingsGiveWay(level, next);
   let doc = replaceLevel(document, index, next);
   if ((command.type === "createFootprint" || command.type === "createOutline") && command.name?.trim()) doc = { ...doc, name: command.name.trim() };
   if (document.levels.length > 1) doc = carryUp(document, doc, index, command, ids, fresh);

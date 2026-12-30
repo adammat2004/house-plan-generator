@@ -4,6 +4,7 @@ import { compareRoom, neighbourAcross, roomAtPoint, roomBounds, roomRegion, room
 import { addFilledFloor, filledText, fillTopFloor, isBareFloor, type FilledFloor } from "../design/fillFloor";
 import { ROOM_GOAL_LABEL, ROOM_GOALS, SUPPORTED_ROOM_GOALS, type RoomGoal } from "../design/intent";
 import { planRoomChange } from "../design/roomPlanner";
+import { canFurnish, furnishRoom } from "../furniture/furnish";
 import { furnitureIssues } from "../furniture/issues";
 import { deriveLevelGeometry, openingHostIntervals } from "../geometry/derive";
 import { roundToPrecision } from "../geometry/numeric";
@@ -11,12 +12,13 @@ import { levelKeepOut } from "../geometry/stairs";
 import { axialParam, pointAtParam } from "../geometry/walls";
 import { DEFAULT_HOUSE, DOOR_PRESET, WINDOW_PRESET } from "../plan/defaults";
 import { levelIndex, levelOf, levelView, spliceLevel, storeyName } from "../plan/levels";
-import { suggestRoomName } from "../plan/rooms";
+import { isGeneratedRoomName, suggestRoomName } from "../plan/rooms";
 import { ROOM_TYPES } from "../plan/schema";
 import type { Id, Level, Opening, PlanDocument, Point2, Room, RoomType } from "../plan/types";
 import type { HouseBrief } from "../brief/schema";
 import { briefForChange, picksOfHouse } from "./houseRooms";
-import { withKnockOns } from "./knockOns";
+import { layoutFaults, withKnockOns } from "./knockOns";
+import { sectionBetween } from "./sharedWall";
 import type { AgentTool, ToolContext, ToolOutcome } from "./types";
 import { PRIVATE_ROOMS, PRIVATE_WINDOW } from "./windowRooms";
 
@@ -164,14 +166,18 @@ const renameRoom = tool({
 
 const setRoomType = tool({
   name: "set_room_type",
-  description: "Change what a room is used for (for example a study becomes a bedroom). Keeps its walls, doors and windows; the name is unchanged unless you pass one.",
+  description: "Change what a room is used for (for example a study becomes a bedroom). Keeps its walls, doors and windows. A plain name such as \"Bedroom 2\" changes to suit the new use; one the user chose stays unless you pass another.",
   input: z.object({ roomId: roomIdSchema, type: z.enum(ROOM_TYPES), name: z.string().trim().min(1).max(80).optional() }),
   run({ document, idPrefix }, { roomId, type, name }) {
     const found = roomOf(document, roomId);
     if (isFailure(found)) return found;
-    const result = runAll(document, [{ type: "updateRoom", roomId, changes: { type, ...(name ? { name } : {}) } }], idPrefix);
+    if (type === found.room.type && !name) return fail("no-change", `${found.room.name} is already a ${type.replace(/_/g, " ")}.`);
+    // An office still called "Bedroom 2" reads as a mistake. Names are unique over the whole house.
+    const everyRoom = { ...found.level, rooms: Object.assign({}, ...document.levels.map((l) => l.rooms)) } as Level;
+    const called = name ?? (type !== found.room.type && isGeneratedRoomName(found.room.name, found.room.type) ? suggestRoomName(everyRoom, roomId, type) : found.room.name);
+    const result = runAll(document, [{ type: "updateRoom", roomId, changes: { type, name: called } }], idPrefix);
     if (failed(result)) return result;
-    return { ok: true, kind: "change", document: result.document, summary: `${name ?? found.room.name} is now a ${type.replace(/_/g, " ")}.`, roomIds: [roomId] };
+    return { ok: true, kind: "change", document: result.document, summary: called === found.room.name ? `${called} is now a ${type.replace(/_/g, " ")}.` : `${found.room.name} is now a ${type.replace(/_/g, " ")}, called "${called}".`, roomIds: [roomId] };
   },
 });
 
@@ -205,6 +211,19 @@ const swapRooms = tool({
   },
 });
 
+/** The plan with one side of a room moved, or why that would break something. */
+function resized(document: PlanDocument, roomId: Id, command: PlanCommand, size: number, prefix: string) {
+  const was = levelOfRoom(document, roomId);
+  const result = runAll(document, [{ ...command, openingsGiveWay: true } as PlanCommand], prefix);
+  if (failed(result)) {
+    const { code, message } = result as Extract<ToolOutcome, { ok: false }>;
+    return code.startsWith("opening-") ? fail(code, `At ${size.toFixed(2)} m there'd be no wall left for a door or window beside the one that moves.`) : fail(code, message);
+  }
+  const now = result.document.levels[levelIndex(result.document, was.id)];
+  if (Object.keys(was.rooms).some((id) => !now.rooms[id]) || Object.keys(now.rooms).length !== Object.keys(was.rooms).length) return fail("too-far", `${size.toFixed(2)} m would take the wall past the rooms next door, swallowing one or leaving a gap.`);
+  return result;
+}
+
 const resizeRoom = tool({
   name: "resize_room",
   description:
@@ -221,10 +240,20 @@ const resizeRoom = tool({
       const command = roomResizeCommand(levelOfRoom(current, roomId), roomId, dimension, size);
       if (command === null) continue;
       if (typeof command === "string") return fail("cannot-resize", command);
-      const result = runAll(current, [command], `${idPrefix}${dimension}-`);
-      if (failed(result)) return result;
-      const [was, now] = [levelOfRoom(current, roomId), result.document.levels[levelIndex(result.document, found.level.id)]];
-      if (!now.rooms[roomId] || Object.keys(now.rooms).length !== Object.keys(was.rooms).length) return fail("too-far", `${m(size)} m would take the wall right through the room next door, or leave ${lower(found.room.name)} with nothing. Try a smaller change.`);
+      const result = resized(current, roomId, command, size, `${idPrefix}${dimension}-`);
+      if (failed(result)) {
+        // Say how far it could go, so the next try isn't a guess.
+        const b = roomBounds(levelOfRoom(current, roomId), roomId)!;
+        const now = dimension === "width" ? b.maxX - b.minX : b.maxY - b.minY;
+        const works = [0.75, 0.5, 0.25]
+          .map((share) => roundToPrecision(now + (size - now) * share))
+          .find((s) => {
+            const less = roomResizeCommand(levelOfRoom(current, roomId), roomId, dimension, s);
+            return less && typeof less !== "string" && resized(current, roomId, less, s, `${idPrefix}t`).ok;
+          });
+        const reason = result as Extract<ToolOutcome, { ok: false }>;
+        return fail(reason.code, `${reason.message} ${works ? `${works.toFixed(2)} m would work.` : "Even a quarter of that change doesn't work here."}`);
+      }
       current = result.document;
     }
     if (current === document) return fail("no-change", `${found.room.name} is already ${before}.`);
@@ -260,94 +289,155 @@ const improveRoom = tool({
 
 const CORNERS = ["north_east", "north_west", "south_east", "south_west"] as const;
 
+interface RoomInCorner {
+  fromRoomId: Id;
+  corner: (typeof CORNERS)[number];
+  widthM: number;
+  depthM: number;
+  type: RoomType;
+  name?: string;
+}
+
+/** The least a small room can be and still work, the short way and the long way, clear, m. */
+const LEAST_ROOM: Partial<Record<RoomType, [number, number]>> = { wc: [0.85, 1.4], ensuite: [1.2, 2], bathroom: [1.5, 2], storage: [0.8, 0.8], utility: [1.4, 1.6] };
+
+/** The sizes to try for a new room: as asked, turned the other way, then smaller by steps, where its use allows. */
+function sizesFor(type: RoomType, a: number, b: number): Array<[number, number]> {
+  const [short, long] = LEAST_ROOM[type] ?? [Infinity, Infinity];
+  const out: Array<[number, number]> = [];
+  for (const share of [1, 0.9, 0.8]) {
+    for (const [w, d] of [[a, b], [b, a]]) {
+      const size: [number, number] = [roundToPrecision(w * share), roundToPrecision(d * share)];
+      if (share < 1 && (Math.min(...size) < short || Math.max(...size) < long)) continue;
+      if (!out.some(([p, q]) => p === size[0] && q === size[1])) out.push(size);
+    }
+  }
+  return out;
+}
+
 const addRoom = tool({
   name: "add_room",
   description:
-    "Add a new small room by partitioning a corner off an existing rectangular room (a downstairs toilet from a hall, a study from a bedroom). Gives the new room a door from the room it came out of, which keeps the rest. The new room has no window; add one with add_window if it has an outside wall. Fails if the corner isn't bounded by one straight wall on each side or too little would be left.",
+    "Add a new small room by partitioning a corner off an existing rectangular room (a downstairs toilet from a hall, a study from a bedroom). Gives the new room a door from the room it came out of, which keeps the rest. Leave corner out unless the user says where, and it finds one clear of doors and windows. It may turn the room round or make it a little smaller to fit; the result gives its size. The new room has no window; add one with add_window if it has an outside wall. Fails when no corner works; then try another room.",
   input: z.object({
     fromRoomId: roomIdSchema.describe("The room to take the space from."),
-    corner: z.enum(CORNERS).describe("Which corner of that room, as drawn on the plan."),
+    corner: z.enum(CORNERS).optional().describe("Which corner of that room, as drawn on the plan. Only when the user says."),
     widthM: z.number().min(0.8).max(6).describe("Clear width of the new room, east-west, in metres. A toilet is about 0.9 to 1.2."),
     depthM: z.number().min(0.8).max(6).describe("Clear depth of the new room, north-south, in metres. A toilet is about 1.5 to 2."),
     type: z.enum(ROOM_TYPES),
     name: z.string().trim().min(1).max(80).optional(),
   }),
-  run({ document, idPrefix }, { fromRoomId, corner, widthM: a, depthM: b, type, name }) {
-    const found = roomOf(document, fromRoomId);
+  run(context, { corner, widthM, depthM, ...rest }) {
+    const found = roomOf(context.document, rest.fromRoomId);
     if (isFailure(found)) return found;
-    const { level, room } = found;
-    const region = roomRegion(level, fromRoomId);
-    const rect = roomBounds(level, fromRoomId);
-    if (!region || !rect) return fail("not-found", "That room isn't on the plan.");
-    const width = rect.maxX - rect.minX;
-    const depth = rect.maxY - rect.minY;
-    if (region.clearArea < width * depth * 0.97) return fail("not-rectangular", `${room.name} isn't a plain rectangle, so I can't partition a corner off it.`);
-    const [ns, ew] = corner.split("_") as [Side, Side];
-    const cornerX = ew === "east" ? rect.maxX : rect.minX;
-    const cornerY = ns === "north" ? rect.maxY : rect.minY;
-    const sx = ew === "east" ? -1 : 1;
-    const sy = ns === "north" ? -1 : 1;
-    if (width - a - PARTITION < 1 && depth - b - PARTITION < 1) return fail("too-big", `${room.name} is ${m(width)} × ${m(depth)} m; a ${m(a)} × ${m(b)} m room would leave too little of it.`);
-    if (region.clearArea - (a + PARTITION) * (b + PARTITION) < region.clearArea * 0.35) return fail("too-big", `A ${m(a)} × ${m(b)} m room would take too much of ${lower(room.name)} (${m(region.clearArea)} m²).`);
-    const xv = roundToPrecision(cornerX + sx * (a + PARTITION / 2));
-    const yh = roundToPrecision(cornerY + sy * (b + PARTITION / 2));
-    const walls = roomWalls(level, fromRoomId);
-    const across = walls.find((w) => w.side === ns && w.from <= Math.min(xv, cornerX) + 0.01 && w.to >= Math.max(xv, cornerX) - 0.01);
-    const down = walls.find((w) => w.side === ew && w.from <= Math.min(yh, cornerY) + 0.01 && w.to >= Math.max(yh, cornerY) - 0.01);
-    if (!across || !down) return fail("no-corner", `That corner of ${lower(room.name)} isn't bounded by one straight wall on each side. Try another corner.`);
-    const axes = deriveLevelGeometry(level).axes;
-    const inSpan = (wall: RoomWall, lo: number, hi: number) =>
-      Object.values(level.openings).some((o) => {
-        if (o.wallId !== wall.wallId) return false;
-        const axis = axes.get(wall.wallId)!;
-        const at = (c: number): Point2 => (axis.orientation === "horizontal" ? { x: c, y: axis.line } : { x: axis.line, y: c });
-        const [p, q] = [axialParam(axis, at(lo)), axialParam(axis, at(hi))].sort((x, y) => x - y);
-        return o.offset < q && o.offset + o.width > p;
-      });
-    if (inSpan(across, Math.min(xv, cornerX), Math.max(xv, cornerX)) || inSpan(down, Math.min(yh, cornerY), Math.max(yh, cornerY))) {
-      return fail("opening-in-the-way", `A door or window of ${lower(room.name)} is in the way in that corner. Try another corner.`);
+    let first: ToolOutcome | null = null;
+    for (const [w, d] of sizesFor(rest.type, widthM, depthM)) {
+      // Of the corners that work at this size, the one that leaves the house best: each room still reached and lit.
+      const made = (corner ? [corner] : CORNERS).map((c) => partitionOff(context, { ...rest, corner: c, widthM: w, depthM: d }));
+      first ??= made.find((o) => !o.ok) ?? null;
+      const works = made.flatMap((o) => (o.ok && o.kind === "change" ? [{ o, faults: layoutFaults(o.document).size }] : []));
+      if (works.length) return works.reduce((best, x) => (x.faults < best.faults ? x : best)).o;
     }
-    const yWall = axes.get(across.wallId)!.line;
-    const xWall = axes.get(down.wallId)!.line;
-    const tag = `${idPrefix}p`;
-    const built = runAll(
-      document,
-      [
-        { type: "addWall", start: { x: xv, y: yWall }, end: { x: xv, y: yh }, thickness: PARTITION, idPrefix: `${tag}a`, levelId: level.id },
-        { type: "addWall", start: { x: xv, y: yh }, end: { x: xWall, y: yh }, thickness: PARTITION, idPrefix: `${tag}b`, levelId: level.id },
-      ],
-      idPrefix,
-    );
-    if (failed(built)) return built;
-    const nextLevel = built.document.levels[levelIndex(built.document, level.id)];
-    const newId = roomAtPoint(nextLevel, { x: cornerX + sx * (a / 2), y: cornerY + sy * (b / 2) });
-    const hostId = roomAtPoint(nextLevel, { x: cornerX + sx * (a + 0.5), y: cornerY + sy * (b + 0.5) });
-    if (!newId || !hostId || newId === hostId) return fail("no-room", "The partition didn't make a separate room.");
-    const geometry = deriveLevelGeometry(nextLevel);
-    const partitions = [...geometry.axes.values()].filter((axis) => axis.wallId.startsWith(`${tag}a`) || axis.wallId.startsWith(`${tag}b`));
-    const host = [...partitions].sort((p, q) => q.length - p.length)[0];
-    const hostSeed = nextLevel.rooms[hostId]?.seed ?? null;
-    const door = host && placeOpening(nextLevel, host.wallId, host.min, host.max, 0.8, hostSeed);
-    if (!host || !door) return fail("no-door", "There's no room for a door into the new room in that corner. Try another corner or size.");
-    const finalName = name ?? suggestRoomName(nextLevel, newId, type);
-    const commands: PlanCommand[] = [
-      { type: "updateRoom", roomId: newId, changes: { type, name: finalName }, levelId: level.id },
-      { type: "addOpening", opening: { id: `${idPrefix}door`, wallId: host.wallId, kind: "door", offset: door.offset, width: 0.8, height: DOOR_PRESET.height, hinge: "start", swingSide: door.swingSide } },
-    ];
-    if (hostId !== fromRoomId) commands.push({ type: "updateRoom", roomId: hostId, changes: { name: room.name, type: room.type }, levelId: level.id });
-    const finished = runAll(built.document, commands, idPrefix);
-    if (failed(finished)) return finished;
-    const after = finished.document.levels[levelIndex(finished.document, level.id)];
-    return {
-      ok: true,
-      kind: "change",
-      document: finished.document,
-      summary: `Added "${finalName}" (${dimensions(after, newId)}) in the ${ns}-${ew} corner of ${lower(room.name)}, with a door from it. ${room.name} is now ${dimensions(after, hostId)}.`,
-      roomIds: [newId, hostId],
-      data: { newRoomId: newId, remainingRoomId: hostId },
-    };
+    if (!corner) return fail("no-corner", `No corner of ${lower(found.room.name)} has space for it clear of doors and windows. Try another room, or a smaller size.`);
+    const others = CORNERS.filter((c) => c !== corner && partitionOff(context, { ...rest, corner: c, widthM, depthM }).ok).map((c) => c.replace("_", "-"));
+    if (!first || first.ok) return fail("no-corner", "That corner doesn't work.");
+    return { ...first, message: `${first.message.replace(/ Try another corner( or size)?\.$/, "")} ${others.length ? `The ${others.join(" or ")} corner would work.` : "No other corner of that room works either; try another room or a smaller size."}` };
   },
 });
+
+/** Partitions one corner off a rectangular room, at exactly the size given. */
+function partitionOff({ document, idPrefix }: ToolContext, { fromRoomId, corner, widthM: a, depthM: b, type, name }: RoomInCorner): ToolOutcome {
+  const found = roomOf(document, fromRoomId);
+  if (isFailure(found)) return found;
+  const { level, room } = found;
+  const region = roomRegion(level, fromRoomId);
+  const rect = roomBounds(level, fromRoomId);
+  if (!region || !rect) return fail("not-found", "That room isn't on the plan.");
+  const width = rect.maxX - rect.minX;
+  const depth = rect.maxY - rect.minY;
+  if (region.clearArea < width * depth * 0.97) return fail("not-rectangular", `${room.name} isn't a plain rectangle, so I can't partition a corner off it.`);
+  const [ns, ew] = corner.split("_") as [Side, Side];
+  const cornerX = ew === "east" ? rect.maxX : rect.minX;
+  const cornerY = ns === "north" ? rect.maxY : rect.minY;
+  const sx = ew === "east" ? -1 : 1;
+  const sy = ns === "north" ? -1 : 1;
+  if (width - a - PARTITION < 1 && depth - b - PARTITION < 1) return fail("too-big", `${room.name} is ${m(width)} × ${m(depth)} m; a ${m(a)} × ${m(b)} m room would leave too little of it.`);
+  if (region.clearArea - (a + PARTITION) * (b + PARTITION) < region.clearArea * 0.35) return fail("too-big", `A ${m(a)} × ${m(b)} m room would take too much of ${lower(room.name)} (${m(region.clearArea)} m²).`);
+  const xv = roundToPrecision(cornerX + sx * (a + PARTITION / 2));
+  const yh = roundToPrecision(cornerY + sy * (b + PARTITION / 2));
+  const walls = roomWalls(level, fromRoomId);
+  const across = walls.find((w) => w.side === ns && w.from <= Math.min(xv, cornerX) + 0.01 && w.to >= Math.max(xv, cornerX) - 0.01);
+  const down = walls.find((w) => w.side === ew && w.from <= Math.min(yh, cornerY) + 0.01 && w.to >= Math.max(yh, cornerY) - 0.01);
+  if (!across || !down) return fail("no-corner", `That corner of ${lower(room.name)} isn't bounded by one straight wall on each side. Try another corner.`);
+  const axes = deriveLevelGeometry(level).axes;
+  const inSpan = (wall: RoomWall, lo: number, hi: number) =>
+    Object.values(level.openings).some((o) => {
+      if (o.wallId !== wall.wallId) return false;
+      const axis = axes.get(wall.wallId)!;
+      const at = (c: number): Point2 => (axis.orientation === "horizontal" ? { x: c, y: axis.line } : { x: axis.line, y: c });
+      const [p, q] = [axialParam(axis, at(lo)), axialParam(axis, at(hi))].sort((x, y) => x - y);
+      return o.offset < q && o.offset + o.width > p;
+    });
+  if (inSpan(across, Math.min(xv, cornerX), Math.max(xv, cornerX)) || inSpan(down, Math.min(yh, cornerY), Math.max(yh, cornerY))) {
+    return fail("opening-in-the-way", `A door or window of ${lower(room.name)} is in the way in that corner. Try another corner.`);
+  }
+  const yWall = axes.get(across.wallId)!.line;
+  const xWall = axes.get(down.wallId)!.line;
+  const tag = `${idPrefix}p`;
+  const built = runAll(
+    document,
+    [
+      { type: "addWall", start: { x: xv, y: yWall }, end: { x: xv, y: yh }, thickness: PARTITION, idPrefix: `${tag}a`, levelId: level.id },
+      { type: "addWall", start: { x: xv, y: yh }, end: { x: xWall, y: yh }, thickness: PARTITION, idPrefix: `${tag}b`, levelId: level.id },
+    ],
+    idPrefix,
+  );
+  if (failed(built)) return built;
+  const nextLevel = built.document.levels[levelIndex(built.document, level.id)];
+  const newId = roomAtPoint(nextLevel, { x: cornerX + sx * (a / 2), y: cornerY + sy * (b / 2) });
+  // A point in what's left of the room: past the new one the way there's more of it.
+  const [pastX, pastY] = [width - a - PARTITION, depth - b - PARTITION];
+  const hostId = roomAtPoint(nextLevel, pastX >= pastY ? { x: cornerX + sx * (width - pastX / 2), y: cornerY + sy * (b / 2) } : { x: cornerX + sx * (a / 2), y: cornerY + sy * (depth - pastY / 2) });
+  if (!newId || !hostId || newId === hostId || Object.keys(nextLevel.rooms).length !== Object.keys(level.rooms).length + 1 || (hostId !== fromRoomId && newId !== fromRoomId)) return fail("no-room", `The partition wouldn't make one separate room of that corner of ${lower(room.name)}.`);
+  const geometry = deriveLevelGeometry(nextLevel);
+  const partitions = [...geometry.axes.values()].filter((axis) => axis.wallId.startsWith(`${tag}a`) || axis.wallId.startsWith(`${tag}b`));
+  const hostSeed = nextLevel.rooms[hostId]?.seed ?? null;
+  const everyRoom = { ...nextLevel, rooms: Object.assign({}, ...built.document.levels.map((l) => l.rooms)) } as Level;
+  const finalName = name ?? suggestRoomName(everyRoom, newId, type);
+  // The door goes where it leaves space for what the room is for: a WC with its door in the middle has none for a toilet.
+  const typed: Level = { ...nextLevel, rooms: { ...nextLevel.rooms, [newId]: { ...nextLevel.rooms[newId], type } } };
+  const doors = [...partitions]
+    .sort((p, q) => q.length - p.length)
+    .flatMap((axis) => {
+      const middle = placeOpening(nextLevel, axis.wallId, axis.min, axis.max, 0.8, hostSeed);
+      if (!middle) return [];
+      const [lo, hi] = middle.stretch;
+      return [middle.offset, lo + 0.05, hi - 0.85].map((offset): Opening => ({ id: `${idPrefix}door`, wallId: axis.wallId, kind: "door", offset: roundToPrecision(offset), width: 0.8, height: DOOR_PRESET.height, hinge: "start", swingSide: middle.swingSide }));
+    })
+    .map((door) => {
+      const missing = canFurnish(type) ? (furnishRoom({ ...typed, openings: { ...typed.openings, [door.id]: door } }, newId, `${idPrefix}try`)?.missing ?? []) : [];
+      return { door, missing, short: missing.reduce((sum, kind) => sum + (kind === "toilet" ? 10 : 1), 0) };
+    });
+  if (!doors.length) return fail("no-door", "There's no room for a door into the new room in that corner. Try another corner or size.");
+  const { door, missing } = doors.reduce((best, x) => (x.short < best.short ? x : best));
+  if (missing.includes("toilet")) return fail("too-small", `A ${m(a)} × ${m(b)} m room in that corner has no space for a toilet once it has a door. Try another corner or a larger size.`);
+  const commands: PlanCommand[] = [
+    { type: "updateRoom", roomId: newId, changes: { type, name: finalName }, levelId: level.id },
+    { type: "addOpening", opening: door },
+  ];
+  if (hostId !== fromRoomId) commands.push({ type: "updateRoom", roomId: hostId, changes: { name: room.name, type: room.type }, levelId: level.id });
+  const finished = runAll(built.document, commands, idPrefix);
+  if (failed(finished)) return finished;
+  const after = finished.document.levels[levelIndex(finished.document, level.id)];
+  return {
+    ok: true,
+    kind: "change",
+    document: finished.document,
+    summary: `Added "${finalName}" (${dimensions(after, newId)}) in the ${ns}-${ew} corner of ${lower(room.name)}, with a door from it. ${room.name} is now ${dimensions(after, hostId)}.`,
+    roomIds: [newId, hostId],
+    data: { newRoomId: newId, remainingRoomId: hostId },
+  };
+}
 
 const addWindow = tool({
   name: "add_window",
@@ -388,6 +478,7 @@ const addDoor = tool({
     const found = roomOf(document, roomId);
     if (isFailure(found)) return found;
     const { level, room } = found;
+    if (side !== undefined && levelIndex(document, level.id) > 0) return fail("upstairs", `${room.name} is upstairs, so a door there would open onto a drop. add_balcony with its roomId makes a balcony with doors onto it.`);
     const width = widthM ?? DOOR_PRESET.width;
     let target: { wall: RoomWall; from: number; to: number } | null = null;
     let label = "outside";
@@ -453,7 +544,7 @@ function joinedUse(level: Level, a: Room, b: Room): { name: string; type: RoomTy
 const mergeRooms = tool({
   name: "merge_rooms",
   description:
-    "Knock down the wall between two neighbouring rooms so they become one open space, as when the user wants the plan they have more open. The joined room is named and used for both, and its furniture is arranged again: kitchen units that stood on the wall move to one that's still there. The result says what moved. Fails if the wall also divides other rooms, or is an outside wall.",
+    "Knock down the wall between two neighbouring rooms so they become one open space, as when the user wants the plan they have more open. The joined room is named and used for both, and its furniture is arranged again: kitchen units that stood on the wall move to one that's still there. The result says what moved. Where the wall runs on past other rooms only the part between these two goes. Fails if they share no inside wall.",
   input: z.object({ roomA: roomIdSchema, roomB: roomIdSchema }),
   run({ document, idPrefix }, { roomA, roomB }) {
     const a = roomOf(document, roomA);
@@ -461,12 +552,12 @@ const mergeRooms = tool({
     const b = roomOf(document, roomB);
     if (isFailure(b)) return b;
     if (a.level.id !== b.level.id || roomA === roomB) return fail("invalid", "Pick two different rooms on the same floor.");
-    const wallIds = [...new Set(roomWalls(a.level, roomA).filter((w) => !w.external && sharedStretch(a.level, w, roomB)).map((w) => w.wallId))];
-    if (!wallIds.length) return fail("not-adjacent", `${a.room.name} and ${b.room.name} aren't separated by an inside wall.`);
-    const result = runAll(document, wallIds.map((wallId) => ({ type: "deleteWall" as const, wallId })), idPrefix);
+    const sections = sectionBetween(a.level, roomA, roomB);
+    if (!sections.length) return fail("not-adjacent", `${a.room.name} and ${b.room.name} aren't separated by an inside wall.`);
+    const result = runAll(document, sections, idPrefix);
     if (failed(result)) return result;
     const after = result.document.levels[levelIndex(result.document, a.level.id)];
-    if (Object.keys(after.rooms).length !== Object.keys(a.level.rooms).length - 1) return fail("wall-shared", "That wall also divides other rooms, so taking it out would change more than those two.");
+    if (Object.keys(after.rooms).length !== Object.keys(a.level.rooms).length - 1) return fail("wall-shared", "Taking that wall out would open up more than those two rooms, as other walls end on it.");
     const survivor = Object.values(after.rooms).find((r) => r.id === roomA || r.id === roomB);
     if (!survivor) return fail("no-room", "Taking that wall out didn't leave one room.");
     const use = joinedUse(a.level, a.room, b.room);

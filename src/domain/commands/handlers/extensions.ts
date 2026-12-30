@@ -570,7 +570,7 @@ export function placeAll(level: Level, lifted: readonly LiftedExtension[], ids: 
 }
 
 /** Commands that reshape the house's walls, made with the extensions lifted off and put back after. */
-export const LIFTS_EXTENSIONS: ReadonlySet<PlanCommand["type"]> = new Set(["moveOutlineEdge", "resizeFootprint", "addWall", "moveWall", "moveWallEndpoint", "recessWall", "updateWall", "deleteWall", "addLevel", "removeLevel", "updateLevel"]);
+export const LIFTS_EXTENSIONS: ReadonlySet<PlanCommand["type"]> = new Set(["moveOutlineEdge", "resizeFootprint", "addWall", "moveWall", "moveWallEndpoint", "recessWall", "openWall", "updateWall", "deleteWall", "addLevel", "removeLevel", "updateLevel"]);
 
 /**
  * A wall command as it reads with the extensions off: a drag of an

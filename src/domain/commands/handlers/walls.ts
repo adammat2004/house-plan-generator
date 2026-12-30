@@ -2,7 +2,7 @@ import { deriveLevelGeometry } from "../../geometry/derive";
 import { EPS, roundToPrecision } from "../../geometry/numeric";
 import { connectedWallIds } from "../../geometry/topology";
 import { pointsEqual, roundPoint } from "../../geometry/vector";
-import { classifyOrientation, pointInAxisInterior, wallAxis } from "../../geometry/walls";
+import { classifyOrientation, pointAtParam, pointInAxisInterior, wallAxis } from "../../geometry/walls";
 import { LIMITS } from "../../plan/defaults";
 import type { Id, Level, Opening, Point2, Wall } from "../../plan/types";
 import { describeEntity } from "../describe";
@@ -23,6 +23,7 @@ type AddWall = Extract<PlanCommand, { type: "addWall" }>;
 type MoveWall = Extract<PlanCommand, { type: "moveWall" }>;
 type MoveWallEndpoint = Extract<PlanCommand, { type: "moveWallEndpoint" }>;
 type RecessWall = Extract<PlanCommand, { type: "recessWall" }>;
+type OpenWall = Extract<PlanCommand, { type: "openWall" }>;
 type UpdateWall = Extract<PlanCommand, { type: "updateWall" }>;
 
 function requireWall(level: Level, wallId: Id): Wall {
@@ -341,6 +342,34 @@ export function recessWall(level: Level, cmd: RecessWall, ids: IdSource): Level 
   }
   for (const [p, q] of [[point(a, axis.line), point(a, line)], [point(b, axis.line), point(b, line)], [point(a, line), point(b, line)]]) {
     for (const [u, v] of unwalled(next, p, q)) next = addWall(next, { type: "addWall", start: u, end: v, thickness: wall.thickness, height: wall.height }, ids);
+  }
+  return removeOrphanVertices(withoutStubs(level, { ...next, openings }));
+}
+
+/** Takes out a stretch of an internal wall and the doors in it, keeping what stands either side. */
+export function openWall(level: Level, cmd: OpenWall, ids: IdSource): Level {
+  const wall = requireWall(level, cmd.wallId);
+  requireInternal(wall, "taking a stretch of it out");
+  const axis = wallAxis(level, wall);
+  if (!axis || (axis.orientation !== "horizontal" && axis.orientation !== "vertical")) return fail("non-orthogonal-wall", "Walls must be horizontal or vertical.", [wall.id]);
+  const from = Math.max(0, requireFinite(cmd.from, "Start of the stretch"));
+  const to = Math.min(axis.length, requireFinite(cmd.to, "End of the stretch"));
+  if (to - from < LIMITS.minWallThickness) fail("invalid-value", "That stretch doesn't fit the wall.", [wall.id]);
+  const point = (s: number) => roundPoint(pointAtParam(axis, s));
+  const own = Object.values(level.openings).filter((o) => o.wallId === wall.id);
+  const openings = { ...level.openings };
+  for (const o of own) delete openings[o.id];
+  const walls = { ...level.walls };
+  delete walls[wall.id];
+  let next: Level = { ...level, walls };
+  const parts = [[0, from], [to, axis.length]].filter(([a, b]) => b - a > EPS);
+  for (const [i, [a, b]] of parts.entries()) {
+    const known = new Set(Object.keys(next.walls));
+    next = addWall(next, { type: "addWall", start: point(a), end: point(b), thickness: wall.thickness, height: wall.height }, ids);
+    // The first stretch left keeps the wall's id.
+    if (i === 0) next = renameWall(next, level, wall.id);
+    const id = i === 0 ? wall.id : Object.keys(next.walls).find((w) => !known.has(w))!;
+    for (const o of own) if (o.offset >= a - EPS && o.offset + o.width <= b + EPS) openings[o.id] = { ...o, wallId: id, offset: roundToPrecision(o.offset - a) };
   }
   return removeOrphanVertices(withoutStubs(level, { ...next, openings }));
 }

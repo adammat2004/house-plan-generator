@@ -37,6 +37,23 @@ const ndjson = (events: AgentStreamEvent[]) => new Response(events.map((e) => `$
 afterEach(() => vi.unstubAllGlobals());
 
 describe("assistant (editor side)", () => {
+  it("says in the next request that the last change was undone", async () => {
+    const { assistant, editor, present, doc } = setup();
+    const result = turnResult(doc, rooms(doc)[0].id, "Studio");
+    const bodies: Array<{ history: unknown[] }> = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return ndjson([{ type: "result", result: bodies.length === 1 ? result : { ...result, document: present(), changes: [], reply: "Fine." } }]);
+    });
+    await assistant.ask("call it a studio");
+    editor.undo();
+    await assistant.ask("something else then");
+    expect(bodies[1].history).toEqual([
+      { role: "user", text: "call it a studio" },
+      { role: "assistant", text: "Renamed it to Studio.", outcome: "undone" },
+    ]);
+  });
+
   it("applies a turn as one undo step and lets undo and redo step over it", async () => {
     const { assistant, present, doc, stores } = setup();
     const [first] = rooms(doc);

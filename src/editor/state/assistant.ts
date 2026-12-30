@@ -6,6 +6,7 @@ import type { Appearance } from "@/domain/project/schema";
 import { levelOf } from "@/domain/plan/levels";
 import { generationPlot } from "@/domain/project/site";
 import { tracedSite } from "@/domain/site/fit";
+import { HISTORY_LIMIT } from "./history";
 import type { EditorActions, EditorStores } from "./stores";
 
 /**
@@ -93,6 +94,18 @@ export function createAssistant(
     return { footprint: auto ? ("auto" as const) : ("source" as const), ...(plot ? { plot } : {}), ...(fit ? { fit } : {}) };
   };
 
+  /** What became of a turn's change, when the house doesn't have it: the user undid it, or it was never applied. */
+  const outcomeOf = (turn: AssistantTurn): { outcome?: "undone" | "not-applied" } => {
+    if (turn.error) return { outcome: "not-applied" };
+    const { past, present: now } = stores.documents.getState().history;
+    if (turn.after && turn.after !== now && !past.includes(turn.after)) {
+      // Once the history is full its oldest steps are forgotten, not undone.
+      const forgotten = past.length >= HISTORY_LIMIT && !!turn.before && !past.includes(turn.before) && now !== turn.before;
+      return forgotten ? {} : { outcome: "undone" };
+    }
+    return !turn.after && actions.statusOf(turn) === "reverted" ? { outcome: "undone" } : {};
+  };
+
   /** Reads the response's lines as they arrive. */
   async function readEvents(response: Response, onEvent: (event: AgentStreamEvent) => void) {
     const reader = response.body?.getReader();
@@ -142,7 +155,7 @@ export function createAssistant(
         .slice(-HISTORY_TURNS)
         .flatMap((t) => [
           { role: "user" as const, text: t.text },
-          { role: "assistant" as const, text: t.reply! },
+          { role: "assistant" as const, text: t.reply!, ...outcomeOf(t) },
         ]);
       store.setState((s) => ({ running: true, turns: [...s.turns, { id, text: request, status: "running", steps: [], changes: [], failures: [], unsupported: [], kept: false, ...(photo ? { photoUrl: `data:${photo.mediaType};base64,${photo.data}` } : {}) }] }));
       try {
