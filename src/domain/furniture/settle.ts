@@ -1,5 +1,6 @@
 import { applyCommand } from "../commands/apply";
 import { roomAtPoint, roomRegion } from "../design/analysis";
+import { roundToPrecision } from "../geometry/numeric";
 import { levelKeepOut, type KeepOut } from "../geometry/stairs";
 import type { Furniture, FurnitureKind, Id, Level, PlanDocument, Point2, RoomType } from "../plan/types";
 import { FURNITURE_CATALOG } from "./catalog";
@@ -21,6 +22,13 @@ import { spotFor } from "./spot";
 export interface SettleOptions {
   /** Rooms that took over other rooms' uses, by the room whose furniture each now gets. */
   furnitureFrom?: ReadonlyMap<Id, Id>;
+  /**
+   * For edits made by hand, where someone is part-way through something and
+   * can see the plan: furniture on the far side of a wall just drawn stays
+   * there, and a piece with no good place left stays where it is (shown as a
+   * problem) rather than being taken out.
+   */
+  byHand?: boolean;
 }
 
 type Kinds = ReadonlySet<FurnitureKind>;
@@ -44,6 +52,10 @@ const BEDS = kinds("bed_king", "bed_double", "bed_single");
 const SMALLER: Partial<Record<FurnitureKind, FurnitureKind>> = { dining_set_6: "dining_set_4", sofa_3: "sofa_2", bed_king: "bed_double", bed_double: "bed_single" };
 /** Kitchen units shorter than this aren't a kitchen, m. */
 const LEAST_RUN = 1.8;
+/** The width of one kitchen unit, m. */
+const MODULE = 0.6;
+/** A gap in a wall wide enough to walk through, m. */
+const WAY_THROUGH = 0.6;
 
 const BEDROOM = kinds("bed_king", "bed_double", "bed_single", "bedside_table", "wardrobe", "chest_of_drawers");
 const SANITARY = kinds("toilet", "basin", "bath", "shower");
@@ -76,10 +88,14 @@ function backed(ctx: RoomContext, f: Furniture): boolean {
   const half = halfExtents(f);
   const line = back.x ? f.position.x + back.x * half.x : f.position.y + back.y * half.y;
   const [at, reach] = back.x ? [f.position.y, half.y] : [f.position.x, half.x];
-  const covered = ctx.edges
+  const behind = ctx.edges
     .filter((e) => e.normal.x === back.x && e.normal.y === back.y && Math.abs(e.line - line) < 0.12)
-    .reduce((sum, e) => sum + Math.max(0, Math.min(e.to, at + reach) - Math.max(e.from, at - reach)), 0);
-  return covered >= reach * 1.2;
+    .map((e) => ({ from: Math.max(e.from, at - reach), to: Math.min(e.to, at + reach) }))
+    .filter((e) => e.to > e.from)
+    .sort((a, b) => a.from - b.from);
+  // A long piece standing across an opening has wall at both ends and still blocks the way through.
+  if (behind.some((e, i) => i > 0 && e.from - behind[i - 1].to > WAY_THROUGH)) return false;
+  return behind.reduce((sum, e) => sum + e.to - e.from, 0) >= reach * 1.2;
 }
 
 /** The pieces of a floor that stand badly: in a wall or doorway, on each other, over a window, or with no wall behind them. */
@@ -102,7 +118,7 @@ function standingBadly(level: Level, keepOut: KeepOut): Set<Id> {
 const shapeOf = (level: Level, roomId: Id) => JSON.stringify(roomRegion(level, roomId)?.clear ?? null);
 
 /** Which of the rooms there now is what became of each room there was: itself, the one it was joined into, or the larger part. */
-function roomsNow(before: Level, after: Level): Map<Id, Id> {
+export function roomsNow(before: Level, after: Level): Map<Id, Id> {
   const out = new Map<Id, Id>();
   for (const room of Object.values(before.rooms)) {
     if (after.rooms[room.id] && shapeOf(before, room.id) === shapeOf(after, room.id)) {
@@ -158,6 +174,7 @@ function shifted(level: Level, roomId: Id, pool: Furniture[], loose: ReadonlySet
       continue;
     }
     if (now.kind !== was.kind) loss += 1.5;
+    else if (now.width < was.width - 0.05) loss += 0.5;
     occupy(ctx, now);
     items.push(moved(was, now));
   }
@@ -186,6 +203,8 @@ function nearest(ctx: RoomContext, was: Furniture): Placement | null {
     const spot = best(spots, (s) => -dist(s.position, was.position) - (s.rotation === was.rotation ? 0 : 0.3) - (kind === "kitchen_run" && crowded(ctx, s) ? 1 : 0));
     if (spot) return spot;
   }
+  // Units come in modules: a shorter run on a wall beats a full one in the middle of the floor.
+  if (was.kind === "kitchen_run" && was.width - MODULE >= LEAST_RUN - 1e-6) return nearest(ctx, { ...was, width: roundToPrecision(was.width - MODULE) });
   return null;
 }
 
@@ -241,7 +260,7 @@ function withOnly(level: Level, roomId: Id, items: Furniture[]): Level {
 }
 
 /** The plan after a change to its rooms, with the furniture that change displaced put right. */
-export function settle(before: PlanDocument, after: PlanDocument, idPrefix: string, { furnitureFrom }: SettleOptions = {}): PlanDocument {
+export function settle(before: PlanDocument, after: PlanDocument, idPrefix: string, { furnitureFrom, byHand = false }: SettleOptions = {}): PlanDocument {
   let doc = after;
   for (const old of before.levels) {
     const level = after.levels.find((l) => l.id === old.id);
@@ -260,7 +279,8 @@ export function settle(before: PlanDocument, after: PlanDocument, idPrefix: stri
     for (const f of Object.values(level.furniture)) {
       const from = old.furniture[f.id] ? roomAtPoint(old, old.furniture[f.id].position) : null;
       const stands = roomAtPoint(level, f.position);
-      const home = from ? (takenOver.get(from) ?? now.get(from) ?? null) : stands;
+      const madeHere = byHand && stands && !old.rooms[stands] && !furnitureIssues(level, keepOut).has(f.id);
+      const home = madeHere ? stands : from ? (takenOver.get(from) ?? now.get(from) ?? null) : stands;
       if (!home) {
         if (from) gone.push(f.id);
         continue;
@@ -274,9 +294,12 @@ export function settle(before: PlanDocument, after: PlanDocument, idPrefix: stri
       const parts = [...now].filter(([, to]) => to === room.id).map(([from]) => old.rooms[from]);
       // Pinned rooms are left exactly as they are.
       if (room.locked) continue;
+      // A room drawn by hand has no use yet, so there's nothing to furnish it for.
+      if (byHand && !parts.length && !pool.some((f) => stray.has(f.id) || (isBad.has(f.id) && !wasBad.has(f.id)))) continue;
       const made = !parts.length;
       const newUse = made || furnitureFrom?.has(room.id) || (parts.length === 1 && parts[0].type !== room.type);
-      const unsuited = newUse || parts.length > 1 ? pool.filter((f) => foreign(f.kind, room.type)) : [];
+      // Someone who takes a wall out by hand still has a bed in what's now the kitchen; it's theirs to move or delete.
+      const unsuited = newUse || (parts.length > 1 && !byHand) ? pool.filter((f) => foreign(f.kind, room.type)) : [];
       const kept = pool.filter((f) => !unsuited.includes(f));
       const loose = new Set(kept.filter((f) => stray.has(f.id) || (isBad.has(f.id) && !wasBad.has(f.id))).map((f) => f.id));
       const refit = !furnitureFrom?.has(room.id) && newUse && canFurnish(room.type) && (made || pool.length > 0);
@@ -290,13 +313,24 @@ export function settle(before: PlanDocument, after: PlanDocument, idPrefix: stri
         for (const f of kept) if (loose.has(f.id)) for (const c of kept) if (COMPANIONS[f.kind]?.has(c.kind) || MAKES_WAY[f.kind]?.has(c.kind)) along.add(c.id);
         arranged = shifted(level, room.id, kept, anchored ? along : loose, keepOut);
         // Only when moving pieces can't keep them all is the whole room laid out again.
-        if (arranged.loss) {
+        // Not by hand with another room's furniture in it: that would lay the kitchen out round a bed.
+        if (arranged.loss && !(byHand && parts.length > 1 && kept.some((f) => foreign(f.kind, room.type)))) {
           const again = laidOut(level, room.id, kept, keepOut, `${idPrefix}${room.id}`, false);
           if (again.loss < arranged.loss) arranged = again;
         }
       }
+      // By hand, what found no place stays put, so of the ways to arrange the rest the one that leaves least standing badly is kept.
+      if (byHand && arranged.loss && !refit) {
+        const placed = new Set(arranged.items.map((f) => f.id));
+        const round = shifted(level, room.id, kept, new Set([...loose].filter((id) => placed.has(id))), keepOut).items;
+        const whole = (items: Furniture[]) => [...items, ...kept.filter((f) => !items.some((i) => i.id === f.id))];
+        const badly = (items: Furniture[]) => [...standingBadly(withOnly(level, room.id, items), keepOut)].filter((id) => items.some((f) => f.id === id)).length;
+        const [least] = [kept, whole(round), whole(arranged.items)].map((items) => ({ items, bad: badly(items) })).sort((a, b) => a.bad - b.bad);
+        arranged = { items: least.items, loss: 0 };
+      }
       const add = arranged.items.filter((f) => level.furniture[f.id] !== f);
-      const remove = pool.filter((f) => !arranged.items.includes(f)).map((f) => f.id);
+      const stays = (f: Furniture) => byHand && !unsuited.includes(f) && !arranged.items.some((i) => i.id === f.id);
+      const remove = pool.filter((f) => !arranged.items.includes(f) && !stays(f)).map((f) => f.id);
       if (!add.length && !remove.length) continue;
       const result = applyCommand(doc, { type: "replaceFurniture", levelId: level.id, remove, add });
       if (result.ok) doc = result.document;
@@ -330,6 +364,8 @@ export interface FurnitureChange {
   removed: FurnitureKind[];
   /** The wall the kitchen units now stand on, when they moved. */
   kitchenOn?: string;
+  /** Whether they lost a module or more to fit there. */
+  kitchenShorter?: boolean;
 }
 
 /** What became of the furniture between two states of a plan, room by room. */
@@ -352,7 +388,10 @@ export function furnitureChanges(before: PlanDocument, after: PlanDocument): Fur
       else if (dist(f.position, g.position) > 0.6 || f.rotation !== g.rotation) {
         const change = of(level, roomAtPoint(level, g.position));
         change.moved.push(f.kind);
-        if (f.kind === "kitchen_run") change.kitchenOn = COMPASS(backDirection(g.rotation));
+        if (f.kind === "kitchen_run") {
+          change.kitchenOn = COMPASS(backDirection(g.rotation));
+          change.kitchenShorter = g.width < f.width - 0.05;
+        }
       }
     }
     for (const g of Object.values(level.furniture)) if (!old.furniture[g.id]) of(level, roomAtPoint(level, g.position)).added.push(g.kind);
@@ -366,7 +405,7 @@ export function furnitureText(changes: readonly FurnitureChange[]): string {
     .map((c) => {
       const rest = c.moved.filter((k) => k !== "kitchen_run" || !c.kitchenOn);
       const parts = [
-        ...(c.kitchenOn ? [`the kitchen units were moved to stand against the ${c.kitchenOn} wall`] : []),
+        ...(c.kitchenOn ? [`the kitchen units were moved to stand against the ${c.kitchenOn} wall${c.kitchenShorter ? " (a shorter run, to fit)" : ""}`] : []),
         ...(rest.length > 3 ? ["the furniture was rearranged round the change"] : rest.length ? [`${named(rest, "the")} ${were(rest)} moved`] : []),
         ...c.smaller.map(({ from, to }) => `the ${labelOf(from)} was swapped for a ${labelOf(to)}`),
         ...(c.added.length ? [`${named(c.added, "a")} ${were(c.added)} put in`] : []),

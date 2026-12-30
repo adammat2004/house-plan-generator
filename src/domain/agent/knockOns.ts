@@ -1,8 +1,10 @@
 import type { z } from "zod";
+import type { PlanCommand } from "../commands";
 import { roomBounds, roomConnections, roomAtPoint } from "../design/analysis";
 import { GLAZED_DOOR } from "../exterior/catalog";
-import { furnitureChanges, furnitureText, settle, type FurnitureChange, type SettleOptions } from "../furniture/settle";
+import { furnitureChanges, furnitureText, roomsNow, settle, type FurnitureChange, type SettleOptions } from "../furniture/settle";
 import { levelStairs } from "../geometry/stairs";
+import { storeyName } from "../plan/levels";
 import type { FurnitureKind, Id, Level, PlanDocument, RoomType } from "../plan/types";
 import { darkRooms } from "./garage";
 import type { AgentTool } from "./types";
@@ -72,9 +74,30 @@ function cutOff(level: Level): Set<Id> {
 /** Whether a room has glass doors to the outside, which light it as a window does. */
 const glazedOut = (level: Level, roomId: Id) => roomConnections(level, roomId).some((c) => c.kind === "door" && c.target.kind !== "room" && !c.garage && (level.openings[c.openingId]?.width ?? 0) > GLAZED_DOOR);
 
+/** What's wrong with the ways in and out of a house, each under its key: doors that open onto a drop, porches and balconies with no door, no front door, no way upstairs. */
+function doorFaults(document: PlanDocument): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const [index, level] of document.levels.entries()) {
+    const doors = Object.values(level.openings).filter((o) => o.kind === "door" && level.walls[o.wallId]?.role === "external");
+    const elements = Object.values(level.elements ?? {});
+    const meets = (e: { wallId: Id; offset: number; width: number }, o: { wallId: Id; offset: number; width: number }) => e.wallId === o.wallId && e.offset < o.offset + o.width && o.offset < e.offset + e.width;
+    for (const e of elements) {
+      if (e.kind === "porch" && !doors.some((d) => meets(e, d))) out.set(`${e.id}:door`, "The porch has no door under it.");
+      if (e.kind === "balcony" && !doors.some((d) => meets(e, d))) out.set(`${e.id}:door`, "The balcony has no door onto it.");
+    }
+    if (index === 0) {
+      if (Object.keys(level.rooms).length > 1 && !doors.some((d) => d.kind === "door" && !d.garage)) out.set("front-door", "The house has no door to the outside.");
+      continue;
+    }
+    for (const d of doors) if (!elements.some((e) => e.kind === "balcony" && meets(e, d))) out.set(`${d.id}:drop`, `A door on the ${storeyName(index).toLowerCase()} opens onto a drop, with no balcony outside it.`);
+    if (!levelStairs(document, level.id).some((s) => s.role !== "start")) out.set(`${level.id}:stairs`, `No stairs go up to the ${storeyName(index).toLowerCase()}.`);
+  }
+  return out;
+}
+
 /** What's wrong with how a house works, each under a key that stays the same while the fault does. */
 export function layoutFaults(document: PlanDocument): Map<string, string> {
-  const out = new Map<string, string>();
+  const out = doorFaults(document);
   const types = new Set<RoomType>();
   for (const level of document.levels) {
     const rooms = Object.values(level.rooms);
@@ -84,8 +107,9 @@ export function layoutFaults(document: PlanDocument): Map<string, string> {
     const outside = cutOff(level);
     for (const room of rooms) {
       types.add(room.type);
-      if (rooms.length > 1 && all.size && !all.has(room.id)) out.set(`${room.id}:way-in`, `${room.name} has no door to the rest of the house.`);
-      else if (outside.has(room.id) && room.type !== "garage") out.set(`${room.id}:indoors`, `${room.name} can only be reached by going outside: no door joins it to the main part of the house.`);
+      // A garage does without a door into the house: its own is the way in.
+      if (rooms.length > 1 && all.size && !all.has(room.id) && room.type !== "garage") out.set(`${room.id}:way-in`, `${room.name} has no door to the rest of the house.`);
+      else if (all.has(room.id) && outside.has(room.id) && room.type !== "garage") out.set(`${room.id}:indoors`, `${room.name} can only be reached by going outside: no door joins it to the main part of the house.`);
       else if (properly.size && !properly.has(room.id) && !PRIVATE_ACCESS.has(room.type) && all.has(room.id)) out.set(`${room.id}:through`, `${room.name} can only be reached through a bedroom or bathroom.`);
       if (dark.has(room.id) && !glazedOut(level, room.id)) out.set(`${room.id}:dark`, `${room.name} has no window.`);
       if (room.type === "ensuite") {
@@ -123,6 +147,49 @@ export interface KnockOnRules<T> extends Omit<SettleOptions, "furnitureFrom"> {
   /** The user asked for what's lost, as when a bathroom is joined into another room. */
   allowLoss?: boolean;
 }
+
+/** The most faults worth interrupting someone's own edit for. */
+const TOLD = 2;
+
+/** Rooms that became part of others, when an edit joined more than the two either side of a wall: easy to miss, as one long wall can divide several. */
+function joinedText(before: PlanDocument, after: PlanDocument): string {
+  const out: string[] = [];
+  for (const old of before.levels) {
+    const level = after.levels.find((l) => l.id === old.id);
+    if (!level || level.rooms === old.rooms) continue;
+    const into = new Map<Id, string[]>();
+    for (const [from, to] of roomsNow(old, level)) if (!level.rooms[from]) into.set(to, [...(into.get(to) ?? []), old.rooms[from].name]);
+    for (const [to, names] of into) if (names.length > 1) out.push(`${names.slice(0, -1).join(", ")} and ${names.at(-1)} are now part of ${level.rooms[to].name}.`);
+  }
+  return out.join(" ");
+}
+
+/**
+ * An edit made by hand, with the furniture it displaced put right, and what
+ * to tell the person about it: what moved, and what the edit left wrong with
+ * the house. Nothing is refused: they can see the plan, and may be part-way
+ * through. Rooms the edit made, or that have no use yet, aren't judged.
+ */
+export function tidyByHand(before: PlanDocument, after: PlanDocument, idPrefix: string): { document: PlanDocument; note: string } {
+  const document = settle(before, after, idPrefix, { byHand: true });
+  const moved = furnitureText(furnitureChanges(after, document));
+  const known = layoutFaults(before);
+  const settled = new Set(before.levels.flatMap((l) => Object.values(l.rooms).filter((r) => r.type !== "unspecified").map((r) => r.id)));
+  const rooms = new Set(document.levels.flatMap((l) => Object.keys(l.rooms)));
+  const wrong = [...layoutFaults(document)].filter(([key]) => {
+    const about = key.slice(0, key.lastIndexOf(":"));
+    return !known.has(key) && (!rooms.has(about) || settled.has(about));
+  });
+  const told = wrong.slice(0, TOLD).map(([, text]) => text);
+  return { document, note: [joinedText(before, after), moved, ...told, ...(wrong.length > TOLD ? [`${wrong.length - TOLD} more to check.`] : [])].filter(Boolean).join(" ") };
+}
+
+/** Edits that can leave furniture standing badly, or a room without a door or window. */
+const LAYOUT_EDITS: ReadonlySet<PlanCommand["type"]> = new Set<PlanCommand["type"]>([
+  "resizeFootprint", "moveOutlineEdge", "addWall", "moveWall", "moveWallEndpoint", "recessWall", "openWall", "updateWall", "deleteWall",
+  "addOpening", "updateOpening", "deleteOpening", "addExtension", "updateExtension", "deleteExtension", "deleteStairs",
+]);
+export const changesLayout = (command: PlanCommand): boolean => LAYOUT_EDITS.has(command.type) || (command.type === "updateRoom" && command.changes.type !== undefined);
 
 /** A layout tool that finishes the job: furniture put right, and what's still wrong with the house handed back. */
 export function withKnockOns<S extends z.ZodType>(tool: AgentTool<S>, rules: KnockOnRules<z.infer<S>> = {}): AgentTool<S> {

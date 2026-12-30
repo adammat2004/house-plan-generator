@@ -170,6 +170,22 @@ describe("agent turn", () => {
     expect(result.reply).toMatch(/haven't changed anything/);
   });
 
+  it("tells the model which of its earlier changes the house doesn't have", async () => {
+    const { client, calls } = scripted(say("All right."));
+    await run(client, house(), "and now?", {
+      history: [
+        { role: "user", text: "join them" },
+        { role: "assistant", text: "Joined them.", outcome: "undone" },
+        { role: "user", text: "add a study" },
+        { role: "assistant", text: "Added a study.", outcome: "not-applied" },
+      ],
+    });
+    const said = calls[0].messages.map((m) => String(m.content));
+    expect(said[1]).toBe("Joined them.");
+    expect(said[2]).toMatch(/^\[The user undid the change.*\]\s+add a study$/);
+    expect(said[4]).toMatch(/^\[The change described above was never made/);
+  });
+
   it("answers a question without changing the plan, and carries the chat history", async () => {
     const doc = house();
     const { client, calls } = scripted(say("The house has three rooms."));

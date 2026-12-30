@@ -157,6 +157,11 @@ interface CommandBase {
   levelId?: Id;
 }
 
+/** For edits that move walls: doors and windows in the way slide along (or narrow) rather than stop the wall. */
+interface MovesWalls {
+  openingsGiveWay?: boolean;
+}
+
 export type PlanCommand = CommandBase &
   (
     | {
@@ -175,8 +180,8 @@ export type PlanCommand = CommandBase &
         wallHeight: number;
         name?: string;
       }
-    | { type: "resizeFootprint"; width?: number; depth?: number }
-    | {
+    | ({ type: "resizeFootprint"; width?: number; depth?: number } & MovesWalls)
+    | (MovesWalls & {
         type: "moveOutlineEdge";
         wallId: Id;
         /** How far to push the stretch out of the house (negative pulls it in), m. */
@@ -184,14 +189,14 @@ export type PlanCommand = CommandBase &
         /** The stretch, measured along the wall from its start like opening offsets; the whole wall by default. */
         from?: number;
         to?: number;
-      }
+      })
     | { type: "addWall"; wallId?: Id; start: Point2; end: Point2; thickness: number; height?: number }
-    | {
+    | (MovesWalls & {
         type: "moveWall";
         wallId: Id;
         /** Perpendicular displacement: Δy for horizontal walls, Δx for vertical walls. */
         delta: number;
-      }
+      })
     | {
         type: "moveWallEndpoint";
         wallId: Id;
@@ -212,6 +217,17 @@ export type PlanCommand = CommandBase &
         to: number;
         /** Where the back of the recess stands: y for horizontal walls, x for vertical ones. */
         line: number;
+      }
+    | {
+        /**
+         * Takes out only a stretch of an inside wall, so the rooms either side
+         * of it join while the rest of the wall goes on dividing the others.
+         */
+        type: "openWall";
+        wallId: Id;
+        /** The stretch, measured along the wall from its start like opening offsets. */
+        from: number;
+        to: number;
       }
     | { type: "updateWall"; wallId: Id; thickness?: number; height?: number }
     | { type: "deleteWall"; wallId: Id }

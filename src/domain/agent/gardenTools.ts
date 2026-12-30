@@ -257,7 +257,7 @@ const removeGardenItem = tool({
   },
 });
 
-export const gardenTools: AgentTool[] = [withKnockOns(addBalcony), updateElement, addToGarden, updateGardenItem, removeGardenItem];
+export const gardenTools: AgentTool[] = [withKnockOns(addBalcony), withKnockOns(updateElement), addToGarden, updateGardenItem, removeGardenItem];
 
 /** What the model sees of the garden: patios, driveways and detached garages with their ids. */
 export function gardenSummary(level: Level) {

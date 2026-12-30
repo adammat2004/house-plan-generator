@@ -408,7 +408,7 @@ export function createToolController(stores: EditorStores, actions: EditorAction
         snap: { point: gesture.horizontal ? { x: mid.x, y: target } : { x: target, y: mid.y }, kind },
         guides: kind === "endpoint" ? [guideAcross(gesture.horizontal, target)] : [],
       });
-      actions.preview({ type: "moveWall", wallId: gesture.wallId, delta: roundToPrecision(target - gesture.line), idPrefix: gesture.prefix });
+      actions.preview({ type: "moveWall", openingsGiveWay: true, wallId: gesture.wallId, delta: roundToPrecision(target - gesture.line), idPrefix: gesture.prefix });
     } else if (gesture.kind === "drag-end") {
       const snapped = snapPoint(level, geometry, world, {
         radius,
@@ -482,7 +482,7 @@ export function createToolController(stores: EditorStores, actions: EditorAction
         session.setState({ snap: { point: gesture.horizontal ? { x: mid.x, y: target } : { x: target, y: mid.y }, kind }, guides: kind === "endpoint" ? [guideAcross(gesture.horizontal, target)] : [] });
       }
       const outward = roundToPrecision((target - gesture.line) * sign);
-      actions.preview({ type: "moveOutlineEdge", wallId: gesture.wallId, outward, ...(gesture.from !== undefined ? { from: gesture.from, to: gesture.to } : {}), idPrefix: gesture.prefix });
+      actions.preview({ type: "moveOutlineEdge", openingsGiveWay: true, wallId: gesture.wallId, outward, ...(gesture.from !== undefined ? { from: gesture.from, to: gesture.to } : {}), idPrefix: gesture.prefix });
     } else if (gesture.kind === "drag-corner") {
       const v = { x: world.x - gesture.corner.x, y: world.y - gesture.corner.y };
       const step = LIMITS.minOutlineStep;
@@ -491,7 +491,7 @@ export function createToolController(stores: EditorStores, actions: EditorAction
       const to = Math.min(Math.max(along, step), gesture.length);
       const whole = gesture.length - to < step;
       session.setState({ snap: { point: { x: gesture.corner.x + gesture.dir.x * to + gesture.normal.x * outward, y: gesture.corner.y + gesture.dir.y * to + gesture.normal.y * outward }, kind: grid ? "grid" : "free" } });
-      actions.preview({ type: "moveOutlineEdge", wallId: gesture.wallId, outward, ...(whole ? {} : { from: 0, to: roundToPrecision(to) }), idPrefix: gesture.prefix });
+      actions.preview({ type: "moveOutlineEdge", openingsGiveWay: true, wallId: gesture.wallId, outward, ...(whole ? {} : { from: 0, to: roundToPrecision(to) }), idPrefix: gesture.prefix });
     } else if (gesture.kind === "drag-opening-edge") {
       const opening = level.openings[gesture.openingId];
       const axis = opening && geometry.axes.get(opening.wallId);
