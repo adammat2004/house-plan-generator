@@ -1572,7 +1572,7 @@
   }
 }
 
-/* The serif wordmark beside the house in the top bar; it folds to the house when the bar is tight. */
+/* The wordmark beside the house in the top bar; it folds to the house when the bar is tight. */
 .top-bar .brand {
   display: flex;
   gap: var(--space-2);
@@ -1611,7 +1611,7 @@
   text-decoration: none;
 }
 
-/* The picked thing's name, in the title serif. */
+/* The picked thing's name, in the display face. */
 .inspector-card .card-title h2 {
   font-family: var(--font-display);
   font-weight: 600;
@@ -2269,13 +2269,12 @@
   position: absolute;
   top: 88px;
   right: var(--space-5);
-  bottom: 212px;
   z-index: var(--z-panel);
   display: flex;
   flex-direction: column;
   width: 324px;
   height: fit-content;
-  max-height: calc(100% - 300px);
+  max-height: calc(100% - 88px - 250px);
   overflow-y: auto;
   border: 1px solid var(--line);
   border-radius: var(--r-xl);
@@ -3172,9 +3171,10 @@
 
 /* ── Outside: the house fills the screen ───────────────────────────────── */
 .three-chrome > .outside-views {
+  /* In the corner beside the bar, under where the panel opens, so nothing moves when it does. */
   position: absolute;
-  top: 50%;
   right: var(--space-5);
+  bottom: var(--space-5);
   z-index: var(--z-chrome);
   display: flex;
   flex-direction: column;
@@ -3183,7 +3183,6 @@
   border-radius: var(--r-xl);
   background: var(--glass);
   pointer-events: auto;
-  transform: translateY(-64%);
 }
 
 .outside-views > button {
@@ -3319,10 +3318,6 @@
     margin: 0;
   }
 
-  .is-exterior:has(> .exterior-panel) .outside-views {
-    right: calc(324px + 2 * var(--space-5));
-  }
-
   .mode-exterior .notice-region {
     top: 88px;
   }
@@ -3330,6 +3325,14 @@
 
 /* Narrower: the parts close up. */
 @media (min-width: 1024px) and (max-width: 1279px) {
+  .outside-dock {
+    right: 136px;
+    left: var(--space-5);
+    width: auto;
+    max-width: none;
+    transform: none;
+  }
+
   .outside-art {
     width: 48px;
     height: 36px;
@@ -3349,6 +3352,7 @@
   .three-chrome > .outside-views {
     top: var(--space-3);
     right: auto;
+    bottom: auto;
     left: 50%;
     flex-direction: row;
     align-items: center;
@@ -3375,13 +3379,18 @@
 /* ── Finish ────────────────────────────────────────────────────────────── */
 /* Photos and drawings keep clear of the panel beside them. */
 .is-reviewing .present-overlay {
-  right: calc(380px + var(--gutter));
+  padding-right: calc(380px + 2 * var(--gutter));
+}
+
+/* There's no view to reset under a photo or a drawing. */
+.canvas-area:has(.present-overlay) .canvas-dock {
+  display: none;
 }
 
 @media (max-width: 1023px) {
   .is-reviewing .present-overlay {
-    right: 0;
     bottom: 55%;
+    padding-right: var(--gutter);
   }
 }
 
