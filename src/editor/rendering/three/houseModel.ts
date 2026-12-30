@@ -427,7 +427,7 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
       piece("seam", s0, s1, 0, shutTop, 0.04, 0, o.id);
       const section = top / 4;
       for (let k = 0; k < 4 && k * section < shutTop - 0.05; k++) piece("garage", s0 + 0.02, s1 - 0.02, k * section + 0.015, Math.min((k + 1) * section - 0.015, shutTop), 0.02, -0.03, o.id);
-    } else {
+    } else if (!o.open) {
       // The door leaf, a little open, hinged at its jamb and swinging to its side. With the whole
       // house up, outside doors are shut: ajar, a front door shows the room behind and not its own colour.
       const shut = external && !options.cutaway;
