@@ -1,10 +1,34 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { PlusIcon } from "@/components/ui/icons";
+import { moveStairsToHall, stairsOutOfHall } from "@/domain/design/moveStairs";
 import { LIMITS } from "@/domain/plan/defaults";
+import type { PlanDocument } from "@/domain/plan/types";
 import { editor, useActiveLevel, useDocumentState, useSessionState } from "../../state/editor";
 import { canEditPlan, inRefine, only3d } from "../../state/stores";
 import { PlanThumbnail } from "../designer/PlanThumbnail";
+
+/** Long enough after the last change that working out where the stairs could go doesn't hold up an edit, ms. */
+const CHECK_AFTER = 800;
+
+/**
+ * The room stairs stand in when they'd be better in the hall and can move
+ * there, or null. Finding out takes a moment, so it's done once for each
+ * place the stairs stand, when the plan has been still for a while.
+ */
+function useStairsToMove(plan: PlanDocument, editable: boolean): string | null {
+  const [checked, setChecked] = useState<{ key: string; can: boolean } | null>(null);
+  const found = editable ? stairsOutOfHall(plan) : null;
+  const key = found ? `${plan.id}:${JSON.stringify(found.staircase)}` : null;
+  const known = checked?.key === key;
+  useEffect(() => {
+    if (!key || known) return;
+    const timer = setTimeout(() => setChecked({ key, can: moveStairsToHall(plan, "check").ok }), CHECK_AFTER);
+    return () => clearTimeout(timer);
+  }, [key, known, plan]);
+  return found && known && checked.can ? found.room.name : null;
+}
 
 /**
  * The house's floors, bottom left: each with a small drawing of it, the one
@@ -16,6 +40,7 @@ export function FloorCard() {
   const editable = useSessionState(canEditPlan);
   const plan = useDocumentState((s) => s.history.present);
   const active = useActiveLevel();
+  const stairsIn = useStairsToMove(plan, shown && editable);
   // A house of one floor, where nothing can be added, has nothing to choose between.
   if (!shown || (plan.levels.length < 2 && !editable)) return null;
   const full = plan.levels.length >= LIMITS.maxLevels;
@@ -40,6 +65,14 @@ export function FloorCard() {
           );
         })}
       </div>
+      {stairsIn && (
+        <div className="floor-stairs">
+          <p>The stairs are in {stairsIn}.</p>
+          <button type="button" className="floor-add" data-tooltip="Makes space for them off the hall. The rooms upstairs may change to fit." data-tooltip-side="right" onClick={() => editor.moveStairsToHall()} data-testid="move-stairs">
+            Move them to the hall
+          </button>
+        </div>
+      )}
       {editable && (
         <button
           type="button"
