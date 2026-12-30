@@ -8,6 +8,7 @@ import { analyzeEnvelope } from "../geometry/envelope";
 import { EPS, roundToPrecision } from "../geometry/numeric";
 import { levelKeepOut, levelStairs, staircasePlan, staircasesOf, type StairPlan } from "../geometry/stairs";
 import type { Rect } from "../geometry/vector";
+import { PRIVATE_ROOMS, PRIVATE_WINDOW, windowRooms } from "../agent/windowRooms";
 import { DOOR_PRESET } from "../plan/defaults";
 import { levelView, spliceLevel } from "../plan/levels";
 import type { Id, Level, Opening, PlanDocument, Point2, Staircase } from "../plan/types";
@@ -206,6 +207,20 @@ function addMissingWindows(doc: PlanDocument, levelId: Id, prefix: string): Plan
   return next;
 }
 
+/** Bathrooms get small, high windows, centred where the one lined up over the floor below would be. */
+function keepPrivate(doc: PlanDocument, levelId: Id): PlanDocument {
+  const level = doc.levels.find((l) => l.id === levelId)!;
+  let next = doc;
+  for (const [id, roomId] of windowRooms(level)) {
+    const w = level.openings[id];
+    if (!PRIVATE_ROOMS.has(level.rooms[roomId].type) || w.width <= PRIVATE_WINDOW.max) continue;
+    const { width, height, sillHeight } = PRIVATE_WINDOW;
+    const result = applyCommand(next, { type: "updateOpening", openingId: id, changes: { offset: roundToPrecision(w.offset + (w.width - width) / 2), width, height, sillHeight, bay: null } });
+    if (result.ok) next = result.document;
+  }
+  return next;
+}
+
 /** Whether an outside wall's opening is in this room. */
 function opensInto(level: Level, o: Opening, roomId: Id): boolean {
   const axis = deriveLevelGeometry(level).axes.get(o.wallId);
@@ -260,6 +275,7 @@ function build(doc: PlanDocument, climb: Climb, plan: LayoutPlan, wasted: number
   let next: PlanDocument = spliceLevel(doc, top.id, { ...emitted.document, levels: [restored.level] });
   next = crownMaster(next, top.id);
   next = addMissingWindows(next, top.id, `${prefix}w`);
+  next = keepPrivate(next, top.id);
   const climbed = applyCommand(next, climb.command(top.id, `${prefix}stairs`));
   if (!climbed.ok) return null;
   next = climbed.document;

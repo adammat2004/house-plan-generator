@@ -10,6 +10,7 @@ import { furnitureInRoom } from "@/domain/furniture/layout";
 import { addFilledFloor, filledText, fillTopFloor, type FilledFloor } from "@/domain/design/fillFloor";
 import { movedStairsText, moveStairsToHall } from "@/domain/design/moveStairs";
 import { furnishInStyleCommands } from "@/domain/interior/furnishInStyle";
+import { changesLayout, tidyByHand } from "@/domain/agent/knockOns";
 import { newlyHidden } from "@/domain/exterior/hidden";
 import { levelKeepOut } from "@/domain/geometry/stairs";
 import { turn } from "@/domain/furniture/geometry";
@@ -604,6 +605,22 @@ export function createEditorActions({ documents, session, project }: EditorStore
     if (hidden) notify("info", hidden);
   };
 
+  /**
+   * What an edit to the layout leads to, as part of the same step: furniture
+   * it left floating or in a doorway is put right, and what it left wrong
+   * with the house is said, never refused.
+   */
+  const tidied = (after: PlanDocument) => {
+    const before = current();
+    const sameLayout = after.levels.length === before.levels.length && after.staircases === before.staircases && after.levels.every((l, i) => l.walls === before.levels[i].walls && l.vertices === before.levels[i].vertices && l.openings === before.levels[i].openings && l.rooms === before.levels[i].rooms);
+    return sameLayout ? { document: after, note: "" } : tidyByHand(before, after, `${newIdPrefix()}t`);
+  };
+  /** Says what an edit led to; what it hid outside comes first. */
+  const tellKnockOns = (before: PlanDocument, note: string) => {
+    if (note) notify("info", [newlyHidden(before, current()), note, "Undo to take it all back."].filter(Boolean).join(" "));
+    else tellHidden(before);
+  };
+
   const activeLevel = () => activeLevelOf(current(), session.getState().activeLevelId);
 
   /** Drops the selection or hover if the entity is no longer on the floor being edited, and the floor if it's gone. */
@@ -797,10 +814,11 @@ export function createEditorActions({ documents, session, project }: EditorStore
         return result;
       }
       const before = current();
-      if (result.changed && !commit(result.document)) return staged() ? STAGED : READ_ONLY;
+      const { document, note } = result.changed && changesLayout(command) ? tidied(result.document) : { document: result.document, note: "" };
+      if (result.changed && !commit(document)) return staged() ? STAGED : READ_ONLY;
       if (documents.getState().notice?.tone === "error") documents.setState({ notice: null });
-      tellHidden(before);
-      return result;
+      tellKnockOns(before, note);
+      return { ...result, document };
     },
 
     /** Several commands as one undo step: all of them, or (if one is refused) none. */
@@ -816,8 +834,11 @@ export function createEditorActions({ documents, session, project }: EditorStore
         document = result.document;
         last = result;
       }
-      if (document !== current() && !commit(document)) return staged() ? STAGED : READ_ONLY;
-      return last;
+      const before = current();
+      const { document: settled, note } = commands.some(changesLayout) ? tidied(document) : { document, note: "" };
+      if (settled !== before && !commit(settled)) return staged() ? STAGED : READ_ONLY;
+      if (note) tellKnockOns(before, note);
+      return last && last.ok ? { ...last, document: settled } : last;
     },
 
     /**
@@ -857,8 +878,9 @@ export function createEditorActions({ documents, session, project }: EditorStore
         return false;
       }
       const before = current();
-      const committed = commit(preview.document);
-      if (committed) tellHidden(before);
+      const { document, note } = tidied(preview.document);
+      const committed = commit(document);
+      if (committed) tellKnockOns(before, preview.issue ? "" : note);
       return committed;
     },
 

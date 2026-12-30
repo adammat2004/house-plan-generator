@@ -34,6 +34,6 @@ Furniture never blocks an edit in the editor (it's drawn as a problem instead). 
 
 ## Limits
 
-- Editing by hand still leaves furniture where it is, marked as a problem.
+- Editing by hand left furniture where it was. [ADR 0032](0032-edits-that-make-sense.md) changed that.
 - Furniture changes aren't checked for taste, only for walls, clearances and what goes with what.
 - Which tool the model picks, and whether it acts on `leftToPutRight`, depends on the model. The scripted tests can't show that.

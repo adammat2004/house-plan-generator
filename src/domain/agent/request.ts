@@ -61,7 +61,14 @@ export const agentRequestSchema = z.object({
   text: z.string().trim().min(1).max(1000),
   /** Earlier turns, as plain text; the plan summary is rebuilt each turn. */
   history: z
-    .array(z.object({ role: z.enum(["user", "assistant"]), text: z.string().max(2000) }))
+    .array(
+      z.object({
+        role: z.enum(["user", "assistant"]),
+        text: z.string().max(2000),
+        /** For an answer that described a change the house doesn't have: the user undid it, or it couldn't be applied. */
+        outcome: z.enum(["undone", "not-applied"]).optional(),
+      }),
+    )
     .max(20)
     .default([]),
   document: planDocumentSchema,
