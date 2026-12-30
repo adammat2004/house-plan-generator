@@ -151,7 +151,7 @@ test("a balcony is placed by clicking a lit-up wall, and a house with no upstair
   await expect(page.getByTestId("placing-note")).toContainText("one storey");
   await page.getByTestId("placing-fix").click();
   await expect(page.getByTestId("storey-count")).toHaveText("2");
-  await expect(page.getByTestId("placing-note")).toContainText("Click a green wall");
+  await expect(page.getByTestId("placing-note")).toContainText("Click the glowing wall");
   await expect(page.getByTestId("add-outside-balcony")).toHaveAttribute("aria-pressed", "true");
 
   // Escape puts it back.
@@ -171,9 +171,9 @@ test("a balcony is placed by clicking a lit-up wall, and a house with no upstair
   await page.mouse.click(at.x, at.y);
   await expect.poll(async () => (await parts(page)).map((p) => [p.kind, p.wallId])).toEqual([["balcony", front]]);
   await expect(page.getByTestId("element-balcony")).toBeVisible();
-  await expect(page.getByTestId("add-outside")).toHaveCount(0);
+  await expect(page.getByTestId("exterior-panel")).toContainText("Balcony");
 
-  // Another like it is one click away, and Back returns to everything that can be added.
+  // Another like it is one click away; calling it off leaves the house clear but for the bar.
   await page.getByTestId("add-another").click();
   await expect(page.getByTestId("placing-note")).toContainText("balcony");
   await page.getByTestId("placing-cancel").click();

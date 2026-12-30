@@ -1,14 +1,14 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { extensionParts, extensionWallIds, openWingsOf } from "@/domain/exterior/extensions";
 import { ELEMENT_LABEL, EXTERIOR_FINISH_LABEL, GROUND_LABEL, GROUND_SURFACE_LABEL, SECTION_ROOF_LABEL, WINDOW_STYLE_LABEL, WINDOW_STYLES } from "@/domain/exterior/catalog";
 import { groundsOf, groundSurface } from "@/domain/exterior/grounds";
 import { LIMITS } from "@/domain/plan/defaults";
 import { describeEntity } from "@/domain/commands";
 import type { ExteriorElement, Id, Level, NewGround, PlanDocument } from "@/domain/plan/types";
-import { Button, Segmented, SegmentedControl, Toggle } from "@/components/ui/controls";
-import { ArrowLeftIcon, ChevronDownIcon, DrawIcon, PlusIcon, TrashIcon } from "@/components/ui/icons";
+import { Button, Segmented, Toggle } from "@/components/ui/controls";
+import { ChevronDownIcon, CloseIcon, DrawIcon, HouseMark, LayersIcon, PlusIcon, TrashIcon } from "@/components/ui/icons";
 import { editor, useDocumentState, useProjectState, useSessionState } from "../../state/editor";
 import { elementName, extensionName, wingName, outsideOf, outsideWall, type OutsideWall } from "../../state/outside";
 import { activeLevelOf, workingDocument } from "../../state/stores";
@@ -26,64 +26,104 @@ import { GroundSettings } from "./GroundSettings";
 import { ExtensionSettings, WingSettings } from "./SectionSettings";
 
 /**
- * Outside's panel, beside the house. With nothing picked it's what can be
- * added and the look of the whole house, one tab each. With something
- * picked it's that thing's settings alone, and a way back. On a phone it's a
- * sheet under the house, folded to one line until it's opened; where the
- * plan is read-only it holds the house's look alone, since the rest is edits
- * to the plan.
+ * Outside's controls. On a computer the house fills the screen: one bar at
+ * the foot holds everything that can be added and the box to ask in (`ask`),
+ * and a panel floats at the right only while something is picked, or while the
+ * house's look or the list of what it has is open. On a phone it's a sheet
+ * under the house, folded to one line until it's opened; the plan is
+ * read-only there, so it holds the house's look alone.
  */
-export function ExteriorPanel() {
+export function ExteriorPanel({ ask }: { ask: ReactNode }) {
   // The plan as it is, following an extension as it's pulled or sized.
   const plan = useDocumentState(workingDocument);
   const selection = useSessionState((s) => s.selection);
   const phone = usePhoneLayout();
   const readOnly = useSessionState((s) => s.readOnly);
   const { placing } = usePlacing();
+  const drawing = useDrawing();
+  const [open, setOpen] = useState<OutsidePanel | null>(null);
+  if (phone || readOnly) return <StyleSheet />;
+  const picked = pickedSettings(plan, selection);
+  // While something is being put down, nothing lies over the house but the bar.
+  const showing = !placing && !drawing && (picked || open);
+  const close = () => {
+    editor.select(null);
+    setOpen(null);
+  };
+  const toggle = (panel: OutsidePanel) => {
+    stopPlacing();
+    setDrawing(false);
+    const shut = open === panel && !picked;
+    close();
+    if (!shut) setOpen(panel);
+  };
+  return (
+    <>
+      {showing && (
+        <aside className="side-panel exterior-panel" aria-label="Outside of your house" data-chrome="right" data-testid="exterior-panel">
+          <button type="button" className="panel-back" onClick={close} data-testid="outside-back">
+            <CloseIcon width={16} height={16} /> Close
+          </button>
+          {picked ? picked.settings : open === "style" ? <HouseStyle /> : <OutsideList plan={plan} />}
+        </aside>
+      )}
+      <section className="outside-dock floating" aria-label="Add to your house" data-chrome="bottom" data-testid="add-outside">
+        <div className="dock-parts">
+          <div className="add-tiles" role="group" aria-label="Pick something, then click where you want it">
+            {TILES.map((t) => (
+              <AddTile key={t.kind} {...t} />
+            ))}
+          </div>
+          <Storeys storeys={plan.levels.length} />
+        </div>
+        <div className="dock-foot">
+          <div className="dock-ask">{ask}</div>
+          <div className="dock-more">
+            <button
+              type="button"
+              className={drawing ? "is-active" : undefined}
+              aria-pressed={drawing}
+              data-tooltip="Mark a spot on a wall, then choose what goes there"
+              data-tooltip-side="top"
+              onClick={() => {
+                stopPlacing();
+                setDrawing(!drawing);
+              }}
+              data-testid="draw-on-house"
+            >
+              <DrawIcon width={18} height={18} /> Draw
+            </button>
+            <button type="button" className={open === "style" && showing && !picked ? "is-active" : undefined} aria-pressed={open === "style" && !picked} onClick={() => toggle("style")} data-testid="outside-tab-style">
+              <HouseMark width={18} height={18} /> Style
+            </button>
+            <button type="button" className={open === "list" && showing && !picked ? "is-active" : undefined} aria-pressed={open === "list" && !picked} onClick={() => toggle("list")} data-tooltip="Everything on the house" data-tooltip-side="top" data-testid="outside-tab-list">
+              <LayersIcon width={18} height={18} /> List
+            </button>
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}
+
+/** What the panel at the right can hold with nothing picked: the look of the whole house, or a list of everything on it. */
+type OutsidePanel = "style" | "list";
+
+/** A phone's sheet: the house's look, folded to a line until it's opened. */
+function StyleSheet() {
+  const phone = usePhoneLayout();
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<"add" | "style">("add");
-  const picked = readOnly ? null : pickedSettings(plan, selection);
-  // While something is being put down, a phone's sheet leaves the house clear.
-  const showing = !phone || (open && !placing);
+  const showing = !phone || open;
   return (
     <aside className={`side-panel exterior-panel${phone ? " is-sheet" : ""}`} aria-label="Outside of your house" data-testid="exterior-panel">
       {phone && (
         <button type="button" className="sheet-toggle" aria-expanded={showing} onClick={() => setOpen(!open)} data-testid="exterior-sheet-toggle">
-          <strong>{picked?.title ?? (readOnly ? "Style" : "Add and style")}</strong>
+          <strong>Style</strong>
           <span className="tree-meta">{showing ? "Close" : "Open"}</span>
           <ChevronDownIcon width={18} height={18} />
         </button>
       )}
-      {showing &&
-        (picked ? (
-          <>
-            <button type="button" className="panel-back" onClick={() => editor.select(null)} data-testid="outside-back">
-              <ArrowLeftIcon width={16} height={16} /> Whole house
-            </button>
-            {picked.settings}
-          </>
-        ) : readOnly ? (
-          <HouseStyle />
-        ) : (
-          <>
-            <div className="outside-tabs">
-              <SegmentedControl
-                label="Outside of your house"
-                value={tab}
-                options={[
-                  { value: "add", label: "Add" },
-                  { value: "style", label: "Style" },
-                ]}
-                onChange={(t) => {
-                  stopPlacing();
-                  setTab(t);
-                }}
-                testIdPrefix="outside-tab"
-              />
-            </div>
-            {tab === "add" ? <AddPanel plan={plan} /> : <HouseStyle />}
-          </>
-        ))}
+      {showing && <HouseStyle />}
     </aside>
   );
 }
@@ -131,87 +171,37 @@ function pickedSettings(plan: PlanDocument, selection: { kind: string; id: Id } 
 
 type Tile = { kind: AddKind; label: string };
 
-const GROUPS: ReadonlyArray<{ title: string; tiles: readonly Tile[] }> = [
-  {
-    title: "On the house",
-    tiles: [
-      { kind: "window", label: "Window" },
-      { kind: "door", label: "Door" },
-      { kind: "balcony", label: ELEMENT_LABEL.balcony },
-      { kind: "porch", label: ELEMENT_LABEL.porch },
-      { kind: "dormer", label: ELEMENT_LABEL.dormer },
-      { kind: "chimney", label: ELEMENT_LABEL.chimney },
-    ],
-  },
-  {
-    title: "More space",
-    tiles: [
-      { kind: "extension", label: "Extension" },
-      { kind: "garage", label: GROUND_LABEL.garage },
-    ],
-  },
-  {
-    title: "In the garden",
-    tiles: [
-      { kind: "patio", label: GROUND_LABEL.patio },
-      { kind: "driveway", label: GROUND_LABEL.driveway },
-    ],
-  },
+/** What can be added: on the house, then more space, then the garden. */
+const TILES: readonly Tile[] = [
+  { kind: "window", label: "Window" },
+  { kind: "door", label: "Door" },
+  { kind: "balcony", label: ELEMENT_LABEL.balcony },
+  { kind: "porch", label: ELEMENT_LABEL.porch },
+  { kind: "dormer", label: ELEMENT_LABEL.dormer },
+  { kind: "chimney", label: ELEMENT_LABEL.chimney },
+  { kind: "extension", label: "Extension" },
+  { kind: "garage", label: GROUND_LABEL.garage },
+  { kind: "patio", label: GROUND_LABEL.patio },
+  { kind: "driveway", label: GROUND_LABEL.driveway },
 ];
 
-/** What can be added: pick one, then click where it goes. Then the storeys, a pen to mark a spot, and everything the house has already. */
-function AddPanel({ plan }: { plan: PlanDocument }) {
-  const drawing = useDrawing();
-  const storeys = plan.levels.length;
+function Storeys({ storeys }: { storeys: number }) {
   const say = (why: string | null) => void (why && editor.notify("info", why));
   return (
-    <section className="panel-section add-outside" data-testid="add-outside">
-      <div>
-        <h2 className="panel-title">Add to your house</h2>
-        <p className="field-hint">Pick something, then click where you want it.</p>
+    <div className="storeys" role="group" aria-label="Storeys" data-testid="storeys">
+      <div className="storeys-stepper">
+        <button type="button" aria-label="Take the top storey off" disabled={storeys < 2} onClick={() => say(removeStorey())} data-testid="storey-remove">
+          −
+        </button>
+        <output aria-live="polite" data-testid="storey-count">
+          {storeys}
+        </output>
+        <button type="button" aria-label="Add a storey" disabled={storeys >= LIMITS.maxLevels} onClick={() => say(addStorey())} data-testid="storey-add">
+          +
+        </button>
       </div>
-      {GROUPS.map((g) => (
-        <div className="panel-group" key={g.title}>
-          <h3 className="detail-heading">{g.title}</h3>
-          <div className="add-tiles">
-            {g.tiles.map((t) => (
-              <AddTile key={t.kind} {...t} />
-            ))}
-          </div>
-        </div>
-      ))}
-      <div className="storeys" role="group" aria-label="Storeys" data-testid="storeys">
-        <h3 className="detail-heading">Storeys</h3>
-        <div className="storeys-stepper">
-          <button type="button" aria-label="Take the top storey off" disabled={storeys < 2} onClick={() => say(removeStorey())} data-testid="storey-remove">
-            −
-          </button>
-          <output aria-live="polite" data-testid="storey-count">
-            {storeys}
-          </output>
-          <button type="button" aria-label="Add a storey" disabled={storeys >= LIMITS.maxLevels} onClick={() => say(addStorey())} data-testid="storey-add">
-            +
-          </button>
-        </div>
-      </div>
-      <button
-        type="button"
-        className={`draw-part${drawing ? " is-active" : ""}`}
-        aria-pressed={drawing}
-        onClick={() => {
-          stopPlacing();
-          setDrawing(!drawing);
-        }}
-        data-testid="draw-on-house"
-      >
-        <DrawIcon width={20} height={20} />
-        <span>
-          <strong>Draw it on the house</strong>
-          <small>Mark a spot, then choose what goes there or ask for it</small>
-        </span>
-      </button>
-      <OutsideList plan={plan} />
-    </section>
+      <span aria-hidden>Storeys</span>
+    </div>
   );
 }
 
@@ -284,10 +274,8 @@ function OutsideList({ plan }: { plan: PlanDocument }) {
     return f ? EXTERIOR_FINISH_LABEL[f] : houseFinish ? EXTERIOR_FINISH_LABEL[houseFinish] : "";
   };
   return (
-    <details className="outside-tree" data-testid="outside-list">
-      <summary>
-        Everything on the house <ChevronDownIcon width={16} height={16} />
-      </summary>
+    <section className="panel-section outside-tree" data-testid="outside-list">
+      <h2 className="panel-title">On the house</h2>
       <ul>
         {floors.map((floor) => (
           <li key={floor.level.id}>
@@ -359,7 +347,7 @@ function OutsideList({ plan }: { plan: PlanDocument }) {
         ))}
         <GardenRows level={ground} />
       </ul>
-    </details>
+    </section>
   );
 }
 

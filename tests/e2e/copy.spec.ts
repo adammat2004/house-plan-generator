@@ -49,7 +49,7 @@ test("no vendor names or setup notes on any step", async ({ page }) => {
   await expectCleanCopy(page, "Refine, after asking for a change");
 
   await page.getByTestId("mode-exterior").click();
-  await expect(page.getByTestId("exterior-panel")).toBeVisible();
+  await expect(page.getByTestId("add-outside")).toBeVisible();
   await expectCleanCopy(page, "Outside, adding");
   await page.getByTestId("outside-tab-style").click();
   await expectCleanCopy(page, "Outside, style");

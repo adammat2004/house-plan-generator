@@ -1,4 +1,4 @@
-import { COLOR } from "@/design/tokens";
+import { COLOR, FALLBACK_DISPLAY } from "@/design/tokens";
 import { PLAN_THEME as T } from "./konva/theme";
 
 /**
@@ -6,6 +6,9 @@ import { PLAN_THEME as T } from "./konva/theme";
  * garden, as captured from the stage, laid on a page with a title block and
  * a scale bar along the bottom. Everything is in the plan picture's own pixels.
  */
+
+/** The title block, white like the page it may be printed on. */
+const PAGE = "#ffffff";
 
 const BAR_LENGTHS = [1, 2, 5, 10, 20, 50, 100];
 
@@ -15,14 +18,14 @@ export function scaleBarLength(metresPerPixel: number, target: number): number {
   return BAR_LENGTHS.reduce((best, l) => (Math.abs(Math.log(l / want)) < Math.abs(Math.log(best / want)) ? l : best));
 }
 
-let serif: string | null = null;
+let titleFace: string | null = null;
 
-/** The title face (DM Serif Display), from the --font-serif token once it's on the page. */
-function serifFont(): string {
-  if (serif) return serif;
-  const value = typeof document === "undefined" ? "" : getComputedStyle(document.documentElement).getPropertyValue("--font-serif").trim();
-  serif = value || "Georgia, serif";
-  return serif;
+/** The title face (Sora), from the --font-display token once it's on the page. */
+function titleFont(): string {
+  if (titleFace) return titleFace;
+  const value = typeof document === "undefined" ? "" : getComputedStyle(document.documentElement).getPropertyValue("--font-display").trim();
+  titleFace = value || FALLBACK_DISPLAY;
+  return titleFace;
 }
 
 export interface PresentationInfo {
@@ -66,24 +69,24 @@ export function composePresentation(image: Picture, info: PresentationInfo, hous
   canvas.height = H + band;
   const g = canvas.getContext("2d");
   if (!g) return null;
-  g.fillStyle = COLOR.canvas;
+  g.fillStyle = T.paper;
   g.fillRect(0, 0, W, H + band);
   if (house && layout) g.drawImage(house, layout.house.x, layout.house.y, layout.house.width, layout.house.height);
   g.drawImage(image, layout?.plan.x ?? 0, layout?.plan.y ?? 0);
 
-  g.fillStyle = COLOR.surface;
+  g.fillStyle = PAGE;
   g.fillRect(0, H, W, band);
-  g.fillStyle = COLOR.line;
+  g.fillStyle = "#e2d9d0";
   g.fillRect(0, H, W, Math.max(1, Math.round(u)));
 
   const pad = 32 * u;
   const room = W - 2 * pad - 260 * u;
   g.textBaseline = "alphabetic";
   g.textAlign = "left";
-  g.fillStyle = COLOR.ink;
-  g.font = `400 ${30 * u}px ${serifFont()}`;
+  g.fillStyle = COLOR["plan-ink"];
+  g.font = `600 ${28 * u}px ${titleFont()}`;
   g.fillText(info.title, pad, H + 50 * u, room);
-  g.fillStyle = COLOR["ink-2"];
+  g.fillStyle = COLOR["plan-ink-2"];
   g.font = `400 ${15 * u}px ${T.fontFamily}`;
   g.fillText(info.subtitle, pad, H + 78 * u, room);
 
@@ -95,13 +98,13 @@ export function composePresentation(image: Picture, info: PresentationInfo, hous
   const y = H + 40 * u;
   const h = 8 * u;
   for (let i = 0; i < 5; i++) {
-    g.fillStyle = i % 2 ? COLOR.surface : COLOR.ink;
+    g.fillStyle = i % 2 ? PAGE : COLOR["plan-ink"];
     g.fillRect(x0 + (length / 5) * i, y, length / 5, h);
   }
-  g.strokeStyle = COLOR.ink;
+  g.strokeStyle = COLOR["plan-ink"];
   g.lineWidth = Math.max(1, u);
   g.strokeRect(x0, y, length, h);
-  g.fillStyle = COLOR["ink-2"];
+  g.fillStyle = COLOR["plan-ink-2"];
   g.font = `500 ${12 * u}px ${T.fontFamily}`;
   g.textAlign = "left";
   g.fillText("0", x0, y + h + 18 * u);

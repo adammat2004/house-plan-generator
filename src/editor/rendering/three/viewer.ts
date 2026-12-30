@@ -11,7 +11,7 @@ import { ELEMENT_LIMITS, EXTENSION_LIMITS } from "@/domain/exterior/catalog";
 import type { Ground as GardenItem, ElementKind, GroundKind, Level, NewGround, Opening } from "@/domain/plan/types";
 import { effectiveRoofPitch } from "@/domain/project/exterior";
 import type { Appearance } from "@/domain/project/schema";
-import { PLAN_THEME } from "../konva/theme";
+import { COLOR } from "@/design/tokens";
 import { buildBuildingModel } from "./buildingModel";
 import { alongWall, facePoint, isOpeningKind, nearestWall, offsetFor, OPENING_SIZE, outsideAxes, outwardOf, STEP, wallAngle, type OpeningSize, type PartKind, type Spot } from "./elementPlacement";
 import { extensionFrame, extensionPoint, handledExtension, houseAxes, movedTo, nearEdge, newExtensionWidth, resized, type Grip, type Handled, type Travel } from "./extensionDrag";
@@ -193,7 +193,8 @@ interface ExtensionDrag {
   holder: HTMLElement;
 }
 
-const OK_COLOUR = PLAN_THEME.accent;
+/** The apricot glow on whatever can take what's in hand. */
+const OK_COLOUR = COLOR.accent;
 const BAD_COLOUR = "#c2462f";
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -238,7 +239,9 @@ export class HouseViewer {
   private readonly outline = new THREE.Box3Helper(new THREE.Box3(), OK_COLOUR);
   /** The walls lit up while something new waits to be put on one. */
   private readonly targets = new THREE.Group();
-  private readonly targetMaterial = new THREE.MeshBasicMaterial({ color: OK_COLOUR, transparent: true, opacity: 0.38, depthWrite: false, side: THREE.DoubleSide });
+  private readonly targetMaterial = new THREE.MeshBasicMaterial({ color: OK_COLOUR, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide });
+  /** A pale edge round each, so they stand out from a wall of any colour. */
+  private readonly targetEdge = new THREE.LineBasicMaterial({ color: "#ffffff" });
   /** The camera on its way round to somewhere, and what to do once it's there. */
   private glide: { from: THREE.Spherical; to: THREE.Spherical; at: THREE.Vector3; target: THREE.Vector3; start: number } | null = null;
   private readonly ghost = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: OK_COLOUR, transparent: true, opacity: 0.35, depthWrite: false }));
@@ -343,11 +346,11 @@ export class HouseViewer {
   }
 
   /** Widths covered by panels on the left and right; the view is centred in what's left. */
-  private insets = { left: 0, right: 0 };
+  private insets = { left: 0, right: 0, top: 0, bottom: 0 };
 
-  setInsets(left: number, right: number) {
-    if (left === this.insets.left && right === this.insets.right) return;
-    this.insets = { left, right };
+  setInsets(left: number, right: number, top = 0, bottom = 0) {
+    if (left === this.insets.left && right === this.insets.right && top === this.insets.top && bottom === this.insets.bottom) return;
+    this.insets = { left, right, top, bottom };
     this.resize();
   }
 
@@ -358,9 +361,10 @@ export class HouseViewer {
     this.held.frames = 0;
     this.labelRenderer.setSize(w, h);
     this.camera.aspect = w / h;
-    // Shift the picture left by half the covered width so the house sits in the visible part.
+    // Shift the picture left by half the covered width, and up by half the covered height, so the house sits in the visible part.
     const shift = Math.max(-w / 4, Math.min((this.insets.right - this.insets.left) / 2, w / 4));
-    if (shift !== 0) this.camera.setViewOffset(w, h, shift, 0, w, h);
+    const lift = Math.max(-h / 4, Math.min((this.insets.bottom - this.insets.top) / 2, h / 4));
+    if (shift !== 0 || lift !== 0) this.camera.setViewOffset(w, h, shift, lift, w, h);
     else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
   }
@@ -499,7 +503,7 @@ export class HouseViewer {
   private showTargets() {
     for (const child of [...this.targets.children]) {
       this.targets.remove(child);
-      (child as THREE.Mesh).geometry.dispose();
+      child.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
     }
     this.held.frames = 0;
     if (!this.state?.placing) return;
@@ -512,6 +516,7 @@ export class HouseViewer {
       const face = facePoint(axis, axis.length / 2);
       mesh.position.set(face.x + out.x * 0.05, level.elevation + axis.wall.height / 2, -(face.y + out.y * 0.05));
       mesh.rotation.y = wallAngle(axis);
+      mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), this.targetEdge));
       this.targets.add(mesh);
     }
   }
@@ -552,7 +557,7 @@ export class HouseViewer {
       const material = mesh.material as THREE.MeshStandardMaterial;
       // Standing in it there's no telling it apart to do, and the tint would spoil its floor.
       const selected = mesh.userData.roomId === id && this.mode !== "interior" && this.mode !== "walk";
-      material.emissive.set(selected ? PLAN_THEME.accent : "#000000");
+      material.emissive.set(selected ? COLOR.accent : "#000000");
       material.emissiveIntensity = selected ? 0.35 : 0;
     }
   }
@@ -637,6 +642,13 @@ export class HouseViewer {
       };
   }
 
+  /** Further back from a view of the whole house by as much as the bars over and under it cover, so it fits between them. */
+  private clearOfBars({ position, target }: { position: THREE.Vector3; target: THREE.Vector3 }) {
+    const h = Math.max(this.container.clientHeight, 1);
+    const k = Math.min(h / Math.max(h - this.insets.top - this.insets.bottom, h / 2), 1.6);
+    return { position: position.clone().sub(target).multiplyScalar(k).add(target), target };
+  }
+
   /** Walks the camera round to look at `target` from `position`: at once for anyone who'd rather nothing moved. */
   private glideTo(position: THREE.Vector3, target: THREE.Vector3) {
     const from = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(this.controls.target));
@@ -685,7 +697,7 @@ export class HouseViewer {
     const at = this.wallAxis(walls[0]);
     if (!at) return;
     const out = outwardOf(at.axis);
-    const { position, target } = this.squarePose([out.x, out.y]);
+    const { position, target } = this.clearOfBars(this.squarePose([out.x, out.y]));
     // From a little to one side and above, where what stands out from a wall shows.
     const from = position.sub(target).applyAxisAngle(UP, 0.35);
     from.y += from.length() * 0.18;
@@ -696,7 +708,8 @@ export class HouseViewer {
     this.mode = mode;
     this.glide = null;
     // Wider lens inside, as a person would see the room.
-    const { position, target, fov } = this.pose(mode === "pan" ? "orbit" : mode, roomId);
+    const { fov, ...pose } = this.pose(mode === "pan" ? "orbit" : mode, roomId);
+    const { position, target } = mode === "interior" || mode === "walk" ? pose : this.clearOfBars(pose);
     this.camera.fov = mode === "interior" ? Math.max(48, Math.min(68, fov ?? 68)) : mode === "walk" ? 68 : 45;
     this.camera.updateProjectionMatrix();
     this.camera.position.copy(position);
@@ -1814,8 +1827,9 @@ export class HouseViewer {
     window.removeEventListener("keydown", this.escapeDrag, true);
     this.overlay.dispose();
     this.outline.dispose();
-    for (const child of this.targets.children) (child as THREE.Mesh).geometry.dispose();
+    this.targets.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
     this.targetMaterial.dispose();
+    this.targetEdge.dispose();
     this.ghost.geometry.dispose();
     (this.ghost.material as THREE.Material).dispose();
     for (const old of [...this.stale.splice(0), this.house]) clearGroup(old, this.textures);

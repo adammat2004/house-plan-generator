@@ -5,12 +5,10 @@
  * src/design/tokens.ts (a test keeps the two in step).
  */
 :root {
-  /* Type. next/font sets --font-inter, --font-dm-serif-display and --font-dm-serif-text on <html>. */
+  /* Type. next/font sets --font-inter and --font-sora on <html>. */
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  /* Titles of 24px and up. */
-  --font-serif: var(--font-dm-serif-display), Georgia, serif;
-  /* Serif at small sizes: plan labels and card titles. */
-  --font-serif-text: var(--font-dm-serif-text), Georgia, serif;
+  /* Titles, buttons, tabs and room names. */
+  --font-display: var(--font-sora), ui-sans-serif, system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --fs-display-xl: 56px;
   --fs-display-l: 40px;
@@ -22,53 +20,65 @@
   --fs-caption: 12px;
 
   /* Colour. */
-  --bg: #f8f7f3;
-  --canvas: #f2f0ea;
-  --surface: #ffffff;
-  --surface-2: #f4f3ef;
-  --surface-3: #ecebe5;
-  --line: #e6e3db;
-  --line-strong: #d4d0c6;
-  /* One warm ink: text, walls and the primary button. */
-  --ink: #1c1a17;
-  --ink-2: #57524a;
-  --ink-3: #6b665e;
-  --ink-disabled: #a8a39a;
-  --on-brand: #ffffff;
-  --brand: #1c1a17;
-  --brand-hover: #3a3733;
-  --brand-soft: #efece6;
-  --accent: #2f6f5e;
-  --accent-ink: #245848;
-  --accent-soft: #e5efeb;
-  --accent-line: #c5dcd4;
+  --bg: #2b2148;
+  --canvas: #3a2d57;
+  --surface: #1d162f;
+  --surface-2: #2a2042;
+  --surface-3: #3a2d55;
+  /* Under a plan's picture and in a saved one: a plan is always drawn on pale paper there. */
+  --paper: #f6f1ea;
+  --line: #3f3259;
+  --line-strong: #5b4a78;
+  /* Text on the dark panels; the primary button is white. */
+  --ink: #f9f4fb;
+  --ink-2: #d2c7dd;
+  --ink-3: #b3a5c4;
+  --ink-disabled: #7d7092;
+  --on-brand: #1c1430;
+  --brand: #ffffff;
+  --brand-hover: #f3e3e8;
+  --brand-soft: #3a2d55;
+  --accent: #ffb08c;
+  --accent-ink: #ffc3a6;
+  --accent-soft: #4b3049;
+  --accent-line: #9a6467;
   /* Handles and measurements on what's being resized in 3D: a blue nothing in the scene has. */
-  --handle: #2b7bf3;
-  --accent-ring: rgba(47, 111, 94, 0.22);
-  --danger: #b8432f;
-  --danger-soft: #f6e3df;
-  --danger-line: #e9c4bb;
-  --danger-ink: #86301f;
-  --warning: #9a5a10;
-  --warning-soft: #fbf5ea;
-  --warning-line: #eedcbc;
-  --warning-ink: #6b4a12;
+  --handle: #4fa3ff;
+  --accent-ring: rgba(255, 176, 140, 0.32);
+  --danger: #ff8f86;
+  --danger-soft: #4c2338;
+  --danger-line: #8a4152;
+  --danger-ink: #ffb9b3;
+  --warning: #f7c46c;
+  --warning-soft: #43321f;
+  --warning-line: #7b5f35;
+  --warning-ink: #fbdca6;
   /* Behind photos and 3D stills while they load. */
-  --media: #e7e0d2;
-  /* The 3D scene's daylight sky, also shown before it draws. */
-  --sky: #e9eef1;
-  --scrim: rgba(28, 26, 23, 0.24);
-  --scrim-strong: rgba(22, 20, 18, 0.82);
+  --media: #4b3b66;
+  /* The middle of the evening sky, shown before the 3D scene draws. */
+  --sky: #8a4f7d;
+  --scrim: rgba(16, 10, 30, 0.56);
+  --scrim-strong: rgba(12, 8, 24, 0.88);
   /* Labels and controls over pictures. */
-  --glass: rgba(255, 255, 255, 0.92);
+  --glass: rgba(24, 18, 38, 0.88);
+  /* The evening sky, top to horizon: behind Home and Outside. */
+  --dusk-top: #2b2350;
+  --dusk-mid: #8a4f7d;
+  --dusk-low: #f0966f;
+  --dusk: linear-gradient(180deg, var(--dusk-top) 0%, var(--dusk-mid) 55%, var(--dusk-low) 100%);
+  /* What's selected or being drawn on a plan's pale rooms, where the apricot accent would be lost. */
+  --plan-accent: #c9471a;
+  --plan-ink: #1c1430;
+  --plan-ink-2: #55496b;
   /* Drafting grid on plan paper. */
-  --grid-line: rgba(28, 26, 23, 0.05);
-  /* Dots on the 2D Plan's paper. */
-  --grid-dot: #d6dbcc;
+  --grid-line: rgba(255, 255, 255, 0.05);
+  --paper-line: rgba(28, 20, 48, 0.05);
+  /* Dots on the canvas a plan stands on. */
+  --grid-dot: #54457a;
   /*
    * Room colours on the schematic plan, by room type (roomColour() in
    * src/design/roomColours.ts). Related types share a hue and differ in
-   * lightness; never green, which means selection.
+   * lightness; never a strong orange, which means selection.
    */
   --room-paper: #f7f4ec;
   --room-living: #f0dfc4;
@@ -99,13 +109,13 @@
   /* Shape and depth. */
   --r-xs: 3px;
   --r-sm: 6px;
-  --r-md: 8px;
-  --r-lg: 14px;
-  --r-xl: 20px;
+  --r-md: 10px;
+  --r-lg: 18px;
+  --r-xl: 24px;
   --r-pill: 999px;
-  --shadow-1: 0 1px 2px rgba(40, 34, 20, 0.06);
-  --shadow-2: 0 1px 2px rgba(40, 34, 20, 0.05), 0 8px 24px rgba(40, 34, 20, 0.08);
-  --shadow-3: 0 2px 4px rgba(40, 34, 20, 0.06), 0 16px 40px rgba(40, 34, 20, 0.14);
+  --shadow-1: 0 1px 2px rgba(10, 6, 24, 0.3);
+  --shadow-2: 0 2px 4px rgba(10, 6, 24, 0.22), 0 12px 32px rgba(10, 6, 24, 0.32);
+  --shadow-3: 0 2px 6px rgba(10, 6, 24, 0.28), 0 20px 56px rgba(10, 6, 24, 0.48);
 
   /* Layers. */
   --z-chrome: 10;
@@ -124,7 +134,7 @@
   /* Space between the canvas edge and floating panels. */
   --gutter: var(--space-6);
 
-  color-scheme: light;
+  color-scheme: dark;
 }
 
 @media (prefers-reduced-motion: reduce) {

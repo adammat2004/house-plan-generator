@@ -29,8 +29,9 @@ export interface TopBarActions {
  * is the only navigation outside Layout's own pages.
  */
 export function TopBar(actions: TopBarActions) {
+  const outside = useSessionState((s) => s.mode === "exterior");
   return (
-    <header className="top-bar">
+    <header className="top-bar" data-chrome={outside ? "top" : undefined}>
       <div className="top-bar-start">
         <Link href="/" className="brand" aria-label="All projects" data-tooltip="All projects" data-tooltip-side="bottom" data-testid="home-link">
           <Logo size={30} />

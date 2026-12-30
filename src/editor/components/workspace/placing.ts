@@ -196,7 +196,7 @@ export function placeAt(x: number, y: number) {
   const why = !over
     ? isGardenKind(kind)
       ? "Click in the garden, on the ground."
-      : "Click on one of the green walls."
+      : "Click on one of the glowing walls."
     : (over.problem ??
       (over.ground
         ? commitPart({ kind: "addGround", ground: over.ground })

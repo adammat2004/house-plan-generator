@@ -60,6 +60,7 @@ export default function ThreeView({ active }: { active: boolean }) {
   const interiorRoomId = useSessionState((s) => s.view3d.interiorRoomId);
   const panelOpen = useSessionState((s) => s.view3d.panelOpen);
   const phone = usePhoneLayout();
+  const outside = useSessionState((s) => s.mode === "exterior");
   // What a screen reader hears instead of the picture.
   const summary = useDocumentState((s) => {
     const a = assessHouse(s.history.present);
@@ -163,12 +164,20 @@ export default function ThreeView({ active }: { active: boolean }) {
   }, [active]);
 
   useEffect(() => {
+    if (!outside || phone) return;
+    // The house fills the screen: it's centred between the bar over it and the one under it, before the camera is placed.
+    const height = (selector: string) => document.querySelector<HTMLElement>(selector)?.getBoundingClientRect().height ?? 0;
+    viewer.current?.setInsets(0, 0, height(".top-bar"), height("[data-testid=add-outside]"));
+  }, [outside, phone]);
+
+  useEffect(() => {
     viewer.current?.setCamera(camera, interiorRoomId);
   }, [camera, cameraKey, interiorRoomId]);
 
   useEffect(() => {
     // The settings panel floats over the left of the view: keep the house clear of it, measured as laid out
     // (its right edge plus the gutter). On phones it sits along the bottom instead.
+    if (outside && !phone) return;
     if (!panelOpen || phone) {
       viewer.current?.setInsets(0, 0);
       return;
@@ -181,7 +190,7 @@ export default function ThreeView({ active }: { active: boolean }) {
       viewer.current?.setInsets(box && edge && edge.width ? Math.max(0, edge.right - box.left + gutter) : 0, 0);
     });
     return () => cancelAnimationFrame(frame);
-  }, [panelOpen, phone]);
+  }, [panelOpen, phone, outside]);
 
   if (failed) {
     return (
