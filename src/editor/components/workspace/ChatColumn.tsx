@@ -45,13 +45,13 @@ const PHOTO_REQUEST: Record<Mode, string> = {
 };
 
 /**
- * Where a message goes: straight to the open plan in Edit plan; from any
+ * Where a message goes: straight to the open plan in Floor plan; from any
  * other step, to the plan in focus, which opens in Edit plan first; nowhere
  * until there are layouts to change, or when the plan is read-only.
  */
 type Reach = "open" | "opens" | "none";
 
-/** Sends a message, opening the plan in Edit plan first when it isn't open, so the change happens where it can be seen. */
+/** Sends a message, opening the floor plan first when it isn't open, so the change happens where it can be seen. */
 function sendFrom(reach: Reach, send: (text: string, photo?: AgentPhoto) => void) {
   return (text: string, photo?: AgentPhoto) => {
     if (reach === "opens") goToStep("refine");
@@ -96,7 +96,6 @@ export function ChatColumn() {
           <SparkleIcon width={18} height={18} /> Design with AI
         </h2>
         <span className="chat-header-end">
-          <span className="chat-mode">{mode === "plan" ? "Plan" : mode === "exterior" ? "Exterior" : "Interior"}</span>
           <IconButton label="Fold the chat away" onClick={() => setFolded(true)} data-testid="fold-chat">
             <ChevronLeftIcon width={18} height={18} />
           </IconButton>
@@ -157,7 +156,7 @@ function QuickChat({ mode, reach }: { mode: Mode; reach: Reach }) {
           <p>
             <WarningIcon width={16} height={16} /> The AI assistant isn&apos;t set up, so this is the built-in quick chat.
           </p>
-          <p className="ai-note">It can change rooms on the plan. Exterior and interior changes need the assistant.</p>
+          <p className="ai-note">It can change rooms on the plan. Changes to the outside and inside need the assistant.</p>
         </div>
         <Opening />
         {reach !== "open" && <NeedsPlan reach={reach} />}
@@ -191,7 +190,7 @@ function Opening() {
   if (!opening || opening.projectId !== id) return null;
   return (
     <div className="assistant-unavailable" data-testid="chat-opening">
-      <p>{opening.text} You can change the rooms under Plan.</p>
+      <p>{opening.text} You can change the rooms in Layout.</p>
     </div>
   );
 }
@@ -204,7 +203,7 @@ function NeedsPlan({ reach }: { reach: Reach }) {
     return (
       <div className="assistant-unavailable" data-testid="assistant-step-note">
         <p>Ask me for a change from here.</p>
-        <p className="ai-note">I&apos;ll open {label ? `“${label}”` : "the plan"} in Edit plan and change it there, so you can see what I did.</p>
+        <p className="ai-note">I&apos;ll open {label ? `“${label}”` : "the plan"} in Floor plan and change it there, so you can see what I did.</p>
       </div>
     );
   }

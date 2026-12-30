@@ -66,7 +66,7 @@ export function moveDormerIntoView(element: Pick<ExteriorElement, "id" | "width"
 }
 
 /** An outside wall's own facing, and the porches, chimneys, dormers and balconies on it. */
-export function WallExterior({ level, wallId, ground, top, picked = null, onPick }: { level: Level; wallId: Id; ground: boolean; top: boolean; picked?: Id | null; onPick?: (elementId: Id) => void }) {
+export function WallExterior({ level, wallId, ground, top, onPick }: { level: Level; wallId: Id; ground: boolean; top: boolean; onPick?: (elementId: Id) => void }) {
   const wall = level.walls[wallId];
   const appearance = useProjectState((p) => p.appearance);
   const pitched = appearance?.roofForm === "hipped" || appearance?.roofForm === "gabled";
@@ -120,9 +120,16 @@ export function WallExterior({ level, wallId, ground, top, picked = null, onPick
       </Section>
       {(kinds.length > 0 || elements.length > 0) && (
         <Section title="On this wall">
-          {elements.map((e) => (
-            <ElementRow key={e.id} element={e} picked={picked === e.id} onPick={onPick} />
-          ))}
+          {elements.map((e) =>
+            onPick ? (
+              <button key={e.id} type="button" className="tree-row" onClick={() => onPick(e.id)} data-testid={`element-${e.kind}`}>
+                <span>{ELEMENT_LABEL[e.kind]}</span>
+                <span className="tree-meta">{e.width.toFixed(1)} m wide</span>
+              </button>
+            ) : (
+              <ElementSettings key={e.id} element={e} titled />
+            ),
+          )}
           {kinds.length > 0 && (
             <div className="button-row">
               {kinds.map((k) => (
@@ -139,23 +146,23 @@ export function WallExterior({ level, wallId, ground, top, picked = null, onPick
   );
 }
 
-function ElementRow({ element, picked, onPick }: { element: ExteriorElement; picked: boolean; onPick?: (elementId: Id) => void }) {
+/** The settings of one porch, chimney, dormer or balcony; `titled` where it's one of several. */
+export function ElementSettings({ element, titled = false }: { element: ExteriorElement; titled?: boolean }) {
   const hidden = element.kind === "dormer" && !dormerShowsAt(element);
   const update = (changes: ElementChanges) => changeElement(element.id, changes) ?? true;
+  const remove = (
+    <Button variant="danger-ghost" onClick={() => run({ type: "deleteElement", elementId: element.id })} data-testid="delete-element">
+      <TrashIcon width={16} height={16} /> Remove
+    </Button>
+  );
   return (
-    <div className={`element-row${picked ? " is-picked" : ""}`} data-testid={`element-${element.kind}`} aria-current={picked || undefined}>
-      <div className="rear-row">
-        {onPick ? (
-          <button type="button" className="element-name" onClick={() => onPick(element.id)}>
-            {ELEMENT_LABEL[element.kind]}
-          </button>
-        ) : (
+    <div className="element-row" data-testid={`element-${element.kind}`}>
+      {titled && (
+        <div className="rear-row">
           <strong>{ELEMENT_LABEL[element.kind]}</strong>
-        )}
-        <Button variant="danger-ghost" onClick={() => run({ type: "deleteElement", elementId: element.id })} data-testid="delete-element">
-          <TrashIcon width={16} height={16} /> Remove
-        </Button>
-      </div>
+          {remove}
+        </div>
+      )}
       {hidden && <p className="field-hint">It doesn&apos;t show here: there&apos;s no roof slope above this wall to hold it. Move it, or change the roof.</p>}
       {hidden && (
         <Button
@@ -172,7 +179,7 @@ function ElementRow({ element, picked, onPick }: { element: ExteriorElement; pic
         <NumberField label="Width" value={element.width} {...MM_FIELD} onCommit={(width) => update({ width })} />
         {"depth" in element && <NumberField label="Depth" value={element.depth} {...MM_FIELD} onCommit={(depth) => update({ depth })} />}
       </div>
-      <NumberField label="From wall start" value={element.offset} {...MM_FIELD} onCommit={(offset) => update({ offset })} />
+      <NumberField label="From the corner" value={element.offset} {...MM_FIELD} onCommit={(offset) => update({ offset })} />
       {"roof" in element && <Segmented label="Roof" value={element.roof} options={ROOF_OPTIONS} onChange={(roof) => update({ roof })} />}
       {element.kind === "balcony" && <Segmented label="Railing" value={element.balustrade ?? "metal"} options={BALUSTRADES.map((b) => ({ value: b, label: BALUSTRADE_LABEL[b] }))} onChange={(balustrade) => update({ balustrade })} />}
       {element.kind === "chimney" && (
@@ -183,6 +190,7 @@ function ElementRow({ element, picked, onPick }: { element: ExteriorElement; pic
           onChange={(finish) => update({ finish: finish === "brick" ? null : finish })}
         />
       )}
+      {!titled && <div className="button-row">{remove}</div>}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { createHouse, freshEditor, getDoc } from "./support";
+import { addOutside, createHouse, freshEditor, getDoc, showAddPanel } from "./support";
 
 type Part = { id: string; kind: string; wallId: string; offset: number };
 const parts = async (page: Page) =>
@@ -28,10 +28,10 @@ test("porches, chimneys and dormers are dragged onto and along the house in Exte
   await page.getByTestId("mode-exterior").click();
   await expect(page.getByTestId("three-view")).toBeVisible();
 
-  // Clicked in the bar, a porch goes on the front and is picked, ready to move.
-  await page.getByTestId("add-outside-porch").click();
+  // Left to the app, a porch goes on the front and is picked, ready to move.
+  await addOutside(page, "porch");
   await expect.poll(async () => (await parts(page)).map((p) => p.kind)).toEqual(["porch"]);
-  await expect(page.getByTestId("outside-element")).toHaveAttribute("aria-current", "true");
+  await expect(page.getByTestId("element-porch")).toBeVisible();
   const before = (await parts(page))[0];
 
   // Dragged sideways, it slides along its wall: one undoable edit.
@@ -42,8 +42,9 @@ test("porches, chimneys and dormers are dragged onto and along the house in Exte
   await page.keyboard.press("Control+z");
   await expect.poll(async () => (await parts(page))[0].offset).toBe(before.offset);
 
-  // Dragged out of the bar and let go over the roof, a chimney lands on the nearest wall.
+  // Dragged out of the panel and let go over the roof, a chimney lands on the nearest wall.
   await page.getByTestId("exterior-view-aerial").click();
+  await showAddPanel(page);
   await page.waitForTimeout(800);
   const canvas = (await page.locator("canvas.three-canvas").boundingBox())!;
   const chimney = (await page.getByTestId("add-outside-chimney").boundingBox())!;
@@ -86,8 +87,8 @@ test("storeys, doors and windows go on from outside, and a box drawn on a wall b
   await expect(page.getByTestId("three-view")).toBeVisible();
 
   // Clicked, a door and a window go on the front wall.
-  await page.getByTestId("add-outside-door").click();
-  await page.getByTestId("add-outside-window").click();
+  await addOutside(page, "door");
+  await addOutside(page, "window");
   await expect.poll(async () => (await openings(page)).map((o) => o.kind).sort()).toEqual(["door", "window"]);
   await expect(page.getByTestId("opening-settings")).toBeVisible();
 
@@ -100,6 +101,7 @@ test("storeys, doors and windows go on from outside, and a box drawn on a wall b
   await expect.poll(async () => (await openings(page)).find((o) => o.id === window0.id)!.offset).toBeGreaterThan(window0.offset + 0.5);
 
   // A storey goes on top with its rooms, and windows over the window and the door below.
+  await showAddPanel(page);
   await expect(page.getByTestId("storey-count")).toHaveText("1");
   await page.getByTestId("storey-add").click();
   await expect(page.getByTestId("storey-count")).toHaveText("2");
@@ -130,7 +132,50 @@ test("storeys, doors and windows go on from outside, and a box drawn on a wall b
   expect(drawn.height).toBeCloseTo(1.3, 1);
 
   // And the storey comes off again.
+  await showAddPanel(page);
   await page.getByTestId("draw-on-house").click();
   await page.getByTestId("storey-remove").click();
   await expect(page.getByTestId("storey-count")).toHaveText("1");
+});
+
+test("a balcony is placed by clicking a lit-up wall, and a house with no upstairs is offered one", async ({ page }) => {
+  // The furnished storey is slow to draw on GitHub's machines, which have no graphics card.
+  test.setTimeout(240_000);
+  await freshEditor(page);
+  await createHouse(page, { width: "12", depth: "9" });
+  await page.getByTestId("mode-exterior").click();
+  await expect(page.getByTestId("three-view")).toBeVisible();
+
+  // With one storey there's nowhere for it: it says so, and one click adds the storey and carries on.
+  await page.getByTestId("add-outside-balcony").click();
+  await expect(page.getByTestId("placing-note")).toContainText("one storey");
+  await page.getByTestId("placing-fix").click();
+  await expect(page.getByTestId("storey-count")).toHaveText("2");
+  await expect(page.getByTestId("placing-note")).toContainText("Click a green wall");
+  await expect(page.getByTestId("add-outside-balcony")).toHaveAttribute("aria-pressed", "true");
+
+  // Escape puts it back.
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("placing-note")).toHaveCount(0);
+  expect(await parts(page)).toEqual([]);
+
+  // Clicked on the front wall upstairs, it goes there and nowhere else, and its settings show on their own.
+  await page.getByTestId("exterior-view-front").click();
+  await page.getByTestId("add-outside-balcony").click();
+  const doc = await getDoc(page);
+  const upstairs = doc.levels[1];
+  const front = upstairs.envelope.wallIds.find((id) => upstairs.vertices[upstairs.walls[id].startVertexId].y < 1 && upstairs.vertices[upstairs.walls[id].endVertexId].y < 1)!;
+  await page.waitForTimeout(800);
+  const at = (await page.evaluate((id) => window.__floorPlanEditor!.wallPointOnScreen(id, 3, 1.2), front))!;
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.click(at.x, at.y);
+  await expect.poll(async () => (await parts(page)).map((p) => [p.kind, p.wallId])).toEqual([["balcony", front]]);
+  await expect(page.getByTestId("element-balcony")).toBeVisible();
+  await expect(page.getByTestId("add-outside")).toHaveCount(0);
+
+  // Another like it is one click away, and Back returns to everything that can be added.
+  await page.getByTestId("add-another").click();
+  await expect(page.getByTestId("placing-note")).toContainText("balcony");
+  await page.getByTestId("placing-cancel").click();
+  await expect(page.getByTestId("add-outside")).toBeVisible();
 });

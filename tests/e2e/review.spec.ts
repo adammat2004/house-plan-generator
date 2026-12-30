@@ -11,7 +11,7 @@ test("sums up the chosen design, its rooms and finishes, and downloads a present
   await page.getByTestId("generate-layouts").click();
   await expect(page.getByTestId("concept-board").locator(".layout-card:not(.is-loading)")).toHaveCount(5);
   await page.getByTestId(/^open-concept-/).first().click();
-  await page.getByTestId("step-review").click();
+  await page.getByTestId("mode-finish").click();
 
   const panel = page.getByTestId("review-panel");
   await expect(panel).toBeVisible();
@@ -29,7 +29,7 @@ test("sums up the chosen design, its rooms and finishes, and downloads a present
   expect(Math.max(size.width, size.height)).toBeGreaterThan(1600);
   expect(size.height).toBeGreaterThan(size.width * 0.5);
 
-  // The plain plan image is still there, from the Export menu too.
+  // Every other file is in one menu under it.
   await page.getByTestId("export-menu").click();
-  await expect(page.getByTestId("export-presentation")).toBeVisible();
+  for (const file of ["pdf", "png", "3d-png", "glb", "dxf", "ifc", "json"]) await expect(page.getByTestId(`export-${file}`)).toBeVisible();
 });

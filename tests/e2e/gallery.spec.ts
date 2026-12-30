@@ -7,23 +7,23 @@ test.describe("Exterior gallery and elevations", () => {
     await freshHome(page);
     await page.getByTestId("template-card").first().click();
     await expect(page.getByTestId("plan-canvas")).toBeVisible();
-    await page.getByTestId("view-3d").click();
-    await expect(page.getByTestId("present-tab-elevations")).toBeVisible();
+    await page.getByTestId("mode-finish").click();
+    await expect(page.getByTestId("view-elevations")).toBeVisible();
   });
 
-  test("the Elevations tab draws all four sides and downloads the drawings", async ({ page }) => {
-    await page.getByTestId("present-tab-elevations").click();
+  test("Drawings shows all four sides and downloads the drawings", async ({ page }) => {
+    await page.getByTestId("view-elevations").click();
     await expect(page.getByTestId("elevations-view")).toBeVisible();
     await expect(page.getByTestId("elevation")).toHaveCount(4);
     await expect(page.getByTestId("elevation").first().locator("rect.elevation-window, rect.elevation-door").first()).toBeVisible();
     const download = page.waitForEvent("download");
     await page.getByTestId("elevations-download").click();
     expect((await download).suggestedFilename()).toMatch(/\.pdf$/);
-    await page.getByTestId("present-tab-3d").click();
+    await page.getByTestId("view-3d").click();
     await expect(page.getByTestId("elevations-view")).toBeHidden();
   });
 
-  test("the Gallery tab renders each angle by day or dusk, keeping the 3D view where a render fails", async ({ page }) => {
+  test("Photos renders each angle by day or dusk, keeping the 3D view where a render fails", async ({ page }) => {
     // A stand-in for the Gemini route: tests never make paid calls. Dusk views fail.
     const photo = readFileSync("tests/fixtures/room-render.jpg").toString("base64");
     const requests: Array<{ angle?: string; light?: string }> = [];
@@ -33,7 +33,7 @@ test.describe("Exterior gallery and elevations", () => {
       requests.push({ angle: view.angle, light: view.light });
       return view.light === "dusk" ? route.fulfill({ status: 502, json: { error: "The model is busy." } }) : route.fulfill({ json: { image: photo, mimeType: "image/jpeg", model: "test-model" } });
     });
-    await page.getByTestId("present-tab-gallery").click();
+    await page.getByTestId("view-gallery").click();
     const tiles = page.getByTestId("gallery-tile");
     await expect(tiles).toHaveCount(3);
     await expect(tiles.first()).toHaveAttribute("data-kind", "still", { timeout: 15000 });

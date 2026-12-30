@@ -1,6 +1,7 @@
 "use client";
 
-import { CloseIcon, PlusIcon } from "@/components/ui/icons";
+import { Menu } from "@/components/ui/controls";
+import { ChevronDownIcon, CloseIcon, PlusIcon } from "@/components/ui/icons";
 import { DEFAULT_APPEARANCE, type Appearance } from "@/domain/project/schema";
 import { takesWallColour } from "@/domain/project/exterior";
 import { DOOR_COLOUR, EXTERIOR, ROOF, WALL_COLOUR } from "@/editor/rendering/three/exteriorPalette";
@@ -15,13 +16,13 @@ const timeOf = (at: string) => {
 };
 
 /**
- * Along the bottom of the workspace: the open plan's saved versions, oldest
+ * Behind "Versions" in the top bar: the open plan's saved versions, oldest
  * first. Keep on an AI change saves one, named after what was asked; Save
  * version saves the design as it is now, the plan and the house's look.
  * Picking a version brings both back as one step, so Undo returns to where
  * you were.
  */
-export function VersionsBar() {
+export function VersionsMenu() {
   const planId = useProjectState((s) => s.activePlanId);
   const versions = useProjectState((s) => s.versions).filter((v) => v.planId === planId);
   const present = useDocumentState((s) => s.history.present);
@@ -29,10 +30,20 @@ export function VersionsBar() {
   const latest = versions.at(-1);
   const unsaved = !latest || !versionOnShow(latest, present, look);
   return (
-    <section className="versions-bar" aria-label="Versions" data-testid="versions-bar">
-      <h2 className="versions-title">Versions</h2>
+    <Menu
+      label="Versions"
+      align="right"
+      role="group"
+      testId="versions-menu"
+      className="versions-menu"
+      summary={
+        <span className="versions-summary">
+          Versions{versions.length > 0 && <span className="versions-count">{versions.length}</span>} <ChevronDownIcon width={16} height={16} />
+        </span>
+      }
+    >
       <ol className="versions-list">
-        {!versions.length && <li className="versions-empty">Keep an AI change, or save a version, to come back to it here.</li>}
+        {!versions.length && <li className="versions-empty">Save the design as it is now, to come back to it later.</li>}
         {versions.map((v) => {
           const current = versionOnShow(v, present, look);
           return (
@@ -62,7 +73,7 @@ export function VersionsBar() {
       <button type="button" className="btn btn-secondary btn-sm versions-save" disabled={!unsaved} onClick={() => editor.saveVersion(`Saved ${timeOf(new Date().toISOString())}`)} data-testid="save-version">
         <PlusIcon width={14} height={14} /> {unsaved ? "Save version" : "Saved"}
       </button>
-    </section>
+    </Menu>
   );
 }
 

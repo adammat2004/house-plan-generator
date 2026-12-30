@@ -72,6 +72,16 @@ export function reveal3d() {
   current?.reveal();
 }
 
+/** Turns the outside view a quarter of the way round the house. */
+export function turn3d(way: 1 | -1) {
+  current?.turn(way);
+}
+
+/** Goes round to the first of these walls, unless the view shows one already. */
+export function faceWalls3d(walls: readonly string[]) {
+  current?.faceWalls(walls);
+}
+
 export function endPartPreview() {
   current?.endPreview();
 }

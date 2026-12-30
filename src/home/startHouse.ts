@@ -16,7 +16,7 @@ import { NEW_PROJECT_APPEARANCE, type ProjectDocument } from "@/domain/project/s
 import { PHOTO_ONLY_REQUEST, ROOM_PHOTO_REQUEST, saveStartMessage } from "@/editor/state/startMessage";
 import { newDocumentId, newIdPrefix } from "@/editor/state/ids";
 import { browserLibrary } from "@/persistence/browserLibrary";
-import { DRAFT_NAME, STARTING_BRIEF } from "./drafts";
+import { DRAFT_NAME, outsideBriefs, STARTING_BRIEF, type OutsideStart } from "./drafts";
 import { refreshLibrary } from "./library";
 import { photoLayouts } from "./photoLayouts";
 
@@ -44,6 +44,8 @@ export interface HomeStart {
   photo?: AgentPhoto;
   /** A style card's look. */
   preset?: ExteriorPresetId;
+  /** Starting from the outside alone: what shape and size it is. Rooms are put in to suit. */
+  outside?: OutsideStart;
 }
 
 /** The rooms read from the description by the AI, or why not: it isn't set up here, or it couldn't read it this time. */
@@ -159,6 +161,19 @@ export function homeProjectWithoutAi(start: Parameters<typeof homeProject>[0], t
   throw failure;
 }
 
+/** The project for a house started from its outside alone: the first ordinary rooms that go in that shape and size. */
+export function homeProjectFromOutside(start: Parameters<typeof homeProject>[0] & { outside: OutsideStart }, ids: Parameters<typeof homeProject>[2]) {
+  let failure: unknown;
+  for (const brief of outsideBriefs(start.outside)) {
+    try {
+      return homeProject(start, brief, ids);
+    } catch (error) {
+      failure ??= error;
+    }
+  }
+  throw failure;
+}
+
 /** Saves a new house for the Home start and returns its id and the tab to open it on. Throws with a readable message. */
 export async function createHouseFromHome(start: HomeStart): Promise<{ id: string; tab: "exterior" | "interior" }> {
   const text = start.text?.trim() ?? "";
@@ -169,7 +184,11 @@ export async function createHouseFromHome(start: HomeStart): Promise<{ id: strin
   const name = described ? freeName(described, (await browserLibrary().list()).map((p) => p.name)) : undefined;
   const named = { ...start, ...(name ? { name } : {}) };
   const ids = { id: newDocumentId(), idPrefix: newIdPrefix(), now: new Date().toISOString() };
-  const made = typeof fromText === "string" ? homeProjectWithoutAi(named, text, fromText, ids, reading) : { ...homeProject(named, fromText ?? STARTING_BRIEF, ids, reading), note: undefined };
+  const { outside } = start;
+  const made =
+    typeof fromText === "string"
+      ? homeProjectWithoutAi(named, text, fromText, ids, reading)
+      : { ...(outside && !fromText ? homeProjectFromOutside({ ...named, outside }, ids) : homeProject(named, fromText ?? STARTING_BRIEF, ids, reading)), note: undefined };
   const { project, photo } = made;
   await browserLibrary().create(project);
   void refreshLibrary();

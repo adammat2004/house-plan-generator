@@ -98,7 +98,13 @@ for (const size of [
       await page.getByTestId(/^open-concept-/).first().click();
       await expect(page.getByTestId("plan-canvas")).toBeVisible();
     }))) return;
+    await step("outside", async () => {
+      await page.getByTestId("mode-exterior").click();
+      await expect(page.getByTestId("three-view").locator("canvas")).toBeVisible({ timeout: 15_000 });
+      await page.waitForTimeout(1500);
+    });
     await step("3d", async () => {
+      await page.getByTestId("mode-interior").click();
       await page.getByTestId("view-3d").click();
       await expect(page.getByTestId("three-view").locator("canvas")).toBeVisible({ timeout: 15_000 });
       await page.waitForTimeout(1500);

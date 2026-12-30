@@ -285,10 +285,10 @@ function GridShape({ viewport, gridSize }: { viewport: Viewport; gridSize: numbe
   );
 }
 
-/** Soft drop shadow lifting the house off the site, in screen space so it keeps its size at any zoom. */
+/** Soft drop shadow lifting the house off the site, in screen space so it keeps its size at any zoom. The fill shows only where an upper floor stops short of the ground floor: the roof below. */
 function HouseShadow({ rect, ring, viewport }: { rect: PlanScene["outsideRect"] & object; ring: PlanScene["outsideRing"]; viewport: Viewport }) {
   const shadow = {
-    fill: T.wallFill,
+    fill: T.roomFill,
     shadowColor: T.houseShadow,
     shadowBlur: 22,
     shadowOffset: { x: 16, y: 18 },

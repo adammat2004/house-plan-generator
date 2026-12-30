@@ -13,6 +13,7 @@ import type { Rect } from "@/domain/geometry/vector";
 import { buildGarden } from "../../rendering/scene/garden";
 import { houseAxes, newExtensionWidth } from "../../rendering/three/extensionDrag";
 import { dormerShows } from "../../rendering/three/dormerFit";
+import { faceWalls3d } from "../../rendering/three/registry";
 import type { PartChange } from "../../rendering/three/viewer";
 import { editor, editorStores } from "../../state/editor";
 import { newIdPrefix } from "../../state/ids";
@@ -39,6 +40,14 @@ export function pickElement(plan: PlanDocument, elementId: Id) {
   if (!level) return;
   editor.setActiveLevel(level.id === plan.levels[0].id ? null : level.id);
   editor.select({ kind: "element", id: elementId });
+}
+
+/** Picks an outside wall: its floor comes on show, and the wall is selected. */
+export function pickWall(plan: PlanDocument, wallId: Id) {
+  const level = plan.levels.find((l) => l.walls[wallId]);
+  if (!level) return;
+  editor.setActiveLevel(level.id === plan.levels[0].id ? null : level.id);
+  editor.select({ kind: "wall", id: wallId });
 }
 
 /** Picks an extension, on the ground floor. */
@@ -93,8 +102,7 @@ export function addExtensionOutside(wallId: Id | null): string | null {
     const extension = { wallId: w.wallId, width, offset: (axis.length - width) / 2, roof: newExtensionRoof() };
     if (!applyCommand(plan, { type: "addExtension", extension }).ok) continue;
     const why = addExtension(extension);
-    // At the back, so the view goes round to it unless that wall was the one being looked at.
-    if (!why && w.wallId !== wallId && w.facing === "back") aim("exterior");
+    if (!why) faceWalls3d([w.wallId]);
     return why;
   }
   return "There's no wall with room for an extension. Make the house bigger first.";
@@ -269,8 +277,7 @@ export function addBalconyOutside(wallId: Id | null): string | null {
   const id = Object.keys(now.levels.find((l) => l.id === floor.level.id)?.elements ?? {}).find((e) => !before.has(e));
   if (id) pickElement(now, id);
   // Round to the side it's on, unless that wall was the one being looked at.
-  const facing = floor.walls.find((w) => w.wallId === spot.balcony.wallId)?.facing;
-  if (spot.balcony.wallId !== wallId && facing) aim(facing === "back" ? "exterior" : facing === "front" ? "front" : "orbit");
+  faceWalls3d([spot.balcony.wallId]);
   return null;
 }
 

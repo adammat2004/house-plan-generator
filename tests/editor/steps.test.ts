@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PlanVariantMeta } from "@/domain/project/schema";
-import { STEPS, stepAvailable, stepOf } from "@/editor/state/steps";
+import { LAYOUT_PAGES, placeOf, PLACES, stepAvailable, stepOf, type Step } from "@/editor/state/steps";
 
 const generated = { origin: { kind: "generated", requestId: "r1", planner: "p", seed: 0 } } as Pick<PlanVariantMeta, "origin">;
 const own = { origin: { kind: "user" } } as Pick<PlanVariantMeta, "origin">;
@@ -15,8 +15,13 @@ describe("steps", () => {
     expect(stepOf({ workspace: "review", designView: "plan" })).toBe("review");
   });
 
-  it("numbers the steps 1-5 in order", () => {
-    expect(STEPS.map((s) => `${s.key}:${s.id}`)).toEqual(["1:map", "2:requirements", "3:explore", "4:refine", "5:review"]);
+  it("has four places, on keys 1-4, and keeps the plan's own pages under Layout", () => {
+    expect(PLACES.map((p) => `${p.key}:${p.id}`)).toEqual(["1:layout", "2:outside", "3:inside", "4:finish"]);
+    expect(LAYOUT_PAGES.map((p) => p.id)).toEqual(["map", "requirements", "explore", "refine"]);
+    for (const workspace of ["site", "brief", "design"] as const) expect(placeOf({ workspace, mode: "plan" })).toBe("layout");
+    expect(placeOf({ workspace: "design", mode: "exterior" })).toBe("outside");
+    expect(placeOf({ workspace: "design", mode: "interior" })).toBe("inside");
+    expect(placeOf({ workspace: "review", mode: "plan" })).toBe("finish");
   });
 
   it("keeps Refine and Review closed in a rooms-first project until layouts exist", () => {
@@ -32,7 +37,7 @@ describe("steps", () => {
   it("opens every step for a drawn or measured house", () => {
     for (const sizing of [undefined, { footprint: "source" as const }]) {
       const drawn = { plans: [own], sizing };
-      expect(STEPS.every((s) => stepAvailable(drawn, s.id))).toBe(true);
+      expect((["map", "requirements", "explore", "refine", "review"] as Step[]).every((s) => stepAvailable(drawn, s))).toBe(true);
     }
   });
 });

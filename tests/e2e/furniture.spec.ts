@@ -14,8 +14,8 @@ test.describe("Furniture", () => {
     await createHouse(page);
     await drawWall(page, { x: 4, y: AXIS.south }, { x: 4, y: AXIS.north });
 
-    // The Furniture tool works in Refine, showing the furnished view, with the catalog beside the plan.
-    await page.keyboard.press("4");
+    // The Furniture tool is Inside, on the furnished plan, with the catalog beside it.
+    await page.keyboard.press("1");
     await page.keyboard.press("u");
     await expect(page.getByTestId("tool-furniture")).toHaveAttribute("aria-pressed", "true");
     const catalog = page.getByTestId("furniture-catalog");
@@ -93,7 +93,7 @@ test.describe("Furniture", () => {
     await clickAt(page, { x: 5, y: 11.85 });
     await page.getByTestId("mark-rear").click();
     await page.keyboard.press("Escape");
-    await page.keyboard.press("2");
+    await page.getByTestId("step-requirements").click();
     await page.getByTestId("generate-layouts").click();
     await expect(page.getByTestId("concept-board").getByTestId("concept-Plan A")).toBeVisible();
     await page.waitForTimeout(300);
@@ -106,7 +106,7 @@ test.describe("Furniture", () => {
     expect(await page.evaluate(() => (window.__floorPlanEditor!.getSession() as { view: string }).view)).toBe("plan");
     await page.screenshot({ path: "test-results/visual/furniture-plan-view.png" });
     // Pieces in the asset library are drawn from their pictures seen from above.
-    await page.getByTestId("view-furnished").click();
+    await page.getByTestId("mode-interior").click();
     await expect.poll(() => page.evaluate(() => window.__floorPlanEditor!.planSprites())).toBeGreaterThan(0);
     await page.screenshot({ path: "test-results/visual/furniture-concept-plan.png" });
     await page.keyboard.press("Shift+Digit2");

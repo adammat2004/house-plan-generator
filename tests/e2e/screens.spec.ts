@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { freshHome, openRoomPicker } from "./support";
 
 /**
- * Pixel baselines for the main flow: Home, Requirements, Explore, Refine (furnished and in 3D), Review and Map at
+ * Pixel baselines for the main flow: Home, Requirements, Explore, the floor plan, Outside, Inside, Finish and Plot at
  * laptop, desktop and phone widths. They're Linux screenshots taken in the
  * Playwright Docker image, so they only run there (`npm run test:screens`;
  * after an intended change, `npm run test:screens:update` and commit the
@@ -26,7 +26,7 @@ async function expectDrawn(page: Page) {
   expect(shot.length).toBeGreaterThan(20_000);
 }
 
-async function mainFlow(page: Page, name: string, phone = false) {
+async function mainFlow(page: Page, name: string) {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await freshHome(page);
   await settle(page);
@@ -47,26 +47,25 @@ async function mainFlow(page: Page, name: string, phone = false) {
   await settle(page);
   await expect(page).toHaveScreenshot(`${name}-refine.png`);
 
-  await page.getByTestId("view-3d").click();
+  await page.getByTestId("mode-exterior").click();
   await expect(page.getByTestId("three-view").locator("canvas")).toBeVisible();
   await page.waitForTimeout(1500);
   await expectDrawn(page);
   await page.mouse.move(0, 0);
-  await expect(page).toHaveScreenshot(`${name}-3d.png`);
-  await page.getByTestId("view-furnished").click();
+  await expect(page).toHaveScreenshot(`${name}-outside.png`);
 
-  const goTo = async (step: string) => {
-    if (phone) {
-      await page.getByTestId("compact-stepper").click();
-      await page.getByTestId(`compact-step-${step}`).click();
-    } else await page.getByTestId(`step-${step}`).click();
-  };
-  await goTo("review");
+  await page.getByTestId("mode-interior").click();
+  await expect(page.getByTestId("view-furnished")).toHaveAttribute("aria-checked", "true");
+  await settle(page);
+  await expect(page).toHaveScreenshot(`${name}-inside.png`);
+
+  await page.getByTestId("mode-finish").click();
   await expect(page.getByTestId("review-panel")).toBeVisible();
   await settle(page);
   await expect(page).toHaveScreenshot(`${name}-review.png`);
 
-  await goTo("map");
+  await page.getByTestId("mode-plan").click();
+  await page.getByTestId("step-map").click();
   await expect(page.getByTestId("map-panel")).toBeVisible();
   await settle(page);
   await expect(page).toHaveScreenshot(`${name}-map.png`);
@@ -85,6 +84,6 @@ for (const size of [
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   test("looks as approved at 390", async ({ page }) => {
-    await mainFlow(page, "390", true);
+    await mainFlow(page, "390");
   });
 });
