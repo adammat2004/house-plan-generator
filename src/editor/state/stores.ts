@@ -8,6 +8,7 @@ import { FURNITURE_CATALOG } from "@/domain/furniture/catalog";
 import { furnishPlanCommand, furnishRoom } from "@/domain/furniture/furnish";
 import { furnitureInRoom } from "@/domain/furniture/layout";
 import { addFilledFloor, filledText, fillTopFloor, type FilledFloor } from "@/domain/design/fillFloor";
+import { movedStairsText, moveStairsToHall } from "@/domain/design/moveStairs";
 import { furnishInStyleCommands } from "@/domain/interior/furnishInStyle";
 import { newlyHidden } from "@/domain/exterior/hidden";
 import { levelKeepOut } from "@/domain/geometry/stairs";
@@ -935,6 +936,24 @@ export function createEditorActions({ documents, session, project }: EditorStore
       if (readOnly()) return READ_ONLY;
       const plan = current();
       return showFilled(fillTopFloor(plan, newIdPrefix()), "Filled");
+    },
+
+    /** Moves stairs standing in a living space to the hall, as one change you can undo, and shows the floor they go up from. */
+    moveStairsToHall(): CommandResult {
+      if (staged()) return STAGED;
+      if (readOnly()) return READ_ONLY;
+      const plan = current();
+      const moved = moveStairsToHall(plan, newIdPrefix());
+      if (!moved.ok) {
+        const refused: CommandResult = { ok: false, issues: [{ code: "invalid-value", message: moved.reason, entityIds: [] }] };
+        reportFailure(refused);
+        return refused;
+      }
+      commit(moved.document);
+      const [below, top] = moved.document.levels.slice(-2);
+      showLevel(below.id === moved.document.levels[0].id ? null : below.id);
+      notify("success", `${movedStairsText(moved, top.name.toLowerCase())} Undo to take it back.`);
+      return { ok: true, document: current(), createdIds: [], changed: true };
     },
 
     /** Removes a floor and what's on it, as one change you can undo. */

@@ -263,6 +263,18 @@
   cursor: default;
 }
 
+.floor-stairs {
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+
+.floor-stairs p {
+  margin: 0;
+  padding: 0 6px;
+}
+
 /* ── Inspector: actions first, sizes after ─────────────────────────────── */
 /* Section headings in sentence case, as everywhere else (DESIGN.md). */
 .inspector-card .card-section h3 {
@@ -1596,6 +1608,7 @@
   }
 
   .floor-thumb,
+  .floor-stairs,
   .floor-add {
     display: none;
   }

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { applyCommand, validateDocument, type PlanCommand } from "../commands";
 import { compareRoom, neighbourAcross, roomAtPoint, roomBounds, roomRegion, roomResizeCommand, roomWalls, type RoomWall } from "../design/analysis";
 import { addFilledFloor, filledText, fillTopFloor, isBareFloor, type FilledFloor } from "../design/fillFloor";
+import { movedStairsText, moveStairsToHall } from "../design/moveStairs";
 import { ROOM_GOAL_LABEL, ROOM_GOALS, SUPPORTED_ROOM_GOALS, type RoomGoal } from "../design/intent";
 import { planRoomChange } from "../design/roomPlanner";
 import { furnitureIssues } from "../furniture/issues";
@@ -511,6 +512,19 @@ const fillFloor = tool({
   },
 });
 
+const moveStairsTool = tool({
+  name: "move_stairs",
+  description:
+    "Move the stairs to the hall when they stand in a living room, kitchen or bedroom and the user wants them somewhere better. Space is made off the hall: a room beside it may give up a corner, or a store or utility room may go. The rooms upstairs stay if the stairs come up on the landing as it is, and are laid out again if not. It can't put them at an exact spot. The result says everything that changed: pass it on.",
+  input: z.object({}),
+  run({ document, brief, idPrefix }) {
+    const moved = moveStairsToHall(document, idPrefix);
+    if (!moved.ok) return fail("does-not-fit", moved.reason);
+    const top = moved.document.levels[moved.document.levels.length - 1];
+    return { ok: true, kind: "change", document: moved.document, brief: briefForChange(brief, picksOfHouse(moved.document).picks, { storeys: 2 }), summary: movedStairsText(moved, lower(top.name)), roomIds: moved.relaid ? Object.keys(top.rooms) : [] };
+  },
+});
+
 /** What a floor was given, with the bedroom count when someone asked for one. */
 function floorOutcome(floor: FilledFloor, did: string, brief: HouseBrief, asked?: number): ToolOutcome {
   const level = floor.document.levels[levelIndex(floor.document, floor.levelId)];
@@ -548,6 +562,6 @@ export const builtinTools: AgentTool[] = [
   withKnockOns(swapRooms, { furnitureFrom: tradePlaces }),
   ...[resizeRoom, improveRoom, addRoom, addWindow, addDoor, removeOpening].map((t) => withKnockOns(t)),
   withKnockOns(mergeRooms, { allowLoss: true }),
-  addFloor, fillFloor, reportUnsupported];
+  addFloor, fillFloor, moveStairsTool, reportUnsupported];
 
 export type { ToolContext };
