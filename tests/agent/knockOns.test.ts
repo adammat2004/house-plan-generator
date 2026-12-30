@@ -139,6 +139,35 @@ describe("what a layout change leads to", () => {
     expect(layoutFaults(doc).size).toBeLessThan(layoutFaults(out.document).size);
   });
 
+  it("names the rooms a door joined, and notices rooms left with only a way in from outside", () => {
+    let { doc } = kitchenOnTheSharedWall();
+    const wall = Object.values(level(doc).walls).filter((w) => w.role !== "internal");
+    wall.forEach((w, i) => (doc = door(doc, `out${i}`, w.id, 1)));
+    doc = door(doc, "between", "mid", 0.4);
+    const [living, kitchen] = rooms(doc);
+    const out = changed(doc, "remove_opening", { openingId: "between" });
+    expect(out.summary).toContain("between living room and kitchen");
+    expect([...out.roomIds].sort()).toEqual([living.id, kitchen.id].sort());
+    expect(out.data?.leftToPutRight).toEqual([expect.stringMatching(/only be reached by going outside/)]);
+  });
+
+  it("says a door came out of the room it was in when its wall runs past others", () => {
+    let doc = addWall(newHouse(8, 10), "mid", [0.15, 5], [7.85, 5]);
+    doc = addWall(doc, "split", [4, 5], [4, 9.85]);
+    const [south, west, east] = rooms(doc);
+    for (const [r, name] of [[south, "Hall"], [west, "Bedroom 2"], [east, "Kitchen"]] as const) doc = usedAs(doc, r.id, "unspecified", name);
+    doc = door(doc, "d", "mid", 5);
+    expect(changed(doc, "remove_opening", { openingId: "d" }).summary).toMatch(/between (hall and kitchen|kitchen and hall)/);
+  });
+
+  it("notices an ensuite that no longer opens off a bedroom", () => {
+    let doc = addWall(newHouse(8, 10), "mid", [0.15, 5], [7.85, 5]);
+    const [room, ensuite] = rooms(doc);
+    doc = door(usedAs(usedAs(doc, room.id, "bedroom", "Bedroom"), ensuite.id, "ensuite", "Ensuite"), "d", "mid", 3);
+    const out = changed(doc, "set_room_type", { roomId: room.id, type: "living", name: "Living Room" });
+    expect(out.data?.leftToPutRight).toEqual(expect.arrayContaining(["Ensuite opens off Living Room, not a bedroom."]));
+  });
+
   it("says so when a resize would swallow the next room, and never breaks", () => {
     const { doc, living } = kitchenOnTheSharedWall();
     for (const depthM of [9, 9.4, 12]) expect(call(doc, "resize_room", { roomId: living.id, depthM }).ok).toBe(false);
