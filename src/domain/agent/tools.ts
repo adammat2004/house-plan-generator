@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { applyCommand, validateDocument, type PlanCommand } from "../commands";
-import { compareRoom, neighbourAcross, roomAtPoint, roomBounds, roomRegion, roomResizeCommand, roomWalls, type RoomWall } from "../design/analysis";
+import { compareRoom, neighbourAcross, roomAtPoint, roomBounds, roomConnections, roomRegion, roomResizeCommand, roomWalls, type RoomWall } from "../design/analysis";
 import { addFilledFloor, filledText, fillTopFloor, isBareFloor, type FilledFloor } from "../design/fillFloor";
 import { movedStairsText, moveStairsToHall } from "../design/moveStairs";
 import { ROOM_GOAL_LABEL, ROOM_GOALS, SUPPORTED_ROOM_GOALS, type RoomGoal } from "../design/intent";
@@ -555,10 +555,13 @@ const removeOpening = tool({
     const level = document.levels.find((l) => l.openings[openingId]);
     const opening = level?.openings[openingId];
     if (!level || !opening) return fail("not-found", `There is no door or window with id "${openingId}".`);
-    const roomId = Object.keys(level.rooms).find((id) => roomWalls(level, id).some((w) => w.wallId === opening.wallId));
+    // The rooms it opens between, not every room along its wall.
+    const roomIds = Object.keys(level.rooms).filter((id) => roomConnections(level, id).some((c) => c.openingId === openingId));
+    const names = roomIds.map((id) => lower(level.rooms[id].name));
+    const where = names.length > 1 ? ` between ${names[0]} and ${names[1]}` : names.length ? ` from ${names[0]}` : "";
     const result = runAll(document, [{ type: "deleteOpening", openingId }], idPrefix);
     if (failed(result)) return result;
-    return { ok: true, kind: "change", document: result.document, summary: `Removed a ${opening.kind}${roomId ? ` from ${lower(level.rooms[roomId].name)}` : ""}.`, roomIds: roomId ? [roomId] : [] };
+    return { ok: true, kind: "change", document: result.document, summary: `Removed a ${opening.kind}${where}.`, roomIds };
   },
 });
 
