@@ -884,6 +884,21 @@ input[role="switch"]:checked::before {
   padding: 12px 14px;
 }
 
+/* A drawing tool's sizes take the plan pill's row while it's in use: any lower and they cover the walls being drawn on. */
+.tool-options:not(.furniture-catalog) {
+  flex-direction: row;
+  gap: var(--space-4);
+  padding: 6px 14px;
+}
+
+.canvas-area:has(.tool-options:not(.furniture-catalog)) .plan-pill {
+  visibility: hidden;
+}
+
+.canvas-area .left-stack:has(> .tool-options:not(.furniture-catalog)) {
+  top: 28px;
+}
+
 .field.field-compact {
   flex-direction: row;
   align-items: center;
