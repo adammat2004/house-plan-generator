@@ -48,7 +48,12 @@ export function OpeningInspector({ level, opening }: { level: Level; opening: Op
           <Toggle label="Garage door" checked={!!opening.garage} testId="door-garage" onChange={() => update({ garage: !opening.garage })} />
         </Section>
       )}
-      {opening.kind === "door" && !opening.garage && (
+      {opening.kind === "door" && level.walls[opening.wallId]?.role === "internal" && (
+        <Section title="Style">
+          <Toggle label="Opening with no door" checked={!!opening.open} testId="door-open" onChange={() => update({ open: !opening.open })} />
+        </Section>
+      )}
+      {opening.kind === "door" && !opening.garage && !opening.open && (
         <Section title="Which way it opens">
           <div className="button-row">
             <Button onClick={() => update({ hinge: opening.hinge === "start" ? "end" : "start" })} data-testid="flip-hinge">

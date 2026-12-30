@@ -121,7 +121,7 @@ function actionsFor(selection: NonNullable<Selection>, level: ReturnType<typeof 
       if (!opening) return null;
       return (
         <>
-          {opening.kind === "door" && (
+          {opening.kind === "door" && !opening.open && (
             <>
               <Action label="Hinge on the other side" onClick={() => editor.dispatch({ type: "updateOpening", openingId: opening.id, changes: { hinge: opening.hinge === "start" ? "end" : "start" } })} testId="toolbar-flip-hinge">
                 <FlipHingeIcon width={18} height={18} />

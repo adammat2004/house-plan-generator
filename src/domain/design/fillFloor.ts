@@ -70,7 +70,7 @@ const LANDING = 14;
 const BIG_LANDING = 20;
 const landingArea = (plan: LayoutPlan) => plan.rooms.filter((r) => r.kind === "hall").reduce((sum, r) => sum + r.rects.reduce((a, q) => a + (q.maxX - q.minX) * (q.maxY - q.minY), 0), 0);
 
-interface Climb {
+export interface Climb {
   plan: StairPlan;
   command: (toLevelId: Id, id: Id) => PlanCommand;
   cost: number;
@@ -80,7 +80,7 @@ interface Climb {
 }
 
 /** The ways up to the top floor: the stairs below carried on, then new ones. */
-function climbsTo(doc: PlanDocument, prefix: string): Climb[] {
+export function climbsTo(doc: PlanDocument, prefix: string): Climb[] {
   const top = doc.levels[doc.levels.length - 1];
   const below = doc.levels[doc.levels.length - 2];
   const env = analyzeEnvelope(top);
@@ -286,7 +286,7 @@ function build(doc: PlanDocument, climb: Climb, plan: LayoutPlan, wasted: number
 }
 
 /** The document with rooms, stairs and furniture on its bare top floor, or as it was (`filled: false`) if none fit. */
-export function fillTopFloor(document: PlanDocument, idPrefix: string, want: { bedrooms?: number } = {}): FilledFloor {
+export function fillTopFloor(document: PlanDocument, idPrefix: string, want: { bedrooms?: number; fromHall?: boolean } = {}): FilledFloor {
   const top = document.levels[document.levels.length - 1];
   const none: FilledFloor = { document, levelId: top.id, filled: false, rooms: [], displaced: NOTHING_DISPLACED };
   const env = analyzeEnvelope(top);
@@ -301,7 +301,7 @@ export function fillTopFloor(document: PlanDocument, idPrefix: string, want: { b
     bedrooms: lower.filter((r) => r.type === "primary_bedroom" || r.type === "bedroom").length,
     ...(want.bedrooms ? { wanted: want.bedrooms } : {}),
   };
-  const climbs = climbsTo(document, idPrefix);
+  const climbs = climbsTo(document, idPrefix).filter((c) => !want.fromHall || startsInHall(document, c));
   let pairs: Array<{ climb: Climb; plan: LayoutPlan; cost: number }> = [];
   /** What a landing much bigger than it need be costs. */
   const wasted = (plan: LayoutPlan) => Math.max(0, landingArea(plan) - Math.max(LANDING, env.info.grossArea * (env.info.axisRing.length > 4 ? 0.2 : 0.14))) * 0.5;
@@ -331,26 +331,34 @@ export function fillTopFloor(document: PlanDocument, idPrefix: string, want: { b
     if (!best || built.hard < best.hard || (built.hard === best.hard && built.score > best.score)) best = { ...built, climb };
   }
   if (!best) return none;
-  const { climb } = best;
-  let next = best.document;
-  const below = next.levels[next.levels.length - 2];
-  let displaced: Displaced = NOTHING_DISPLACED;
-  if (climb.roomId) {
-    const way = wayFor(document, { plan: climb.plan, roomId: climb.roomId, altered: climb.altered }, `${idPrefix}-m`);
-    const cleared = way.remove.length ? applyCommand(next, makeWayCommand(below.id, way)) : null;
-    if (cleared && cleared.ok) {
-      next = cleared.document;
-      displaced = { moved: way.moved, smaller: way.smaller, removed: way.removed };
-    }
-  }
-  const giver = climb.altered?.giver;
-  const spaceFrom = giver && { name: document.levels[document.levels.length - 2].rooms[giver].name, area: below.rooms[giver] ? (roomRegion(below, giver)?.clearArea ?? 0) : 0 };
-  const doorsMoved = climb.altered ? rehung(document.levels[document.levels.length - 2], below) : [];
+  const made = makeWayBelow(document, best.document, best.climb, idPrefix);
+  let next = made.document;
   const furnish = furnishPlanCommand(next, `${idPrefix}-f`, false, top.id);
   const furnished = furnish && applyCommand(next, furnish);
   if (furnished && furnished.ok) next = furnished.document;
   const rooms = Object.values(next.levels[next.levels.length - 1].rooms).filter((r) => r.type !== "hall").map((r) => r.name);
-  return { document: next, levelId: top.id, filled: true, rooms, displaced, ...(climb.roomId ? { stairsIn: below.rooms[climb.roomId]?.name } : {}), ...(spaceFrom ? { spaceFrom } : {}), ...(doorsMoved.length ? { doorsMoved } : {}) };
+  return { ...made, document: next, levelId: top.id, filled: true, rooms };
+}
+
+/** Whether stairs go up from a hall. */
+export const startsInHall = (doc: PlanDocument, climb: Climb): boolean => !!climb.roomId && doc.levels[doc.levels.length - 2].rooms[climb.roomId]?.type === "hall";
+
+/** Moves the furniture below out of the way of new stairs already in `built`, and says what changed there from `before`. */
+export function makeWayBelow(before: PlanDocument, built: PlanDocument, climb: Climb, idPrefix: string): Pick<FilledFloor, "document" | "displaced" | "stairsIn" | "spaceFrom" | "doorsMoved"> {
+  if (!climb.roomId) return { document: built, displaced: NOTHING_DISPLACED };
+  const was = before.levels[before.levels.length - 2];
+  const below = built.levels[built.levels.length - 2];
+  const way = wayFor(before, { plan: climb.plan, roomId: climb.roomId, altered: climb.altered }, `${idPrefix}-m`);
+  const cleared = way.remove.length ? applyCommand(built, makeWayCommand(below.id, way)) : null;
+  const giver = climb.altered?.giver;
+  const doorsMoved = climb.altered ? rehung(was, below) : [];
+  return {
+    document: cleared?.ok ? cleared.document : built,
+    displaced: cleared?.ok ? { moved: way.moved, smaller: way.smaller, removed: way.removed } : NOTHING_DISPLACED,
+    stairsIn: below.rooms[climb.roomId]?.name,
+    ...(giver ? { spaceFrom: { name: was.rooms[giver].name, area: below.rooms[giver] ? (roomRegion(below, giver)?.clearArea ?? 0) : 0 } } : {}),
+    ...(doorsMoved.length ? { doorsMoved } : {}),
+  };
 }
 
 /** Whether a floor has nothing inside yet: one room, no inside walls. */
@@ -371,7 +379,7 @@ function rehung(before: Level, after: Level): string[] {
 }
 
 /** Where new stairs go up from, and what changed below to make a place for them. */
-function stairsText({ stairsIn, spaceFrom, doorsMoved }: Pick<FilledFloor, "stairsIn" | "spaceFrom" | "doorsMoved">): string {
+export function stairsText({ stairsIn, spaceFrom, doorsMoved }: Pick<FilledFloor, "stairsIn" | "spaceFrom" | "doorsMoved">): string {
   if (!stairsIn) return "The stairs carry on up to it.";
   const space = !spaceFrom ? "" : spaceFrom.area ? `, in space taken from ${spaceFrom.name}, which is now ${spaceFrom.area.toFixed(1)} m²` : `, in the place of ${spaceFrom.name}, which is gone`;
   const doors = doorsMoved?.length ? ` The ${doorsMoved.length > 1 ? "doors" : "door"} to ${roomList(doorsMoved)} ${doorsMoved.length > 1 ? "were" : "was"} moved.` : "";

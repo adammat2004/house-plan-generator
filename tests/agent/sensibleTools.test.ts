@@ -11,7 +11,9 @@ import { FURNITURE_CATALOG } from "@/domain/furniture/catalog";
 import type { Furniture, PlanDocument } from "@/domain/plan/types";
 import { projectFromRooms } from "@/domain/project/fromRooms";
 import { NEW_PROJECT_APPEARANCE } from "@/domain/project/schema";
-import { addWall, apply, level, newHouse, rooms } from "../helpers";
+import { buildPlanScene } from "@/editor/rendering/scene/planScene";
+import { buildHouseModel } from "@/editor/rendering/three/houseModel";
+import { addWall, apply, level, newHouse, reject, rooms } from "../helpers";
 
 const registry = createToolRegistry([...builtinTools, ...exteriorTools]);
 let n = 0;
@@ -90,6 +92,63 @@ describe("chat tools that used to give illogical results", () => {
     const top = added.document.levels[1];
     expect(Object.values(top.rooms).some((r) => r.type === "bathroom")).toBe(true);
     expect([...layoutFaults(added.document).values()].filter((t) => /window/i.test(t))).toEqual([]);
+  });
+});
+
+describe("openings between rooms", () => {
+  /** A living room south of a kitchen, with a bedroom beside the kitchen. */
+  function house() {
+    let doc = three();
+    const [living, kitchen, bedroom] = rooms(doc);
+    for (const [r, type, name] of [[living, "living", "Living Room"], [kitchen, "kitchen", "Kitchen"], [bedroom, "bedroom", "Bedroom 1"]] as const) doc = apply(doc, { type: "updateRoom", roomId: r.id, changes: { type, name } });
+    return { doc, living, kitchen, bedroom };
+  }
+
+  it("makes a wide one an opening with no door, not a huge door leaf", () => {
+    const { doc, living, kitchen } = house();
+    const out = changed(doc, "add_door", { roomId: living.id, toRoomId: kitchen.id, widthM: 2.4 });
+    const [door] = Object.values(level(out.document).openings);
+    expect(door).toMatchObject({ kind: "door", open: true, width: 2.4 });
+    expect(out.summary).toMatch(/opening, with no door in it/);
+    // Still two rooms, and nothing swings on the plan or in 3D.
+    expect(rooms(out.document)).toHaveLength(3);
+    const drawn = buildPlanScene(level(out.document)).openings[0];
+    expect([drawn.leaf, drawn.arc, drawn.sliders]).toEqual([undefined, undefined, undefined]);
+    expect(buildHouseModel(level(out.document), { cutaway: false, roof: false, dimensions: false, landscape: false, furniture: false }).boxes.filter((b) => b.kind === "door")).toEqual([]);
+  });
+
+  it("keeps doors as doors, and bedrooms shut", () => {
+    const { doc, living, kitchen, bedroom } = house();
+    const door = Object.values(level(changed(doc, "add_door", { roomId: living.id, toRoomId: kitchen.id }).document).openings)[0];
+    expect(door).not.toHaveProperty("open");
+    expect(refused(doc, "add_door", { roomId: living.id, toRoomId: bedroom.id, widthM: 1.8 })).toMatch(/needs a door that shuts/);
+  });
+
+  it("won't leave an outside wall open", () => {
+    const { doc } = house();
+    const wallId = level(doc).envelope.wallIds[0];
+    expect(reject(doc, { type: "addOpening", opening: { id: "hole", wallId, kind: "door", offset: 2, width: 1.8, height: 2.1, hinge: "start", swingSide: "left", open: true } })[0].message).toMatch(/needs a door/);
+  });
+});
+
+describe("resizing a room", () => {
+  it("says which rooms along the wall got smaller", () => {
+    const doc = three();
+    const [south, west, east] = rooms(doc);
+    const { summary } = changed(doc, "resize_room", { roomId: south.id, depthM: 5.4 });
+    const names = [west, east].map((r) => r.name);
+    expect(summary).toMatch(/To make space: /);
+    for (const name of names) expect(summary).toContain(`${name} is now`);
+  });
+
+  it("refuses a size that would cost a bathroom its basin", () => {
+    let doc = three();
+    const [south, west] = rooms(doc);
+    doc = apply(doc, { type: "updateRoom", roomId: west.id, changes: { type: "bathroom", name: "Bathroom" } });
+    for (const [id, kind, x] of [["toilet", "toilet", 0.6], ["basin", "basin", 1.5], ["bath", "bath", 3]] as const) doc = apply(doc, { type: "addFurniture", item: { id, kind, position: { x, y: 9.7 - FURNITURE_CATALOG[kind].depth / 2 }, rotation: 0, width: FURNITURE_CATALOG[kind].width, depth: FURNITURE_CATALOG[kind].depth, height: FURNITURE_CATALOG[kind].height } });
+    const sizes = [6, 7, 7.5, 8, 8.4].map((depthM) => call(doc, "resize_room", { roomId: south.id, depthM }));
+    for (const out of sizes) if (out.ok && out.kind === "change") expect(Object.values(level(out.document).furniture).map((f) => f.kind)).toEqual(expect.arrayContaining(["toilet", "basin"]));
+    expect(sizes.some((o) => !o.ok)).toBe(true);
   });
 });
 

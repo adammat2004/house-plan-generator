@@ -49,6 +49,8 @@ export const doorSchema = z.object({
   swingSide: z.enum(["left", "right"]),
   /** A garage door: it lifts instead of swinging, and is never the front door. Outside walls only. */
   garage: z.boolean().optional(),
+  /** An opening with no door in it: the wall is cut and nothing swings. Inside walls only. */
+  open: z.boolean().optional(),
 });
 
 export const windowSchema = z.object({

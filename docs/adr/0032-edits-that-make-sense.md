@@ -29,6 +29,9 @@ After the chat's furniture was put right (ADR 0031), a survey tried about 4,300 
 - `resize_room` names the nearest size that works. `add_door` refuses an upstairs outside wall and points to `add_balcony`. `add_porch` wants a door on that side unless the user asked for one without. `add_extension` prefers the position that keeps every room lit.
 - `set_room_type` renames a room with a generated name and keeps names people chose.
 
+- A door between rooms wider than one leaf (1.05 m) is an opening with no door in it: a door with `open` set, inside walls only. It still connects two rooms, draws no leaf and keeps only a passage clear. Bedrooms and bathrooms can't have one. The real model had asked for a 2.4 m door to connect a kitchen and living room, and got one 2.4 m leaf.
+- `resize_room` says which other rooms changed size and which outside doors slid. A basin counts as essential, so a size that costs a bathroom its basin is refused. We looked at moving only the room's own part of a long wall: on 665 resizes in generated houses it never left tidy rooms, because a room behind always reached past the part, so the whole wall still moves.
+
 ### Hand edits get the same tidy-up
 
 - The store settles furniture after an edit to the layout, in the same undo step, and a notice says what moved and what the edit left wrong (a room with no door, a porch with no door). This replaces ADR 0031's limit.

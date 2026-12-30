@@ -141,6 +141,11 @@ describe("agent tools", () => {
     expect(call(doc, "report_unsupported", { request: "paint it blue", reason: "no colour tool" })).toMatchObject({ ok: true, kind: "unsupported" });
   });
 
+  it("says why stairs can't move to a hall the house hasn't got", () => {
+    const { document } = changed(house(), "add_floor", {});
+    expect(call(document, "move_stairs", {})).toMatchObject({ ok: false, message: expect.stringContaining("hall") });
+  });
+
   it("redesigns a room towards a goal through the room planner, or says why not", () => {
     const doc = house();
     const out = call(doc, "improve_room", { roomId: rooms(doc)[0].id, goal: "make_larger" });

@@ -60,6 +60,8 @@ export type OpeningChanges = Partial<OpeningCommon> &
     bay?: boolean | null;
     /** Doors: whether it's a garage door. */
     garage?: boolean | null;
+    /** Doors in inside walls: whether it's an opening with no door in it. */
+    open?: boolean | null;
   };
 
 /** Edits of a porch, chimney, dormer or balcony. `finish: null` goes back to brick. */

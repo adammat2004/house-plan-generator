@@ -16,7 +16,7 @@ function normaliseOpening(opening: Opening): Opening {
     if (opening.swingSide !== "left" && opening.swingSide !== "right") {
       fail("invalid-value", "Door swing must be left or right.");
     }
-    return { ...base, kind: "door", hinge: opening.hinge, swingSide: opening.swingSide, ...(opening.garage ? { garage: true } : {}) };
+    return { ...base, kind: "door", hinge: opening.hinge, swingSide: opening.swingSide, ...(opening.garage ? { garage: true } : {}), ...(opening.open ? { open: true } : {}) };
   }
   if (opening.kind === "window") {
     const sillHeight = requireLength(opening.sillHeight, "Sill height", 0, LIMITS.maxWallHeight);
@@ -27,13 +27,19 @@ function normaliseOpening(opening: Opening): Opening {
   fail("invalid-value", "Unknown opening type.");
 }
 
+/** A hole in an outside wall with nothing in it isn't a way in, so only inside walls take one. */
+function insideOnly(level: Level, opening: Opening): Opening {
+  if (opening.kind === "door" && opening.open && level.walls[opening.wallId]?.role === "external") fail("invalid-value", "An outside wall needs a door in its opening.", [opening.id]);
+  return opening;
+}
+
 export function addOpening(level: Level, input: Opening): Level {
   if (!input || typeof input.id !== "string" || input.id.length === 0) fail("invalid-value", "Opening needs an id.");
   if (level.openings[input.id] || level.walls[input.id] || level.rooms[input.id]) {
     fail("invalid-value", "An entity with that id already exists.", [input.id]);
   }
   if (!level.walls[input.wallId]) fail("not-found", "Openings must be placed on an existing wall.", [input.wallId]);
-  const opening = normaliseOpening(input);
+  const opening = insideOnly(level, normaliseOpening(input));
   return { ...level, openings: { ...level.openings, [opening.id]: opening } };
 }
 
@@ -54,6 +60,7 @@ export function updateOpening(level: Level, openingId: Id, changes: OpeningChang
           hinge: changes.hinge ?? current.hinge,
           swingSide: changes.swingSide ?? current.swingSide,
           garage: changes.garage === null ? undefined : (changes.garage ?? current.garage),
+          open: changes.open === null ? undefined : (changes.open ?? current.open),
         }
       : {
           ...current,
@@ -66,7 +73,7 @@ export function updateOpening(level: Level, openingId: Id, changes: OpeningChang
           shutters: changes.shutters === null ? undefined : (changes.shutters ?? current.shutters),
           bay: changes.bay === null ? undefined : (changes.bay ?? current.bay),
         };
-  const opening = normaliseOpening(merged);
+  const opening = insideOnly(level, normaliseOpening(merged));
   if (JSON.stringify(opening) === JSON.stringify(current)) return level;
   return { ...level, openings: { ...level.openings, [openingId]: opening } };
 }

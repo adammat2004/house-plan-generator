@@ -16,6 +16,11 @@ Adding a floor gave an empty outline: no rooms, no stairs, and in the chat "make
 - A house with a hall uses a living room for the stairs only when no recess works. Pinned rooms never change, and outside walls, windows and front doors stay as they are.
 - Furniture standing where the stairs go moves to the nearest place in its room (`makeWay`); failing that a big table or sofa becomes a smaller one, or the room is laid out again with the same pieces. What still has nowhere to go is taken out. Each place for the stairs is charged for what the room would lose, so they go where nothing is lost if they can.
 
+### Stairs already in the wrong place can move
+
+- Houses saved with stairs in a living space keep them, so `moveStairsToHall` moves them. The rooms upstairs stay when the new stairs come up clear on the landing as it is; otherwise that floor is laid out again with as many bedrooms, and rooms keep their own names, paint and floors. A pinned room upstairs is never laid out again.
+- The floor card offers it only when it's been found to work, checked once for each place the stairs stand. The stairs' own card has it too, and the chat has `move_stairs`.
+
 ### The new floor is planned round the stairs
 
 - `landingPlanner` lays a landing from the stairs and puts bands of rooms either side, carrying the landing into the wings of L, T and U shaped houses. The room set follows the floor's size, or the number of bedrooms asked for.
