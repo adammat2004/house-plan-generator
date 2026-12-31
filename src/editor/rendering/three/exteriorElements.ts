@@ -5,6 +5,7 @@ import { rectOverlap } from "@/domain/exterior/grounds";
 import type { Rect } from "@/domain/geometry/vector";
 import type { Balcony, Chimney, Dormer, Level, Point2, Porch } from "@/domain/plan/types";
 import type { Box } from "./houseModel";
+import { pointInRing } from "@/domain/geometry/polygons";
 import { roofHeight, type RoofPiece } from "./roofModel";
 
 /**
@@ -58,6 +59,7 @@ export function roofAt(roofs: readonly RoofPiece[], p: Point2): number | null {
   for (const piece of roofs) {
     const r = piece.rect;
     if (p.x < r.minX - 1e-9 || p.x > r.maxX + 1e-9 || p.y < r.minY - 1e-9 || p.y > r.maxY + 1e-9) continue;
+    if (piece.ring && !pointInRing(piece.ring, p)) continue;
     const z = roofHeight(piece, p.x, p.y);
     if (best === null || z > best) best = z;
   }

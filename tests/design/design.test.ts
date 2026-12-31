@@ -89,15 +89,15 @@ describe("AI designer workflow", () => {
     }
   });
 
-  it("says when the rooms don't fit instead of failing", async () => {
+  it("fills a drawn house with the rooms that fit, and says which it left out", async () => {
     const { stores, actions, design } = setup();
     // Far more rooms than a fixed 8 × 10 m house can hold.
     stores.project.setState((p) => ({ brief: { ...p.brief, bedrooms: 8, bathrooms: 6 } }));
     actions.setSizing(undefined);
     const ids = await design.generateLayouts();
-    expect(ids).toEqual([]);
-    expect(stores.session.getState().designer.generation?.phase).toBe("nofit");
-    expect(stores.session.getState().designer.generation?.message).toBeTruthy();
+    expect(ids.length).toBeGreaterThan(0);
+    expect(stores.session.getState().designer.generation?.phase).toBe("done");
+    for (const plan of stores.project.getState().plans.slice(1)) expect(plan.origin.kind === "generated" && (plan.origin.notes ?? []).join(" ")).toMatch(/There wasn't space for .*Bedroom/);
   });
 
   it("ignores a second generate while one is running", async () => {

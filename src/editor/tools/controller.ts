@@ -1,13 +1,14 @@
 import { applyCommand, type PlanCommand } from "@/domain/commands";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
-import { checkOutlineRing, normalizeRing, outsideToAxis } from "@/domain/geometry/outline";
+import { nextCorner } from "@/domain/geometry/outlineDrawing";
+import { checkOutlineRing, edgeNormal, isAngled, normalizeRing, outsideToAxis, squareCorners } from "@/domain/geometry/outline";
 import { deriveLevelGeometry, openingHostInterval, openingHostIntervals, type LevelGeometry } from "@/domain/geometry/derive";
 import { EPS, roundToPrecision } from "@/domain/geometry/numeric";
 import { axialParam, pointAtParam } from "@/domain/geometry/walls";
 import { DEFAULT_HOUSE, LIMITS } from "@/domain/plan/defaults";
 import { staircasePlan } from "@/domain/geometry/stairs";
 import { groundLevel, levelIndex } from "@/domain/plan/levels";
-import { sitePlot } from "@/domain/project/site";
+import { plotRound } from "@/domain/exterior/grounds";
 import type { Id, Opening, Point2, Staircase } from "@/domain/plan/types";
 import { activeLevelOf, inRefine, type EditorActions, type EditorStores, type Selection, type SnapIndicator } from "../state/stores";
 import { newIdPrefix } from "../state/ids";
@@ -56,6 +57,7 @@ type Gesture =
   | { kind: "drag-opening-edge"; openingId: Id; edge: "start" | "end"; fixed: number; prefix: string }
   | { kind: "drag-furniture"; furnitureId: Id; grab: Point2; rotation: FurniturePose["rotation"]; prefix: string }
   | { kind: "drag-furniture-size"; furnitureId: Id; anchor: Point2; quarter: boolean; prefix: string }
+  | { kind: "drag-angled"; wallId: Id; normal: Point2; downWorld: Point2; prefix: string }
   | { kind: "drag-outline"; wallId: Id; normal: Point2; horizontal: boolean; line: number; downWorld: Point2; from?: number; to?: number; prefix: string }
   | { kind: "drag-corner"; wallId: Id; corner: Point2; dir: Point2; normal: Point2; length: number; prefix: string }
   | { kind: "drag-stairs"; staircaseId: Id; grab: Point2; prefix: string };
@@ -69,7 +71,8 @@ function hitOutlineCorner(level: Parameters<typeof analyzeEnvelope>[0], p: Point
   if (!env.ok) return null;
   let best: number | null = null;
   let bestD = tolerance;
-  env.info.axisRing.forEach((q, i) => {
+  squareCorners(env.info.axisRing).forEach((i) => {
+    const q = env.info.axisRing[i];
     const d = Math.hypot(q.x - p.x, q.y - p.y);
     if (d <= bestD) [best, bestD] = [i, d];
   });
@@ -315,6 +318,7 @@ export function createToolController(stores: EditorStores, actions: EditorAction
       if (!edge || !axis) return null;
       const normal = edge.facing === "north" ? { x: 0, y: 1 } : edge.facing === "south" ? { x: 0, y: -1 } : edge.facing === "east" ? { x: 1, y: 0 } : { x: -1, y: 0 };
       let range: { from?: number; to?: number } = {};
+      if (axis.orientation === "oblique") return { kind: "drag-angled" as const, wallId: target.id, normal: edgeNormal(edge.axis), downWorld: pending.downWorld, prefix: newIdPrefix() };
       if (pending.alt) {
         // A bay or recess centred on where the wall was grabbed, kept clear of the corners or reaching them.
         const step = LIMITS.minOutlineStep;
@@ -485,6 +489,10 @@ export function createToolController(stores: EditorStores, actions: EditorAction
       }
       const outward = roundToPrecision((target - gesture.line) * sign);
       actions.preview({ type: "moveOutlineEdge", openingsGiveWay: true, wallId: gesture.wallId, outward, ...(gesture.from !== undefined ? { from: gesture.from, to: gesture.to } : {}), idPrefix: gesture.prefix });
+    } else if (gesture.kind === "drag-angled") {
+      const outward = snapTo((world.x - gesture.downWorld.x) * gesture.normal.x + (world.y - gesture.downWorld.y) * gesture.normal.y, grid);
+      session.setState({ snap: null });
+      actions.preview({ type: "moveOutlineEdge", openingsGiveWay: true, wallId: gesture.wallId, outward, idPrefix: gesture.prefix });
     } else if (gesture.kind === "drag-corner") {
       const v = { x: world.x - gesture.corner.x, y: world.y - gesture.corner.y };
       const step = LIMITS.minOutlineStep;
@@ -517,18 +525,11 @@ export function createToolController(stores: EditorStores, actions: EditorAction
   }
 
   // ── Outline tool ───────────────────────────────────────────────────────
-  /** Grid, the draft's own corners, and straight across or up from the last corner. */
-  function outlineSnap(world: Point2): Point2 {
+  /** The grid, the draft's own corners, and straight or 45° walls when nearly so; any other angle is as drawn. */
+  const outlineSnap = (world: Point2): Point2 => {
     const { radius, grid } = context();
-    let p = { x: snapTo(world.x, grid), y: snapTo(world.y, grid) };
-    for (const q of outlinePoints) {
-      if (Math.abs(q.x - world.x) <= radius) p = { ...p, x: q.x };
-      if (Math.abs(q.y - world.y) <= radius) p = { ...p, y: q.y };
-    }
-    const last = outlinePoints[outlinePoints.length - 1];
-    if (last) p = Math.abs(world.x - last.x) >= Math.abs(world.y - last.y) ? { x: p.x, y: last.y } : { x: last.x, y: p.y };
-    return { x: roundToPrecision(p.x), y: roundToPrecision(p.y) };
-  }
+    return nextCorner(outlinePoints, world, radius, { grid }).point;
+  };
 
   const outsideThickness = () => {
     const env = analyzeEnvelope(editedLevel());
@@ -545,18 +546,19 @@ export function createToolController(stores: EditorStores, actions: EditorAction
       if (back) return "The outline doubles back on itself; each wall must turn a corner.";
     }
     const outside = normalizeRing(ring);
-    if (outside.length < 4) return "An outline needs at least four corners.";
+    if (outside.length < 3) return "An outline needs at least three corners.";
     const t = outsideThickness();
     const axis = outsideToAxis(outside, t).map((p) => ({ x: roundToPrecision(p.x), y: roundToPrecision(p.y) }));
     return checkOutlineRing(axis, t)?.message ?? null;
   }
 
-  /** The draft closed back to its first corner, with one more corner if the last isn't in line with the first. */
+  /** The draft closed back to its first corner: straight there where it has walls at an angle, else with one more corner if the last isn't in line with the first. */
   function closedOutline(points: Point2[]): Point2[] | null {
     if (points.length < 3) return null;
     const first = points[0];
     const last = points[points.length - 1];
     if (Math.abs(first.x - last.x) <= EPS || Math.abs(first.y - last.y) <= EPS) return points;
+    if (points.some((p, i) => i > 0 && isAngled([points[i - 1], p]))) return points;
     const options = [{ x: last.x, y: first.y }, { x: first.x, y: last.y }].map((corner) => [...points, corner]);
     return options.find((ring) => !outlineProblem(ring)) ?? options[0];
   }
@@ -581,7 +583,7 @@ export function createToolController(stores: EditorStores, actions: EditorAction
     const p = outlineSnap(world);
     const first = outlinePoints[0];
     if (first && outlinePoints.length >= 3 && Math.hypot(p.x - first.x, p.y - first.y) <= radius * 1.5) {
-      finishOutline();
+      finishOutline(true);
       return;
     }
     const last = outlinePoints[outlinePoints.length - 1];
@@ -591,8 +593,8 @@ export function createToolController(stores: EditorStores, actions: EditorAction
   }
 
   /** Builds the drawn outline as the house, asking first when it would replace rooms. */
-  function finishOutline() {
-    const ring = closedOutline(outlinePoints);
+  function finishOutline(straight = false) {
+    const ring = straight ? outlinePoints : closedOutline(outlinePoints);
     if (!ring) {
       actions.notify("info", "Click at least three corners, then the first corner again or Enter to finish.");
       return;
@@ -616,7 +618,8 @@ export function createToolController(stores: EditorStores, actions: EditorAction
     session.setState({ outlineConfirm: null });
     if (!result.ok) return;
     actions.setTool("select");
-    actions.select(null);
+    // The house's card has "Fill it with rooms", which is what comes next.
+    actions.select({ kind: "house", id: level.id });
   }
 
   // ── Wall tool ──────────────────────────────────────────────────────────
@@ -1033,8 +1036,8 @@ export function createToolController(stores: EditorStores, actions: EditorAction
       if (!env.ok) return;
       const r = env.info.outsideRect;
       // On Map, the whole plot when there is one.
-      const rear = (level.rearWallId && env.info.sideOfWall[level.rearWallId]) || "north";
-      const plot = session.getState().workspace === "site" ? sitePlot(r, rear, stores.project.getState().site) : null;
+      const round = session.getState().workspace === "site" ? plotRound(level, stores.project.getState().site) : null;
+      const plot = round?.given ? round.plot : null;
       // Leave room for the overall dimension lines (north and west) and the GARDEN / STREET labels (either end).
       const pad = 1.2;
       const frame = plot ? { minX: Math.min(plot.minX, r.minX) - 0.6, minY: Math.min(plot.minY, r.minY) - 0.6, maxX: Math.max(plot.maxX, r.maxX) + 0.6, maxY: Math.max(plot.maxY, r.maxY) + 0.6 } : { minX: r.minX - pad, minY: r.minY - pad, maxX: r.maxX + pad * 0.4, maxY: r.maxY + pad };

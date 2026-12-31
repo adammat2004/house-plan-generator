@@ -8,7 +8,7 @@ import {
   type PolygonWithHoles,
   type Ring,
 } from "./polygons";
-import type { ContactMap } from "./topology";
+import { OBLIQUE_TOUCH, type ContactMap } from "./topology";
 import { pointKey, rectFromPoints, type Rect } from "./vector";
 import { pointAtParam, type WallAxis } from "./walls";
 
@@ -48,14 +48,18 @@ export function computeFaces(axes: Map<Id, WallAxis>, contacts: ContactMap): Fac
   const edges = new Map<string, Edge>();
 
   for (const axis of axes.values()) {
-    if (axis.orientation !== "horizontal" && axis.orientation !== "vertical") continue;
-    const params = [0, axis.length, ...(contacts.get(axis.wallId) ?? []).map((c) => c.s)].sort((a, b) => a - b);
+    if (axis.orientation === "degenerate") continue;
+    const oblique = axis.orientation === "oblique";
+    const touching = contacts.get(axis.wallId) ?? [];
+    const params = [0, axis.length, ...touching.map((c) => c.s)].sort((a, b) => a - b);
     const unique: number[] = [];
-    for (const s of params) if (unique.length === 0 || s - unique[unique.length - 1] > EPS) unique.push(s);
+    for (const s of params) if (unique.length === 0 || s - unique[unique.length - 1] > (oblique ? OBLIQUE_TOUCH : EPS)) unique.push(s);
+    if (oblique && axis.length - unique[unique.length - 1] > EPS) unique[unique.length - 1] = axis.length;
     let prevKey: string | null = null;
     for (const s of unique) {
       // Snapped to a nanometre, so float noise from the arithmetic (11.85 - 12.7) can't tilt an edge.
-      const raw = pointAtParam(axis, s);
+      // On a wall at an angle, the exact point the other wall ends at: it's up to a millimetre off the line.
+      const raw = !oblique ? pointAtParam(axis, s) : s <= EPS ? axis.start : s >= axis.length - EPS ? axis.end : (touching.find((c) => Math.abs(c.s - s) <= EPS)?.point ?? pointAtParam(axis, s));
       const p = { x: Math.round(raw.x * 1e9) / 1e9, y: Math.round(raw.y * 1e9) / 1e9 };
       const key = pointKey(p);
       if (!points.has(key)) points.set(key, p);

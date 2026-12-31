@@ -6,6 +6,7 @@ import type { Rect } from "@/domain/geometry/vector";
 import type { Point2 } from "@/domain/plan/types";
 import type { InteriorStyle } from "@/domain/project/schema";
 import { modelFurnitureColour } from "../scene/style";
+import type { Plate } from "./plates";
 import type { Curtain, Detail, DetailTone, RoomInterior } from "./interiorModel";
 import { artTexture, tileTexture, woodTexture } from "./interiorTextures";
 
@@ -111,9 +112,26 @@ function merged(parts: THREE.BufferGeometry[], material: THREE.Material, shadow 
   return mesh;
 }
 
+/** A flat shape on the plan, facing down at height `z`. */
+function soffit(shape: NonNullable<Plate["shape"]>, z: number): THREE.BufferGeometry {
+  const outline = new THREE.Shape(shape.outer.map((p) => new THREE.Vector2(p.x, p.y)));
+  outline.holes.push(...shape.holes.map((h) => new THREE.Path(h.map((p) => new THREE.Vector2(p.x, p.y)))));
+  const g = new THREE.ShapeGeometry(outline);
+  // Laid flat it faces up; turned over, down.
+  g.rotateX(-Math.PI / 2).translate(0, z, 0);
+  const index = g.index!;
+  for (let i = 0; i < index.count; i += 3) {
+    const a = index.getX(i);
+    index.setX(i, index.getX(i + 1));
+    index.setX(i + 1, a);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
 export function buildInteriorScene(
   rooms: readonly RoomInterior[],
-  ceilings: ReadonlyArray<{ rect: Rect; z: number }>,
+  ceilings: ReadonlyArray<Plate & { z: number }>,
   opts: { style: InteriorStyle | undefined; furnished: boolean; detail: boolean },
   textures: Textures,
 ): InteriorGroup {
@@ -197,14 +215,13 @@ export function buildInteriorScene(
   }
 
   // Overhead: white ceilings, and the lights on them.
-  const lid = ceilings.map(({ rect: r, z }) => {
-    const g = new THREE.PlaneGeometry(r.maxX - r.minX, r.maxY - r.minY);
-    return g.rotateX(Math.PI / 2).translate((r.minX + r.maxX) / 2, z - 0.002, -(r.minY + r.maxY) / 2);
-  });
+  const lidAt = ({ rect: r, shape }: Plate, z: number) =>
+    shape ? soffit(shape, z) : new THREE.PlaneGeometry(r.maxX - r.minX, r.maxY - r.minY).rotateX(Math.PI / 2).translate((r.minX + r.maxX) / 2, z, -(r.minY + r.maxY) / 2);
+  const lid = ceilings.map((c) => lidAt(c, c.z - 0.002));
   // Both sides cast, so the sun only comes in by the windows.
   add(merged(lid, std({ color: "#f6f4ef", roughness: 0.96, shadowSide: THREE.DoubleSide })), overhead);
   // A second lid, unseen, a little higher: so close under the first, the shadow map would let a line of sun in along the walls.
-  const blind = merged(ceilings.map(({ rect: r, z }) => new THREE.PlaneGeometry(r.maxX - r.minX, r.maxY - r.minY).rotateX(Math.PI / 2).translate((r.minX + r.maxX) / 2, z + 0.15, -(r.minY + r.maxY) / 2)), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, transparent: true, shadowSide: THREE.DoubleSide }));
+  const blind = merged(ceilings.map((c) => lidAt(c, c.z + 0.15)), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, transparent: true, shadowSide: THREE.DoubleSide }));
   add(blind, overhead);
   const lights = rooms.flatMap((r) => r.lights.filter((l) => !l.own));
   const lit = std({ color: "#fff6e6", emissive: WHITE_GLOW, emissiveIntensity: 1.1, roughness: 0.6 });

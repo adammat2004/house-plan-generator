@@ -6,6 +6,7 @@ import { furnitureInRoom } from "../furniture/layout";
 import { deriveLevelGeometry, openingHostIntervals } from "../geometry/derive";
 import { analyzeEnvelope } from "../geometry/envelope";
 import { EPS, roundToPrecision } from "../geometry/numeric";
+import { steppedRings } from "../geometry/stepped";
 import { levelKeepOut, levelStairs, staircasePlan, staircasesOf, type StairPlan } from "../geometry/stairs";
 import type { Rect } from "../geometry/vector";
 import { PRIVATE_ROOMS, PRIVATE_WINDOW, windowRooms } from "../agent/windowRooms";
@@ -248,17 +249,18 @@ function crownMaster(doc: PlanDocument, levelId: Id): PlanDocument {
   return next;
 }
 
-interface Built {
+export interface Built {
   document: PlanDocument;
   hard: number;
   score: number;
 }
 
-function build(doc: PlanDocument, climb: Climb, plan: LayoutPlan, wasted: number, prefix: string): Built | null {
+/** One layout built on the bare top floor of the house, with the stairs up to it; null if it doesn't build. With `asNamed`, the plan has chosen the master and every name already. */
+export function build(doc: PlanDocument, climb: Climb, plan: LayoutPlan, wasted: number, prefix: string, asNamed = false): Built | null {
   const top = doc.levels[doc.levels.length - 1];
   const windows = Object.values(top.openings).filter((o) => o.kind === "window");
   const bare = { ...levelView(doc, top.id), staircases: undefined, levels: [{ ...top, openings: {} }] };
-  const rooms = named(plan.rooms, doc, top.id).map((r) => ({ ...r, window: "none" as const }));
+  const rooms = (asNamed ? plan.rooms : named(plan.rooms, doc, top.id)).map((r) => ({ ...r, window: "none" as const }));
   const a: Rect = climb.plan.arrival;
   const emitted = emitLayout(bare, { ...plan, rooms }, {
     prefix: `${prefix}u`,
@@ -273,7 +275,7 @@ function build(doc: PlanDocument, climb: Climb, plan: LayoutPlan, wasted: number
   if (!emitted.ok) return null;
   const restored = restoreWindows(emitted.document.levels[0], windows);
   let next: PlanDocument = spliceLevel(doc, top.id, { ...emitted.document, levels: [restored.level] });
-  next = crownMaster(next, top.id);
+  if (!asNamed) next = crownMaster(next, top.id);
   next = addMissingWindows(next, top.id, `${prefix}w`);
   next = keepPrivate(next, top.id);
   const climbed = applyCommand(next, climb.command(top.id, `${prefix}stairs`));
@@ -306,12 +308,14 @@ export function fillTopFloor(document: PlanDocument, idPrefix: string, want: { b
   /** What a landing much bigger than it need be costs. */
   const wasted = (plan: LayoutPlan) => Math.max(0, landingArea(plan) - Math.max(LANDING, env.info.grossArea * (env.info.axisRing.length > 4 ? 0.2 : 0.14))) * 0.5;
   const wasteful = () => !pairs.length || landingArea(pairs[0].plan) > Math.max(BIG_LANDING, env.info.grossArea * 0.22);
+  // A house with walls at an angle is laid out on right-angled stand-ins; the walls are drawn to the real outline.
+  const rings = steppedRings(env.info.axisRing).slice(-2);
   const search = (cut: boolean, among: readonly Climb[] = climbs) => {
     for (const [i, climb] of among.entries()) {
       if (i >= ENOUGH && pairs.length >= PAIRS && !wasteful()) break;
       // Only layouts that beat the ones already found.
       const limit = pairs.length < PAIRS ? Infinity : pairs[pairs.length - 1].cost - climb.cost;
-      pairs.push(...planLanding(env.info.axisRing, climb.plan, options, limit, cut).map((plan) => ({ climb, plan, cost: climb.cost + plan.score + wasted(plan) })));
+      pairs.push(...rings.flatMap((ring) => planLanding(ring, climb.plan, options, limit, cut)).map((plan) => ({ climb, plan, cost: climb.cost + plan.score + wasted(plan) })));
       pairs = pairs.sort((a, b) => a.cost - b.cost).slice(0, PAIRS);
     }
   };
