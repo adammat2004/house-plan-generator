@@ -414,6 +414,33 @@
 }
 
 /* Styles: one card per look, each starting a house dressed in it. */
+.outside-start {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.outside-start .segmented {
+  flex: 0 1 auto;
+}
+
+.outside-start .segmented button {
+  padding: 0 var(--space-4);
+  white-space: nowrap;
+}
+
+.section-header.is-tall {
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.section-header.is-tall p {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-body);
+}
+
 .style-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));

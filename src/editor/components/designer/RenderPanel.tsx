@@ -30,8 +30,8 @@ export function FurnishRenderButton() {
   const open = useSessionState((s) => s.renderOpen);
   if (!refining || readOnly || open) return null;
   return (
-    <button type="button" className="btn btn-primary btn-md furnish-render" onClick={furnishAndRender} data-testid="furnish-render">
-      <SparkleIcon width={16} height={16} /> Furnish &amp; Render
+    <button type="button" className="btn btn-secondary btn-md furnish-render" onClick={furnishAndRender} data-testid="furnish-render">
+      <SparkleIcon width={16} height={16} /> Make photos
     </button>
   );
 }
@@ -45,8 +45,8 @@ export function RenderPanel() {
     <aside className="render-panel floating" aria-label="Furnish and render" data-testid="render-panel">
       <header className="render-panel-head">
         <div>
-          <h2>Furnish &amp; Render</h2>
-          <p>The rooms are furnished. Pick a style, then render the house and its rooms as photos.</p>
+          <h2>Photos of the rooms</h2>
+          <p>Pick a style, then turn any room into a photo.</p>
         </div>
         <IconButton label="Close" onClick={() => editorStores.session.setState({ renderOpen: false })} data-testid="render-panel-close">
           <CloseIcon width={18} height={18} />

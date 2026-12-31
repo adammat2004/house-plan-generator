@@ -7,9 +7,9 @@ import { DEFAULT_APPEARANCE } from "@/domain/project/schema";
 import { editor, editorStores, useDocumentState, useSessionState } from "../../state/editor";
 import { usePhoneLayout } from "../../components/shell/phone";
 import { committedOrStaged } from "../../state/stores";
-import { checkPart, commitPart, copyExtension, copyGround, pickElement, pickExtension, pickGround, pickOpening, pickWing } from "../../components/workspace/outsideParts";
+import { checkPart, commitPart, copyExtension, copyGround, pickElement, pickExtension, pickGround, pickOpening, pickWall, pickWing } from "../../components/workspace/outsideParts";
 import { drawStore, setSketch } from "../../components/workspace/drawOnHouse";
-import { pickWall } from "../../components/workspace/ExteriorPanel";
+import { placeAt, placeOver, placingStore } from "../../components/workspace/placing";
 import { registerViewer } from "./registry";
 import { HouseViewer, type ViewerState } from "./viewer";
 
@@ -39,6 +39,7 @@ function viewerState(): ViewerState {
     editParts: s.mode === "exterior" && !s.readOnly,
     selectedPart: s.selection && isPart(s.selection.kind) ? { kind: s.selection.kind, id: s.selection.id } : null,
     drawing: s.mode === "exterior" && drawStore.getState().drawing,
+    placing: s.mode === "exterior" && placingStore.getState().placing ? placingStore.getState() : null,
   };
 }
 
@@ -102,6 +103,8 @@ export default function ThreeView({ active }: { active: boolean }) {
           if (why) editor.notify("info", why);
         },
         removeGround: (id) => void editor.dispatch({ type: "deleteGround", groundId: id }),
+        placeOver,
+        placeAt,
         drawn: setSketch,
       });
     } catch (error) {
@@ -137,7 +140,7 @@ export default function ThreeView({ active }: { active: boolean }) {
         v.update(viewerState());
       }
     };
-    const unsubscribe = [editorStores.documents.subscribe(sync), editorStores.session.subscribe(sync), editorStores.project.subscribe(sync), drawStore.subscribe(sync)];
+    const unsubscribe = [editorStores.documents.subscribe(sync), editorStores.session.subscribe(sync), editorStores.project.subscribe(sync), drawStore.subscribe(sync), placingStore.subscribe(sync)];
     const observer = new ResizeObserver(() => v.resize());
     observer.observe(el);
     return () => {

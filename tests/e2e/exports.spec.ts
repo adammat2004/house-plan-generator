@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { freshHome } from "./support";
+import { freshHome, openDownloads } from "./support";
 
 /*
  * Pictures of the plan draw their own look, whatever the view on screen:
@@ -34,7 +34,7 @@ async function pixelsNear(page: Page, png: Buffer, [r, g, b]: number[]): Promise
 
 async function download(page: Page, testId: string): Promise<Buffer> {
   const [file] = await Promise.all([page.waitForEvent("download"), (async () => {
-    await page.getByTestId("export-menu").click();
+    await openDownloads(page);
     await page.getByTestId(testId).click();
   })()]);
   return readFileSync((await file.path())!);
@@ -47,15 +47,14 @@ test("the plain plan image is the schematic plan even when the furnished plan is
   await expect(page.getByTestId("concept-board").locator(".layout-card:not(.is-loading)")).toHaveCount(5);
   await page.getByTestId(/^open-concept-/).first().click();
 
-  await page.getByTestId("view-furnished").click();
   const plain = await download(page, "export-png");
   // Bedrooms in their schematic colour: thousands of pixels, where finishes would give none.
   expect(await pixelsNear(page, plain, BEDROOM)).toBeGreaterThan(2000);
   // The view on screen is left as it was.
   await expect(page.getByTestId("view-furnished")).toHaveAttribute("aria-checked", "true");
 
-  await page.getByTestId("view-plan").click();
-  const presentation = await download(page, "export-presentation");
+  const [file] = await Promise.all([page.waitForEvent("download"), page.getByTestId("review-export-presentation").click()]);
+  const presentation = readFileSync((await file.path())!);
   // The presentation is the furnished plan: floors show their finish, not the bedroom colour.
   expect(await pixelsNear(page, presentation, BEDROOM)).toBeLessThan(200);
 });
@@ -71,7 +70,7 @@ test("downloads the drawing set: a PDF, a DXF plan and an IFC model", async ({ p
     ["export-dxf", ".dxf", "0\nSECTION"],
     ["export-ifc", ".ifc", "ISO-10303-21;"],
   ] as const) {
-    await page.getByTestId("export-menu").click();
+    await openDownloads(page);
     const [download] = await Promise.all([page.waitForEvent("download", { timeout: 60_000 }), page.getByTestId(id).click()]);
     expect(download.suggestedFilename().endsWith(ext)).toBe(true);
     const path = await download.path();

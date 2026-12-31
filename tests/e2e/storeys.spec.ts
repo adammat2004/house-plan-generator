@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { AXIS, clickAt, createHouse, drawWall, freshEditor, freshHome, getDoc, getProject, type DocShape, openRoomPicker } from "./support";
+import { AXIS, clickAt, createHouse, drawWall, freshEditor, freshHome, getDoc, getProject, type DocShape, openRoomPicker, openDownloads } from "./support";
 
 type Plan = DocShape & { levels: Array<DocShape["levels"][number] & { id: string; name: string; elevation: number }>; staircases?: Record<string, { id: string; fromLevelId: string; toLevelId: string }> };
 
@@ -76,7 +76,7 @@ test.describe("Houses of more than one floor", () => {
     await createHouse(page, { name: "Semi" });
     await page.getByTestId("add-floor").click();
     const download = page.waitForEvent("download");
-    await page.getByTestId("export-menu").click();
+    await openDownloads(page);
     await page.getByTestId("export-png").click();
     expect((await download).suggestedFilename()).toBe("semi-first-floor.png");
 

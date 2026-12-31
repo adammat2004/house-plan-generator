@@ -76,8 +76,10 @@ test.describe("Editing a concept in Design", () => {
     await page.getByTestId("concept-board").getByTestId(`concept-${plan.label}`).click();
     await page.getByTestId(`open-concept-${plan.label}`).click();
     await page.waitForTimeout(300);
+    await page.getByTestId("mode-interior").click();
     await page.getByTestId("tool-more").click();
     await page.getByTestId("clear-furniture").click();
+    await page.getByTestId("mode-plan").click();
     const start = await currentLevel(page);
     const { p, normal, left, right } = bedroomWall(start)!;
     const before = areas(start);

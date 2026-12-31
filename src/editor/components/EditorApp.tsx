@@ -22,7 +22,6 @@ import { CreateHouseDialog, type CreateHouseValues } from "./CreateHouseDialog";
 import { OutlineConfirmDialog } from "./OutlineConfirmDialog";
 import { FurnishInStyleDialog } from "./furniture/FurnishInStyleDialog";
 import { AiDesignerPanel } from "./designer/AiDesignerPanel";
-import { ThreeCard } from "./designer/ThreeCard";
 import { FurnishRenderButton, RenderPanel } from "./designer/RenderPanel";
 import { BriefPanel } from "./designer/BriefPanel";
 import { ConceptBoard } from "./designer/ConceptBoard";
@@ -33,10 +32,8 @@ import { ThreeStage } from "./present/PresentWorkspace";
 import { InspectorCard } from "./inspector/InspectorCard";
 import { ReviewPanel } from "./review/ReviewPanel";
 import { MapWorkspace } from "./site/MapWorkspace";
-import { export3dModel, export3dPng, exportPlanPng, exportPresentationPng, exportProjectFile } from "./shell/exports";
 import { CanvasDock } from "./shell/CanvasControls";
 import { EraseBar } from "./shell/EraseBar";
-import { exportDxf, exportIfc, exportPdf } from "./shell/drawingExports";
 import { FloorCard } from "./shell/FloorCard";
 import { SelectionToolbar } from "./shell/SelectionToolbar";
 import { StagedBanner } from "./shell/StagedBanner";
@@ -49,9 +46,8 @@ import { usePhoneLayout, useReadOnlySync } from "./shell/phone";
 import { ChatColumn } from "./workspace/ChatColumn";
 import { ExteriorPanel } from "./workspace/ExteriorPanel";
 import { InteriorPanel } from "./workspace/InteriorPanel";
-import { VersionsBar } from "./workspace/VersionsBar";
 import { ReadOnlyNote } from "./shell/ReadOnlyNote";
-import { generateFromRooms, modeAvailable, openMode, selectTool } from "./shell/tools";
+import { generateFromRooms, goToStep, modeAvailable, openMode, selectTool } from "./shell/tools";
 import { PlanBar, TopBar } from "./shell/TopBar";
 import { useKeyboardShortcuts } from "./useKeyboardShortcuts";
 import { furnitureStats3d, handleOnScreen, lookFrom3d, partOnScreen, wallPointOnScreen, whenFurnitureReady } from "../rendering/three/registry";
@@ -273,6 +269,8 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
   }, []);
 
   const showHouse = () => {
+    // The house's card is beside the floor plan.
+    goToStep("refine");
     selectTool("select");
     editor.setPanels({ inspectorCollapsed: false });
     editor.select({ kind: "house", id: editor.activeLevel().id });
@@ -347,14 +345,6 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
         onHouse={showHouse}
         onImport={() => fileInput.current?.click()}
         onRecover={() => void recover()}
-        onExportJson={exportProjectFile}
-        onExportPng={() => void exportPlanPng()}
-        onExportPresentation={() => void exportPresentationPng()}
-        onExport3dPng={() => void export3dPng()}
-        onExport3dModel={() => void export3dModel()}
-        onExportPdf={() => void exportPdf()}
-        onExportDxf={exportDxf}
-        onExportIfc={exportIfc}
       />
       <input
         ref={fileInput}
@@ -383,7 +373,7 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
         <PlanCompare />
         <ThreeStage />
         <FloatingToolbar />
-        {mode !== "exterior" && <PlanPill />}
+        <PlanPill />
         <StagedBanner />
         <SelectionToolbar />
         <FloorCard />
@@ -398,8 +388,7 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
         )}
         {refining && mode !== "exterior" && (
           <div className="right-stack" data-chrome="right" data-chrome-min="340">
-            <FurnishRenderButton />
-            {!showing3d && mode === "plan" && <ThreeCard />}
+            {mode === "interior" && <FurnishRenderButton />}
             {phone && <AiDesignerPanel />}
             <InspectorCard roomFocusKey={roomFocusKey} />
             <InteriorPanel />
@@ -420,7 +409,6 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
         <NoticeToast />
       </main>
       <BackupReminder />
-      {refining && !phone && <VersionsBar />}
       </div>
       {mode === "exterior" && refining && <ExteriorPanel />}
       </div>

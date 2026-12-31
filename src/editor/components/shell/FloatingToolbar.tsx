@@ -9,15 +9,17 @@ import { MULTI_FLOOR_TOOLS, selectTool, TOOLS, toolsFor } from "./tools";
 /** Tools kept in the More menu: drawing a new outline is rare, and furniture is placed in the furnished view. */
 const IN_MORE: ReadonlySet<string> = new Set(["outline"]);
 
+/** Inside is for furnishing; the tools that shape the plan are in Layout. */
+const INSIDE_TOOLS: ReadonlySet<string> = new Set(["select", "furniture"]);
+
 /**
  * Labelled tool rail floating over the left edge of the canvas: picking,
- * rooms, walls, doors and windows, furniture while it's on show, and stairs
- * once there's a floor to go up to. The rest is under More.
+ * rooms, walls, doors, windows and stairs in Layout, furniture in Inside. The rest is under More.
  */
 export function FloatingToolbar() {
   const tool = useSessionState((s) => s.tool);
   const tools = useSessionState(toolsFor);
-  const furnished = useSessionState((s) => s.view === "furnished");
+  const inside = useSessionState((s) => s.mode === "interior");
   const layersOpen = useSessionState((s) => s.panels.layersOpen);
   const gridVisible = useSessionState((s) => s.settings.gridVisible);
   const snapEnabled = useSessionState((s) => s.settings.snapEnabled);
@@ -26,7 +28,7 @@ export function FloatingToolbar() {
   const floors = useDocumentState((s) => s.history.present.levels.length);
   // Stairs need a floor to go up to.
   const available = tools.filter((t) => floors > 1 || !MULTI_FLOOR_TOOLS.has(t));
-  const inRail = available.filter((t) => !IN_MORE.has(t) && (t !== "furniture" || furnished));
+  const inRail = available.filter((t) => !IN_MORE.has(t) && (inside ? INSIDE_TOOLS.has(t) : t !== "furniture"));
   // Layouts is for comparing; tools appear once a layout is open in Refine.
   if (!available.length || layouts) return null;
   return (
@@ -57,21 +59,13 @@ export function FloatingToolbar() {
           </span>
         }
       >
-        <MenuItem onSelect={() => selectTool("outline")} role="menuitemcheckbox" aria-checked={tool === "outline"} data-testid="tool-outline">
+        {!inside && <MenuItem onSelect={() => selectTool("outline")} role="menuitemcheckbox" aria-checked={tool === "outline"} data-testid="tool-outline">
           <span className="menu-item-main">
             <OutlineIcon width={16} height={16} /> Draw a new house outline
           </span>
           <small>O</small>
-        </MenuItem>
-        {!furnished && (
-          <MenuItem onSelect={() => selectTool("furniture")} data-testid="more-furniture">
-            <span className="menu-item-main">
-              <ArmchairIcon width={16} height={16} /> Add furniture
-            </span>
-            <small>U</small>
-          </MenuItem>
-        )}
-        <hr />
+        </MenuItem>}
+        {!inside && <hr />}
         <MenuItem onSelect={() => toggleSetting("gridVisible")} data-testid="toggle-grid">
           <span className="menu-item-main">
             <GridIcon width={16} height={16} /> {gridVisible ? "Hide grid" : "Show grid"}
@@ -88,6 +82,9 @@ export function FloatingToolbar() {
           </span>
           <small>L</small>
         </MenuItem>
+        {inside && (
+          <>
+        <hr />
         <MenuItem onSelect={() => editor.furnishAll(false)} data-testid="furnish-empty-rooms">
           <span className="menu-item-main">
             <ArmchairIcon width={16} height={16} /> Furnish empty rooms
@@ -108,6 +105,8 @@ export function FloatingToolbar() {
             <TrashIcon width={16} height={16} /> Remove all furniture
           </span>
         </MenuItem>
+          </>
+        )}
       </Menu>
     </nav>
   );

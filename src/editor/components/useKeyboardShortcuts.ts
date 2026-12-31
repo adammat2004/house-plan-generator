@@ -3,12 +3,14 @@
 import { useEffect } from "react";
 import { editor, editorStores } from "../state/editor";
 import { toolController } from "../tools/instance";
-import { STEPS } from "../state/steps";
+import { PLACES } from "../state/steps";
 import type { ToolId } from "../state/stores";
 import { turn } from "@/domain/furniture/geometry";
 import { inRefine } from "../state/stores";
 import { selectionBounds } from "../viewport/anchor";
-import { chooseView, goToStep, selectTool, VIEW_CHOICES } from "./shell/tools";
+import { drawStore, setDrawing, setSketch } from "./workspace/drawOnHouse";
+import { placingStore, stopPlacing } from "./workspace/placing";
+import { chooseView, openPlace, selectTool, VIEW_CHOICES } from "./shell/tools";
 
 const TOOL_KEYS: Record<string, ToolId> = { v: "select", w: "wall", r: "room", d: "door", n: "window", u: "furniture", o: "outline", s: "stairs", e: "erase" };
 /** Arrow keys nudge furniture by this much (m); with Shift, ten times as far. */
@@ -82,7 +84,7 @@ export function useKeyboardShortcuts() {
         const s = editorStores.session.getState();
         if (!e.repeat && (inRefine(s) || s.workspace === "review")) {
           e.preventDefault();
-          chooseView(VIEW_CHOICES[viewIndex].value);
+          chooseView(VIEW_CHOICES[viewIndex]);
         }
         return;
       }
@@ -122,6 +124,15 @@ export function useKeyboardShortcuts() {
         // An option on show goes first: back to the plan as it is.
         if (editorStores.documents.getState().staged) {
           editor.unstage();
+          return;
+        }
+        // Placing something on the outside, or drawing there: stop.
+        if (editorStores.session.getState().mode === "exterior") {
+          if (placingStore.getState().placing) stopPlacing();
+          else if (drawStore.getState().sketch) setSketch(null);
+          else if (drawStore.getState().drawing) setDrawing(false);
+          else if (placingStore.getState().blocked) stopPlacing();
+          else editor.select(null);
           return;
         }
         // Comparing plans: back to the plan.
@@ -165,9 +176,9 @@ export function useKeyboardShortcuts() {
         editor.setPanels({ layersOpen: !layersOpen });
         return;
       }
-      const step = STEPS.find((st) => st.key === key);
-      if (step && !e.repeat) {
-        goToStep(step.id);
+      const place = PLACES.find((p) => p.key === key);
+      if (place && !e.repeat) {
+        openPlace(place.id);
         return;
       }
       if (key === "f" && e.shiftKey) {

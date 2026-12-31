@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { createHouse, freshEditor, getDoc } from "./support";
+import { addOutside, createHouse, freshEditor, getDoc } from "./support";
 
 type Extension = { id: string; roof: { form: string } };
 const extensions = async (page: Page) => Object.values(((await getDoc(page)).levels[0] as unknown as { extensions?: Record<string, Extension> }).extensions ?? {});
@@ -22,8 +22,8 @@ test("an extension is added, resized by its handles, given its own roof, copied 
   await page.getByTestId("mode-exterior").click();
   await expect(page.getByTestId("three-view")).toBeVisible();
 
-  // Clicked in the bar, one goes on the house and is picked, with its sizes shown.
-  await page.getByTestId("add-outside-extension").click();
+  // Left to the app, one goes on the house and is picked, with its sizes shown.
+  await addOutside(page, "extension");
   await expect.poll(async () => (await extensions(page)).length).toBe(1);
   await expect(page.getByTestId("extension-settings")).toBeVisible();
   await expect(size(page, "width")).toBeVisible();

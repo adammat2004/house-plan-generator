@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { createHouse, freshEditor, getDoc } from "./support";
+import { addOutside, createHouse, freshEditor, getDoc, openOutsideList } from "./support";
 
 type Ground = { id: string; kind: string; position: { x: number; y: number }; width: number; depth: number };
 type Element = { id: string; kind: string; offset: number };
@@ -31,7 +31,7 @@ test("every handle of a driveway, patio and garage can be reached in the view ea
   await page.getByTestId("mode-exterior").click();
   await expect(page.getByTestId("three-view")).toBeVisible();
   for (const kind of ["driveway", "patio", "garage"]) {
-    await page.getByTestId(`add-outside-${kind}`).click();
+    await addOutside(page, kind);
     await expect(page.getByTestId("ground-settings")).toBeVisible();
     await expect.poll(() => outOfReach(page), { message: `${kind} as it lands` }).toEqual([]);
     await page.screenshot({ path: `test-results/visual/handles-${kind}.png` });
@@ -54,13 +54,13 @@ test("a patio, driveway and garage are added, moved, resized and removed in Exte
   await page.getByTestId("mode-exterior").click();
   await expect(page.getByTestId("three-view")).toBeVisible();
 
-  // Clicked in the bar, each goes where one usually does and is picked.
-  await page.getByTestId("add-outside-garage").click();
+  // Left to the app, each goes where one usually does and is picked.
+  await addOutside(page, "garage");
   await expect(page.getByTestId("ground-settings")).toContainText("Garage");
   await page.getByTestId("garage-cars-two").click();
   await expect.poll(async () => (await one(page, "garage")).width).toBe(6);
-  await page.getByTestId("add-outside-driveway").click();
-  await page.getByTestId("add-outside-patio").click();
+  await addOutside(page, "driveway");
+  await addOutside(page, "patio");
   await expect.poll(() => kinds(page)).toEqual(["driveway", "garage", "patio"]);
   await expect(page.getByTestId("chat-focus")).toContainText("Patio behind the house");
 
@@ -84,6 +84,7 @@ test("a patio, driveway and garage are added, moved, resized and removed in Exte
   // The bin on its bar takes it away, and the garden isn't given another.
   await page.getByTestId("extension-remove").click();
   await expect.poll(() => kinds(page)).toEqual(["driveway", "garage"]);
+  await openOutsideList(page);
   await expect(page.getByTestId("outside-terrace")).toHaveCount(0);
 });
 
@@ -95,9 +96,6 @@ test("a balcony is added upstairs with doors onto it, restyled and removed in Ex
   await page.getByTestId("mode-exterior").click();
   await expect(page.getByTestId("three-view")).toBeVisible();
 
-  // It needs an upstairs, and says so.
-  await page.getByTestId("add-outside-balcony").click();
-  await expect(page.getByTestId("add-outside")).toContainText("Add a storey first");
   await page.getByTestId("storey-add").click();
   await expect(page.getByTestId("storey-count")).toHaveText("2");
 
@@ -105,7 +103,7 @@ test("a balcony is added upstairs with doors onto it, restyled and removed in Ex
   const upstairs = async () => (await getDoc(page)).levels[1] as unknown as { elements?: Record<string, Element>; openings: Record<string, { kind: string }> };
   const openings = (await upstairs()).openings;
   const added = async () => Object.entries((await upstairs()).openings).filter(([id]) => !openings[id]).map(([, o]) => o.kind);
-  await page.getByTestId("add-outside-balcony").click();
+  await addOutside(page, "balcony");
   await expect.poll(async () => Object.values((await upstairs()).elements ?? {}).map((e) => e.kind)).toEqual(["balcony"]);
   expect(await added()).toEqual(["door"]);
   await page.getByTestId("element-balcony").getByText("Glass", { exact: true }).click();

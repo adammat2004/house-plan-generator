@@ -13,6 +13,7 @@ test("a room furnished in its own style shows in 2D with a floor tint, and in 3D
   await page.getByTestId("concept-board").getByTestId(`concept-${plan.label}`).click();
   await page.getByTestId(`open-concept-${plan.label}`).click();
   await page.waitForTimeout(300);
+  await page.getByTestId("mode-interior").click();
   await page.getByTestId("tool-more").click();
   await page.getByTestId("clear-furniture").click();
 
@@ -29,7 +30,6 @@ test("a room furnished in its own style shows in 2D with a floor tint, and in 3D
   const own = level(await getDoc(page)).rooms[id] as { interiorStyle?: string; floorMaterial?: string };
   expect(own).toMatchObject({ interiorStyle: "coastal", floorMaterial: "tile" });
 
-  await page.getByTestId("view-furnished").click();
   await expect.poll(() => page.evaluate(() => window.__floorPlanEditor!.planSprites())).toBeGreaterThan(0);
   await page.waitForTimeout(400);
   await page.screenshot({ path: "test-results/interior/5-room-style-2d.png" });

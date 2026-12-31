@@ -1,10 +1,10 @@
 "use client";
 
 import { Menu, MenuItem } from "@/components/ui/controls";
-import { ArrowLeftIcon, CheckIcon, ChevronDownIcon, CopyIcon, SplitIcon } from "@/components/ui/icons";
+import { CheckIcon, ChevronDownIcon, CopyIcon, SplitIcon } from "@/components/ui/icons";
 import { editor, useProjectState, useSessionState } from "../../state/editor";
 import { inRefine } from "../../state/stores";
-import { goToStep, openConcept } from "../shell/tools";
+import { openConcept } from "../shell/tools";
 import { conceptName as nameOf, useConcepts, type Concept } from "./concepts";
 import { PlanThumbnail } from "./PlanThumbnail";
 
@@ -32,12 +32,11 @@ function groupPlans(concepts: Concept[]): Array<{ label: string; items: Array<{ 
 }
 
 /**
- * Which plan Refine is working on, top left: back to all the layouts, and a
- * menu of the project's other plans to switch to, or a copy of this one to
+ * Which plan Layout is working on, top left: a menu of the project's other plans to switch to, or a copy of this one to
  * try something without losing it.
  */
 export function PlanPill() {
-  const shown = useSessionState(inRefine);
+  const shown = useSessionState((s) => inRefine(s) && s.mode === "plan");
   const activePlanId = useProjectState((s) => s.activePlanId);
   const { concepts, shells, recommendedId } = useConcepts();
   if (!shown) return null;
@@ -45,9 +44,6 @@ export function PlanPill() {
   const name = concept ? nameOf(concept) : (shells.find((s) => s.meta.id === activePlanId)?.meta.label ?? "Plan");
   return (
     <nav className="design-crumb plan-pill floating" aria-label="Plan" data-chrome="top">
-      <button type="button" className="plan-back" onClick={() => goToStep("explore")} aria-label="All layouts" data-tooltip="All layouts" data-tooltip-side="bottom" data-testid="back-to-concepts">
-        <ArrowLeftIcon width={16} height={16} />
-      </button>
       <Menu
         label="Switch plan"
         className="plan-menu"
