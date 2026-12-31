@@ -78,7 +78,7 @@ async function clearStretch(page: Page, wallId: string, length: number) {
   throw new Error("No clear stretch on that wall");
 }
 
-test("storeys, doors and windows go on from outside, and a box drawn on a wall becomes a window", async ({ page }) => {
+test("doors, windows and a storey go on from outside, and the storey comes off again", async ({ page }) => {
   // The furnished storey is slow to draw without a graphics card: over two minutes in all on GitHub's slower machines.
   test.setTimeout(240_000);
   await freshEditor(page);
@@ -112,6 +112,25 @@ test("storeys, doors and windows go on from outside, and a box drawn on a wall b
   await expect.poll(async () => new Set((await outside()).map((o) => o.kind))).toEqual(new Set(["window"]));
   expect((await outside()).length).toBeGreaterThanOrEqual(2);
 
+  await page.getByTestId("storey-remove").click();
+  await expect(page.getByTestId("storey-count")).toHaveText("1");
+});
+
+test("a box drawn on an upstairs wall becomes a window", async ({ page }) => {
+  // Apart from the storey test above: together they ran past the limit on GitHub's slower machines.
+  test.setTimeout(240_000);
+  await freshEditor(page);
+  await createHouse(page, { width: "12", depth: "9" });
+  await page.getByTestId("mode-exterior").click();
+  await expect(page.getByTestId("three-view")).toBeVisible();
+  // The window says which wall is the front.
+  await addOutside(page, "window");
+  await expect.poll(async () => (await openings(page)).length).toBe(1);
+  const window0 = (await openings(page))[0];
+  await showAddPanel(page);
+  await page.getByTestId("storey-add").click();
+  await expect(page.getByTestId("storey-count")).toHaveText("2");
+
   // Drawn on the first floor's front wall, a box becomes a window of that size.
   await page.getByTestId("draw-on-house").click();
   // It goes in a stretch clear of the windows and of the inner walls that meet this wall.
@@ -130,12 +149,6 @@ test("storeys, doors and windows go on from outside, and a box drawn on a wall b
   expect(drawn.width).toBeCloseTo(1, 1);
   expect(drawn.sillHeight).toBeCloseTo(0.6, 1);
   expect(drawn.height).toBeCloseTo(1.3, 1);
-
-  // And the storey comes off again.
-  await showAddPanel(page);
-  await page.getByTestId("draw-on-house").click();
-  await page.getByTestId("storey-remove").click();
-  await expect(page.getByTestId("storey-count")).toHaveText("1");
 });
 
 test("a balcony is placed by clicking a lit-up wall, and a house with no upstairs is offered one", async ({ page }) => {
