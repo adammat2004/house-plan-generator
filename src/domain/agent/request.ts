@@ -79,7 +79,7 @@ export const agentRequestSchema = z.object({
   /** The house-wide look, so the assistant can read and change the roof and overall colours. Absent: the default look. */
   appearance: appearanceSchema.optional(),
   /** The plot's size and gaps, so a driveway reaches the street. Never where it is: a traced boundary stays in the browser. */
-  site: siteSchema.pick({ plot: true, setbacks: true }).optional(),
+  site: siteSchema.pick({ plot: true, setbacks: true, place: true }).optional(),
   sizing: agentSizingSchema.optional(),
   /** A photo for this turn only; earlier turns are sent as text. */
   photo: agentPhotoSchema.optional(),

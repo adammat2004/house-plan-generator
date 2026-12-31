@@ -2,7 +2,7 @@
 
 import { useId, type ReactNode } from "react";
 import { buildTemplatePlan, type ProjectTemplate, type TemplateStyle } from "@/domain/project/templates";
-import { slabPartition } from "@/domain/geometry/outline";
+import { isAngled, slabPartition } from "@/domain/geometry/outline";
 import type { Rect } from "@/domain/geometry/vector";
 import type { PlanDocument, Point2 } from "@/domain/plan/types";
 
@@ -172,7 +172,7 @@ function backToFront(outline: Point2[]): Rect[] {
 export function MassingPreview({ width, depth, wallHeight, outline }: { width: number; depth: number; wallHeight: number; outline?: Point2[] | null }) {
   const ids = useIsoIds();
   const [W, D, H] = [width, depth, Math.min(Math.max(wallHeight, 2), 6)];
-  const parts = outline && outline.length > 4 ? backToFront(outline) : [{ minX: 0, minY: 0, maxX: W, maxY: D }];
+  const parts = outline && outline.length > 4 && !isAngled(outline) ? backToFront(outline) : [{ minX: 0, minY: 0, maxX: W, maxY: D }];
   const m = Math.max(W, D) * 0.45 + 3;
   const trees: Array<{ at: [number, number]; r?: number; tone?: number }> = [
     { at: [-m * 0.55, D + m * 0.5], r: 1.7 },

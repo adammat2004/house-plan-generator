@@ -146,6 +146,14 @@ export const LayersIcon = (p: IconProps) => (
   </svg>
 );
 
+/** A house turned on its plot. */
+export const PlotIcon = (p: IconProps) => (
+  <svg {...base} {...p}>
+    <rect x="3.5" y="3.5" width="17" height="17" rx="1.5" strokeDasharray="3 2.4" />
+    <path d="M11 7.2 16.6 10.4 13 16.8 7.4 13.6z" />
+  </svg>
+);
+
 export const ChevronDownIcon = (p: IconProps) => (
   <svg {...base} {...p}>
     <path d="m6 9 6 6 6-6" />

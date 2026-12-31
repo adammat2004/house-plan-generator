@@ -2,8 +2,9 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { DUSK_SKY } from "@/design/tokens";
+import { shapeOnPlan, toPlot } from "@/domain/exterior/plotLay";
 import { OPPOSITE_SIDE } from "@/domain/geometry/outline";
-import { difference, rectToPolygon, type MultiPolygon } from "@/domain/geometry/polygons";
+import { difference, type MultiPolygon, type PolygonWithHoles } from "@/domain/geometry/polygons";
 import type { Rect } from "@/domain/geometry/vector";
 import { PAINT_SWATCH } from "@/domain/interior/paint";
 import type { GroundSurface, RoomPaint } from "@/domain/plan/types";
@@ -674,13 +675,15 @@ function layOut(group: THREE.Group, model: HouseModel, opts: BuildOptions, textu
   slab(site.path, 0.03, paving, 0);
 
   // The street: a pavement with its kerb along the front of the plot, then the road.
-  const front = OPPOSITE_SIDE[site.rear];
+  // Laid out in the plot's own directions, then turned to lie as the plot does.
+  const { lay } = site;
+  const front = OPPOSITE_SIDE[lay.rear];
   const along = front === "north" || front === "south";
-  const edge = front === "north" ? site.plot.maxY : front === "south" ? site.plot.minY : front === "east" ? site.plot.maxX : site.plot.minX;
+  const edge = front === "north" ? lay.plot.maxY : front === "south" ? lay.plot.minY : front === "east" ? lay.plot.maxX : lay.plot.minX;
   const out = front === "north" || front === "east" ? 1 : -1;
   const band = (from: number, to: number): MultiPolygon => {
     const [a, b] = [edge + out * from, edge + out * to].sort((p, q) => p - q);
-    return [rectToPolygon(along ? { minX: cx - STREET, maxX: cx + STREET, minY: a, maxY: b } : { minX: a, maxX: b, minY: cy - STREET, maxY: cy + STREET })];
+    return [shapeOnPlan(lay, along ? { minX: cx - STREET, maxX: cx + STREET, minY: a, maxY: b } : { minX: a, maxX: b, minY: cy - STREET, maxY: cy + STREET })];
   };
   const kerb = finish("concrete", "#b4b0a6");
   const tarmac = finish("asphalt", "#5b5c5d");
@@ -692,7 +695,8 @@ function layOut(group: THREE.Group, model: HouseModel, opts: BuildOptions, textu
   slab(band(PAVEMENT + 0.28 + ROAD, PAVEMENT * 2 + 0.28 + ROAD), 0.05, slabs, -0.02);
 
   const inStreet = (x: number, y: number) => {
-    const from = ((along ? y : x) - edge) * out;
+    const p = toPlot(lay, { x, y });
+    const from = ((along ? p.y : p.x) - edge) * out;
     return from > -1.5 && from < PAVEMENT * 2 + ROAD + 2;
   };
   const planting = textures.planting();
@@ -803,6 +807,22 @@ function railGeometry(box: Box): THREE.BufferGeometry {
   ]);
 }
 
+/**
+ * A floor or flat roof that isn't a rectangle, centred like the box round it:
+ * its top and underside take the faces a box's do, and its edges a side's.
+ */
+function plateGeometry(box: Box, shape: PolygonWithHoles): THREE.BufferGeometry {
+  const at = (p: { x: number; y: number }) => new THREE.Vector2(p.x - box.center.x, p.y - box.center.y);
+  const outline = new THREE.Shape(shape.outer.map(at));
+  outline.holes.push(...shape.holes.map((h) => new THREE.Path(h.map(at))));
+  const made = new THREE.ExtrudeGeometry(outline, { depth: box.height, bevelEnabled: false });
+  made.rotateX(-Math.PI / 2).translate(0, -box.height / 2, 0);
+  const normal = made.attributes.normal;
+  made.clearGroups();
+  for (let i = 0; i < normal.count; i += 3) made.addGroup(i, 3, normal.getY(i) > 0.5 ? 2 : normal.getY(i) < -0.5 ? 3 : 0);
+  return made;
+}
+
 function boxMesh(
   box: Box,
   m: {
@@ -831,7 +851,7 @@ function boxMesh(
     furniture: (tone: FurnitureTone, style?: InteriorStyle, own?: Pick<Box, "colour" | "roughness">) => THREE.Material;
   },
 ): THREE.Mesh {
-  const geometry = box.kind === "stair_rail" ? railGeometry(box) : new THREE.BoxGeometry(box.length, box.height, box.depth);
+  const geometry = box.shape ? plateGeometry(box, box.shape) : box.kind === "stair_rail" ? railGeometry(box) : new THREE.BoxGeometry(box.length, box.height, box.depth);
   if (box.taper) {
     const at = geometry.attributes.position;
     for (let i = 0; i < at.count; i++) if (at.getZ(i) > 0) at.setX(i, at.getX(i) - Math.sign(at.getX(i)) * box.taper);

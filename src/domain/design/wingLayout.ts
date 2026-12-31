@@ -39,6 +39,14 @@ const MAX_BAND = 5.6;
 const SHALLOW = 2;
 const MAX_SINGLE = 6.2;
 const MAX_OPEN = 7;
+/** The limits a wing keeps to, but for a house drawn to any size. */
+const LIMIT = [MIN_BAND, MAX_SINGLE, MAX_BAND, MAX_OPEN] as const;
+/** In a house drawn to any size: how shallow and how deep a row of rooms may be, and from what depth its bathrooms are tucked beside the hall, m. */
+const LOOSE = { minBand: 2.4, maxBand: 13, tuck: 3.9 } as const;
+/** What putting a room nobody asked for in an empty part of the house costs. */
+const SPARE_COST = 4;
+/** Extra width of a hall with stairs in it, m. */
+const STAIR_WIDTH = 1.05;
 const MAX_DEPTH_RATIO = 3;
 /** Widths of wing that take a row of living spaces, m: as a zone layout's day zone. */
 const ROW_WIDTH = [3.1, 6.4] as const;
@@ -96,6 +104,19 @@ export interface WingLayoutOptions {
   arrangements?: readonly WingArrangement[];
   /** Most hall choices tried per partition. */
   maxCombos?: number;
+  /**
+   * For a house someone drew, whatever its size (fillShape.ts): deep and
+   * narrow wings are allowed, the rooms are shared out by how much floor each
+   * wing has, bathrooms tuck into the hall side of the room beside them, and
+   * a part of the house left with nothing in it gets the next of `spare`.
+   */
+  loose?: {
+    spare: readonly SpaceSpec[];
+    /** The main hall is wide enough for a staircase to stand in it beside the way through. */
+    stairs?: boolean;
+    /** Only this way of cutting the house into wings and halls: a floor above one planned already, its hall over the hall. */
+    only?: { partition: number; combo: number };
+  };
 }
 
 type Axis = "x" | "y";
@@ -215,7 +236,8 @@ function subtract(r: Rect, cut: Rect): Rect[] {
   return out;
 }
 
-function hallChoices(w: Wing, fringe: FringePiece[], h: number, root: boolean): HallChoice[] {
+function hallChoices(w: Wing, fringe: FringePiece[], h: number, root: boolean, loose = false): HallChoice[] {
+  const [MIN_BAND, MAX_SINGLE, MAX_BAND, MAX_OPEN] = loose ? [LOOSE.minBand, LOOSE.maxBand, LOOSE.maxBand, LOOSE.maxBand] : LIMIT;
   const [c0, c1] = crossOf(w.rect, w.along);
   const T = c1 - c0;
   const extra = (high: boolean) => {
@@ -483,7 +505,8 @@ interface Slot {
 }
 
 /** Cuts a band into rooms; null when a room can't have its width, depth or a stretch of hall. */
-function slotBand(b: Band, spaces: SpaceSpec[], door: number): Slot[] | null {
+function slotBand(b: Band, spaces: SpaceSpec[], door: number, loose = false): Slot[] | null {
+  const shallowest = loose ? LOOSE.minBand : MIN_BAND;
   const [a0, a1] = alongOf(b.rect, b.along);
   const [c0, c1] = crossOf(b.rect, b.along);
   const L = a1 - a0;
@@ -507,7 +530,7 @@ function slotBand(b: Band, spaces: SpaceSpec[], door: number): Slot[] | null {
     const atEnd = (i === 0 && b.endContact.lo) || (i === n - 1 && b.endContact.hi);
     if (reach < contactNeed(spec, door) - EPS && !atEnd) return null;
     const depth = depthAt(s0, s1);
-    if (depth < (SERVICE.has(spec.type) ? SHALLOW : MIN_BAND) - EPS) return null;
+    if (depth < (SERVICE.has(spec.type) ? SHALLOW : shallowest) - EPS) return null;
     // A room much deeper than it is wide is a corridor, not a room; bathrooms and WCs can be narrower.
     if (depth > (s1 - s0) * (SERVICE.has(spec.type) ? MAX_SERVICE_RATIO : MAX_DEPTH_RATIO) + EPS) return null;
     slots.push({ spec, rect: make(b.along, s0, s1, c0, c1), a0: s0, a1: s1, band: b });
@@ -608,6 +631,150 @@ function zone(bands: Band[], program: Program, arrangement: WingArrangement, rea
   });
 }
 
+const bandDepth = (b: Band) => {
+  const [c0, c1] = crossOf(b.rect, b.along);
+  return c1 - c0;
+};
+
+/** Rooms that can sit beside the hall with another room behind them. */
+const tucks = (s: SpaceSpec) => s.type === "bathroom" || s.type === "wc" || s.type === "utility" || s.type === "storage";
+
+/**
+ * The rooms shared out between the bands by how much floor each has: the
+ * biggest rooms first, each where it leaves the bands most evenly full,
+ * living spaces and bedrooms kept to their own sides where they can be. A
+ * band left with nothing gets the next spare room. Null when a room fits
+ * nowhere at its narrowest.
+ */
+function shareOut(bands: Band[], program: Program, arrangement: WingArrangement, rear: EnvelopeSide, rootWing: number, door: number, spare: readonly SpaceSpec[]): SpaceSpec[][] | null {
+  const pref = bands.map((b) => dayPreference(b, arrangement, rear, rootWing));
+  const assigned: SpaceSpec[][] = bands.map(() => []);
+  const deep = bands.map((b) => bandDepth(b) >= LOOSE.tuck);
+  const need = (s: SpaceSpec) => Math.max(s.minWidth, contactNeed(s, door));
+  const wanted = (s: SpaceSpec) => s.target + (s.ensuite ? ENSUITE_TARGET : 0);
+  const fits = (i: number, s: SpaceSpec) => {
+    const b = bands[i];
+    if (b.row && s.zone !== "day") return false;
+    const list = [...assigned[i], s];
+    const inRow = deep[i] ? list.filter((x) => !tucks(x)) : list;
+    if (deep[i] && list.length > 1 && list.length - inRow.length > Math.max(1, inRow.length * 2)) return false;
+    if (inRow.reduce((sum, x) => sum + need(x), 0) + (list.length - inRow.length) * 0.4 > bandLength(b) + EPS) return false;
+    const reach = b.contact ? b.contact[1] - b.contact[0] : 0;
+    if (list.length === 1) return reach >= contactNeed(s, door) - EPS || b.endContact.lo || b.endContact.hi;
+    return b.row || reach + (b.endContact.lo ? 1 : 0) + (b.endContact.hi ? 1 : 0) >= list.length * (door + 0.3) - EPS;
+  };
+  const load = (i: number) => assigned[i].reduce((sum, x) => sum + wanted(x), 0);
+  for (const s of [...program.spaces].sort((a, b) => wanted(b) - wanted(a) || a.key.localeCompare(b.key))) {
+    let best = -1;
+    let least = Infinity;
+    for (let i = 0; i < bands.length; i++) {
+      if (!fits(i, s)) continue;
+      const full = (load(i) + wanted(s)) / bandArea(bands[i]);
+      const mixed = assigned[i].some((x) => x.zone !== s.zone && x.type !== "wc" && s.type !== "wc") ? 0.6 : 0;
+      const cost = Math.max(0, full - 0.9) * 6 + full * 0.5 + mixed + (s.zone === "day" ? -pref[i] : pref[i]) * 0.15 + (bandDepth(bands[i]) < 3 - EPS && !SERVICE.has(s.type) ? 0.5 : 0);
+      if (cost < least - EPS) [best, least] = [i, cost];
+    }
+    if (best < 0) return null;
+    assigned[best].push(s);
+  }
+  const spares = [...spare];
+  for (let i = 0; i < bands.length; i++) {
+    if (assigned[i].length) continue;
+    if (bandArea(bands[i]) < 7) {
+      assigned[i].push({ key: `store${i}`, type: "storage", name: "Store", target: bandArea(bands[i]), minWidth: 0.8, zone: "night", window: "none", ensuite: false });
+      continue;
+    }
+    // A room from a band with several to spare, else one nobody asked for.
+    const donor = bands.map((_, d) => d).filter((d) => assigned[d].filter((s) => !tucks(s)).length > 1 && load(d) > bandArea(bands[d]) * 1.1).sort((a, b) => load(b) / bandArea(bands[b]) - load(a) / bandArea(bands[a]))[0];
+    const moved = donor === undefined ? undefined : [...assigned[donor]].reverse().find((s) => !tucks(s) && fits(i, s));
+    if (moved) {
+      assigned[donor] = assigned[donor].filter((s) => s !== moved);
+      assigned[i].push(moved);
+      continue;
+    }
+    const at = spares.findIndex((s) => fits(i, s) && s.target < bandArea(bands[i]) * 1.6);
+    if (at < 0) return null;
+    assigned[i].push(...spares.splice(at, 1));
+  }
+  const rank = (s: SpaceSpec) => (s.zone === "day" ? (DAY_RANK[s.type] ?? 6) : 10 + (NIGHT_RANK[s.type] ?? 6));
+  return assigned.map((list) => list.sort((a, b) => rank(a) - rank(b) || a.key.localeCompare(b.key)));
+}
+
+/**
+ * A band cut into rooms, its ensuites (and, where it is deep, its bathrooms,
+ * WCs and utility) in the hall-side corners of the rooms beside them:
+ *
+ *     ┌───────────┬──────────┐
+ *     │ bedroom   │ bedroom  │
+ *     │   ┌───────┼────┐     │
+ *     │   │ bath  │ ens│     │
+ *     └───┴───────┴────┴─────┘  hall
+ */
+function tuckedBand(b: Band, spaces: SpaceSpec[], reverse: boolean, door: number): { rooms: LabeledRoom[]; notes: string[]; error: number; aspect: number } | null {
+  const depth = bandDepth(b);
+  const deep = depth >= LOOSE.tuck;
+  let tucked = deep ? spaces.filter(tucks) : [];
+  let main = spaces.filter((s) => !tucked.includes(s));
+  if (!main.length) [main, tucked] = [spaces, []];
+  // Each room's stretch is sized for what's tucked into it too.
+  const share = tucked.reduce((sum, s) => sum + s.target, 0) / main.length;
+  const slots = slotBand(b, orderForBand(b, main.map((s) => ({ ...s, target: s.target + share })), reverse), door, true);
+  if (!slots) return null;
+  const [c0, c1] = crossOf(b.rect, b.along);
+  const hallHigh = b.hallSide === crossSide(b.along, true);
+  const notes: string[] = [];
+  const out: LabeledRoom[] = [];
+  let error = 0;
+  let aspect = 0;
+  /** What's taken from each slot's two hall-side corners. */
+  const taken = slots.map(() => ({ lo: null as Rect | null, hi: null as Rect | null }));
+  const tuck = (i: number, target: number, narrow: number): Rect | null => {
+    const slot = slots[i];
+    const width = slot.a1 - slot.a0;
+    const used = [taken[i].lo, taken[i].hi].reduce((sum, r) => sum + (r ? alongOf(r, b.along)[1] - alongOf(r, b.along)[0] : 0), 0);
+    const d = snap(Math.min(Math.max(1.8, Math.min(2.6, Math.sqrt(target * 1.5))), depth - 2.1));
+    const w = snap(Math.min(Math.max(narrow, target / d), width - used - 1.4));
+    if (d < 1.5 - EPS || w < narrow - EPS) return null;
+    for (const atHigh of i === 0 ? [true, false] : [false, true]) {
+      if (atHigh ? taken[i].hi : taken[i].lo) continue;
+      const [s0, s1] = atHigh ? [slot.a1 - w, slot.a1] : [slot.a0, slot.a0 + w];
+      // The room keeps a stretch of hall for its own door.
+      const free: [number, number] = [atHigh ? (taken[i].lo ? alongOf(taken[i].lo!, b.along)[1] : slot.a0) : s1, atHigh ? s0 : taken[i].hi ? alongOf(taken[i].hi!, b.along)[0] : slot.a1];
+      if (!b.contact || overlap(b.contact[0], b.contact[1], free[0], free[1]) < door + 0.3 - EPS || overlap(b.contact[0], b.contact[1], s0, s1) < door + 0.2 - EPS) continue;
+      const r = make(b.along, roundToPrecision(s0), roundToPrecision(s1), hallHigh ? roundToPrecision(c1 - d) : c0, hallHigh ? c1 : roundToPrecision(c0 + d));
+      taken[i][atHigh ? "hi" : "lo"] = r;
+      return r;
+    }
+    return null;
+  };
+  slots.forEach((slot, i) => {
+    if (!slot.spec.ensuite) return;
+    const r = tuck(i, ENSUITE_TARGET * Math.min(1.8, Math.max(1, slot.spec.target / 14)), 1.3);
+    if (r) out.push({ key: `${slot.spec.key}-ensuite`, kind: "ensuite", name: "Ensuite", type: "ensuite", target: ENSUITE_TARGET, window: "small", rects: [r], of: slot.spec.key });
+    else notes.push(`${slot.spec.name} was too small to hold an ensuite.`);
+  });
+  for (const s of [...tucked].sort((a, b2) => b2.target - a.target)) {
+    // In the widest room with a corner to give, a room of its own zone first.
+    const free = slots.map((slot, i) => ({ i, width: slot.a1 - slot.a0 - (taken[i].lo ? 2 : 0) - (taken[i].hi ? 2 : 0) + (slot.spec.zone === s.zone ? 1 : 0) - (slot.spec.type === "primary_bedroom" ? 1 : 0) })).sort((p, q) => q.width - p.width || p.i - q.i);
+    const narrow = s.type === "wc" ? 1.1 : s.type === "storage" ? 1 : 1.7;
+    const r = free.reduce<Rect | null>((found, { i }) => found ?? tuck(i, s.target, narrow), null);
+    if (!r) return null;
+    out.push({ key: s.key, kind: s.type === "storage" ? "storage" : "room", name: s.name, type: s.type, target: s.target, window: s.window, rects: [r] });
+    error += Math.abs(area(r) - s.target) / Math.max(s.target, 2);
+  }
+  slots.forEach((slot, i) => {
+    const s = slot.spec;
+    const cuts = [taken[i].lo, taken[i].hi].filter((r): r is Rect => !!r);
+    const rects = cuts.reduce<Rect[]>((list, cut) => list.flatMap((r) => subtract(r, cut)), [slot.rect]);
+    const target = main.find((x) => x.key === s.key)!.target;
+    out.push({ key: s.key, kind: s.type === "storage" ? "storage" : "room", name: s.name, type: s.type, ...(s.type === "storage" ? {} : { target }), window: s.window, rects, ...(GARDEN_ROOMS.has(s.type) ? { gardenDoor: true } : {}) });
+    error += Math.abs(rects.reduce((sum, r) => sum + area(r), 0) - target) / Math.max(target, 2);
+    const ratio = Math.max((slot.a1 - slot.a0) / depth, depth / (slot.a1 - slot.a0));
+    if (ratio > 1.9) aspect += ratio > 2.4 ? 3 : 1;
+  });
+  return { rooms: out, notes, error, aspect };
+}
+
 /** Spaces in a band, reordered so the biggest room takes an end with no hall of its own. */
 function orderForBand(b: Band, spaces: SpaceSpec[], reverse: boolean): SpaceSpec[] {
   let list = reverse ? [...spaces].reverse() : [...spaces];
@@ -650,15 +817,17 @@ function carveEnsuite(slot: Slot, door: number): { bedroom: Rect[]; ensuite: Rec
  * rooms and openings.
  */
 export function planWings(axisRing: Ring, program: Program, opts: WingLayoutOptions): { plans: LayoutPlan[]; problem: string | null } {
-  const partitions = partitionOutline(axisRing);
+  const partitions = partitionOutline(axisRing, opts.loose ? { minCore: 2.7, maxFringe: 3.6, maxReflex: 12, limit: 4 } : {});
   if (!partitions.length) return { plans: [], problem: "the outline has a part too narrow, or too many inward corners, to lay rooms out in." };
   const arrangements = opts.arrangements ?? WING_ARRANGEMENTS.map((a) => a.id);
   const plans: LayoutPlan[] = [];
   let problem: string | null = null;
+  const only = opts.loose?.only;
   partitions.forEach((partition, pi) => {
+    if (only && only.partition !== pi) return;
     const wings = wingTree(partition.cores);
     if (!wings.length) return;
-    const options = wings.map((w) => hallChoices(w, partition.fringe, opts.hallWidth, w.parent === null));
+    const options = wings.map((w) => hallChoices(w, partition.fringe, opts.hallWidth + (opts.loose?.stairs && w.parent === null ? STAIR_WIDTH : 0), w.parent === null, !!opts.loose));
     const narrow = wings.find((w, i) => !options[i].length);
     if (narrow) {
       const [c0, c1] = crossOf(narrow.rect, narrow.along);
@@ -678,6 +847,7 @@ export function planWings(axisRing: Ring, program: Program, opts: WingLayoutOpti
     walk(0, []);
     const rootWing = wings[0].index;
     combos.forEach((choice, ci) => {
+      if (only && only.combo !== ci) return;
       const geometry = buildGeometry(wings, choice, partition.fringe, axisRing, opts);
       if (!geometry) {
         problem ??= "the halls of the wings can't be joined.";
@@ -685,7 +855,9 @@ export function planWings(axisRing: Ring, program: Program, opts: WingLayoutOpti
       }
       for (const arrangement of arrangements) {
         const notes: string[] = [];
-        const zoned = zone(geometry.bands, program, arrangement, opts.rearSide, rootWing, opts.doorWidth, notes);
+        const zoned = opts.loose
+          ? shareOut(geometry.bands, program, arrangement, opts.rearSide, rootWing, opts.doorWidth, opts.loose.spare)
+          : zone(geometry.bands, program, arrangement, opts.rearSide, rootWing, opts.doorWidth, notes);
         if (!zoned) {
           problem = "the rooms don't fit the wings at their minimum sizes.";
           continue;
@@ -695,6 +867,7 @@ export function planWings(axisRing: Ring, program: Program, opts: WingLayoutOpti
           problem = "the rooms don't fit the wings at their minimum sizes.";
           continue;
         }
+        if (opts.loose) plan.score += SPARE_COST * zoned.flat().filter((s) => opts.loose!.spare.includes(s)).length;
         plans.push({ id: `wings-${arrangement}.p${pi}.c${ci}`, arrangement, ...(plan.entrance ? { entrance: plan.entrance } : {}), rooms: plan.rooms, fringe: partition.fringe, notes, score: plan.score });
       }
     });
@@ -752,6 +925,15 @@ function roomsFor(geometry: Geometry, zoned: SpaceSpec[][], reverse: boolean, op
         rooms.push({ key: s.key, kind: s.type === "storage" ? "storage" : "room", name: s.name, type: s.type, target: s.target, window: s.window, rects: [rect], ...(via ? { via } : {}), ...(GARDEN_ROOMS.has(s.type) ? { gardenDoor: true } : {}) });
         error += Math.abs(area(rect) - s.target) / Math.max(s.target, 2);
       }
+      continue;
+    }
+    if (opts.loose) {
+      const tucked = tuckedBand(band, spaces, reverse, opts.doorWidth) ?? tuckedBand(band, spaces, !reverse, opts.doorWidth);
+      if (!tucked) return null;
+      rooms.push(...tucked.rooms);
+      notes.push(...tucked.notes);
+      error += tucked.error;
+      aspect += tucked.aspect;
       continue;
     }
     let slots = slotBand(band, orderForBand(band, spaces, reverse), opts.doorWidth);

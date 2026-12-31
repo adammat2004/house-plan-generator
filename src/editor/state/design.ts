@@ -100,7 +100,7 @@ export function createDesignActions({ session, project }: EditorStores, actions:
     // Let the UI show progress before planning starts.
     await nextPaint();
     try {
-      return await planner.plan({ intent: parsed.data, source, brief: project.getState().brief, idPrefix: newIdPrefix(), instructionsRead, ...(site ? { site } : {}) });
+      return await planner.plan({ intent: parsed.data, source, brief: project.getState().brief, idPrefix: newIdPrefix(), instructionsRead, fill: true, ...(site ? { site } : {}) });
     } catch (error) {
       console.error("Planner failed", error);
       actions.setDesigner({ lastResult: { tone: "error", message: GENERATION_FAILED, notes: [] } });

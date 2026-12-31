@@ -60,6 +60,7 @@ export function HouseInspector({ level }: { level: Level }) {
         {plan.levels.length === 1 && <ReadoutRow label="Wall height" value={`${mm(level.defaultWallHeight)} mm`} />}
         {!below && <ReadoutRow label="Garden side" value={level.rearWallId ? describeEntity(level, level.rearWallId) : "Not set"} testId="rear-wall-readout" />}
       </Section>
+      {!upper && plan.levels.length === 1 && isBareFloor(level) && <FillHouse />}
       <FloorsSection level={level} index={index} count={plan.levels.length} />
       {!upper && (
         <Section>
@@ -70,6 +71,25 @@ export function HouseInspector({ level }: { level: Level }) {
         </Section>
       )}
     </InspectorFrame>
+  );
+}
+
+/** An empty outline's next step: rooms, laid out by the app rather than drawn wall by wall. */
+function FillHouse() {
+  const readOnly = useSessionState((s) => s.readOnly);
+  if (readOnly) return null;
+  return (
+    <Section>
+      <Button variant="primary" className="btn-block" onClick={() => editor.fillHouse()} data-testid="fill-house">
+        Fill it with rooms
+      </Button>
+      <p className="field-hint">
+        Lays out the rooms you&rsquo;ve picked inside this outline.{" "}
+        <button type="button" className="link-btn" onClick={() => editor.setWorkspace("brief")}>
+          Choose how many of each
+        </button>
+      </p>
+    </Section>
   );
 }
 

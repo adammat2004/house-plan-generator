@@ -424,6 +424,7 @@ function usePreviewLevel(): { plan: PlanDocument | null; level: Level | null; pr
       source,
       brief,
       idPrefix: "preview",
+      fill: true,
     });
     const first = result.candidates[0];
     return first

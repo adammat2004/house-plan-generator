@@ -39,6 +39,7 @@ function cursorOver(s: SessionState): string {
     const axis = wall && deriveLevelGeometry(level).axes.get(h.id);
     // An outside wall moves once it's picked; until then it's picked like anything else.
     if (!axis || (wall.role === "external" && !(s.selection?.kind === "wall" && s.selection.id === h.id))) return "pointer";
+    if (axis.orientation === "oblique") return axis.normal.x * axis.normal.y > 0 ? "nesw-resize" : "nwse-resize";
     return axis.orientation === "horizontal" ? "row-resize" : "col-resize";
   }
   return "pointer";

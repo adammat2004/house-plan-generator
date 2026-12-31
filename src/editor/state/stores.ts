@@ -7,6 +7,7 @@ import type { ProposalImpact } from "@/domain/design/impact";
 import { FURNITURE_CATALOG } from "@/domain/furniture/catalog";
 import { furnishPlanCommand, furnishRoom } from "@/domain/furniture/furnish";
 import { furnitureInRoom } from "@/domain/furniture/layout";
+import { layoutsInside } from "@/domain/project/fromOutline";
 import { addFilledFloor, filledText, fillTopFloor, type FilledFloor } from "@/domain/design/fillFloor";
 import { movedStairsText, moveStairsToHall } from "@/domain/design/moveStairs";
 import { furnishInStyleCommands } from "@/domain/interior/furnishInStyle";
@@ -131,7 +132,7 @@ export const DEFAULT_VIEW3D: View3DState = {
   lookUndoDepth: 0,
   lookRedoDepth: 0,
 };
-export type DragKind = "drag-wall" | "drag-end" | "drag-opening" | "drag-opening-edge" | "drag-furniture" | "drag-furniture-size" | "drag-outline" | "drag-corner" | "drag-stairs";
+export type DragKind = "drag-wall" | "drag-end" | "drag-opening" | "drag-opening-edge" | "drag-furniture" | "drag-furniture-size" | "drag-outline" | "drag-corner" | "drag-angled" | "drag-stairs";
 
 /** A line drawn while dragging to show what the dragged thing lines up with, in world metres. */
 export interface Guide {
@@ -738,6 +739,8 @@ export function createEditorActions({ documents, session, project }: EditorStore
   interface LookStep {
     look: Appearance;
     plan: PlanDocument;
+    /** For a change to how the house lies on its plot: the site before it. */
+    plot?: { site: Site | undefined };
   }
   /** The looks to go back to, and the ones taken back. */
   const lookUndo: LookStep[] = [];
@@ -769,6 +772,12 @@ export function createEditorActions({ documents, session, project }: EditorStore
     countLooks();
     return true;
   }
+  /** The step that goes the other way from this one, which is about to be put back. */
+  const stepBack = (step: LookStep): LookStep => ({ look: lookNow(), plan: step.plan, ...(step.plot ? { plot: { site: project.getState().site } } : {}) });
+  const putStep = (step: LookStep) => {
+    if (step.plot) project.setState((p) => ({ site: step.plot!.site, revision: p.revision + 1 }));
+    else putLook(step.look);
+  };
   /** Puts a look back without an undo step of its own (Undo and Redo of a restored version). */
   function putLook(look: Appearance) {
     project.setState((p) => ({ appearance: look, revision: p.revision + 1 }));
@@ -985,6 +994,24 @@ export function createEditorActions({ documents, session, project }: EditorStore
       if (readOnly()) return READ_ONLY;
       const plan = current();
       return showFilled(fillTopFloor(plan, newIdPrefix()), "Filled");
+    },
+
+    /** Lays the rooms asked for out inside the house's own outline while it's still bare, as one change you can undo. */
+    fillHouse(): CommandResult {
+      if (staged()) return STAGED;
+      if (readOnly()) return READ_ONLY;
+      const plan = current();
+      const brief = project.getState().brief;
+      const result = layoutsInside(plan, brief, { count: 1, idPrefix: newIdPrefix() });
+      const [first] = result.candidates;
+      if (!first) {
+        const refused: CommandResult = { ok: false, issues: [{ code: "invalid-value", message: result.issues[0]?.message ?? "These rooms don't fit in this outline.", entityIds: [] }] };
+        reportFailure(refused);
+        return refused;
+      }
+      const filled = this.dispatch({ type: "replaceDocument", document: { ...first.document, id: plan.id, name: plan.name } });
+      if (filled.ok) notify("success", `Laid out ${Object.keys(first.document.levels[0].rooms).length} rooms inside your outline. Change how many of each on the Rooms page.`);
+      return filled;
     },
 
     /** Moves stairs standing in a living space to the hall, as one change you can undo, and shows the floor they go up from. */
@@ -1337,6 +1364,18 @@ export function createEditorActions({ documents, session, project }: EditorStore
       project.setState((p) => ({ site, revision: p.revision + 1 }));
     },
 
+    /** The house turned on its plot, or its street, garden or boundaries moved: one step that `undoOutside` takes back. */
+    setPlace(site: Site) {
+      const before = project.getState().site;
+      if (readOnly() || JSON.stringify(before) === JSON.stringify(site)) return;
+      pitchMoved = 0;
+      lookUndo.push({ look: lookNow(), plan: documents.getState().history.present, plot: { site: before } });
+      if (lookUndo.length > 30) lookUndo.shift();
+      lookRedo.length = 0;
+      this.setSite(site);
+      countLooks();
+    },
+
     setAppearance(patch: Partial<Appearance>) {
       project.setState((p) => ({ appearance: { ...DEFAULT_APPEARANCE, ...p.appearance, ...patch }, revision: p.revision + 1 }));
     },
@@ -1369,8 +1408,8 @@ export function createEditorActions({ documents, session, project }: EditorStore
       const step = lookUndo.pop();
       if (!step) return false;
       pitchMoved = 0;
-      lookRedo.push({ look: lookNow(), plan: step.plan });
-      putLook(step.look);
+      lookRedo.push(stepBack(step));
+      putStep(step);
       countLooks();
       return true;
     },
@@ -1379,8 +1418,8 @@ export function createEditorActions({ documents, session, project }: EditorStore
     redoLook(): boolean {
       const step = lookRedo.pop();
       if (!step) return false;
-      lookUndo.push({ look: lookNow(), plan: step.plan });
-      putLook(step.look);
+      lookUndo.push(stepBack(step));
+      putStep(step);
       countLooks();
       return true;
     },

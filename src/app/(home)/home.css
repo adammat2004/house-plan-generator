@@ -228,7 +228,7 @@
 
 .start-ways {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: var(--space-4);
   margin-top: auto;
   padding-top: var(--space-9);
@@ -1838,4 +1838,344 @@
 .catalogue-size {
   color: var(--ink-3);
   font-size: var(--fs-caption);
+}
+
+/* ── Draw your house ───────────────────────────────────────────────────── */
+/* The drawing fills the window; what's said about it and the rooms float over it. */
+.draw-page {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 400px;
+  background: var(--canvas);
+}
+
+.draw-stage {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.draw-canvas {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  user-select: none;
+}
+
+.draw-canvas.is-drawing {
+  cursor: crosshair;
+}
+
+.draw-canvas.is-closed {
+  cursor: grab;
+}
+
+.draw-canvas.is-panning {
+  cursor: grabbing;
+}
+
+.draw-canvas svg {
+  display: block;
+}
+
+.draw-canvas pattern circle {
+  fill: var(--grid-dot);
+}
+
+.draw-house {
+  fill: var(--paper);
+}
+
+.draw-house.is-wrong {
+  fill: var(--danger-soft);
+}
+
+.draw-line {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 4;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.draw-line.is-next {
+  stroke: var(--accent);
+  stroke-dasharray: 2 9;
+}
+
+.draw-line.is-wrong {
+  stroke: var(--danger);
+}
+
+.draw-guide {
+  stroke: var(--accent);
+  stroke-width: 1;
+  stroke-dasharray: 4 5;
+}
+
+.draw-plan {
+  transition: opacity var(--dur-base) var(--ease-out);
+  pointer-events: none;
+}
+
+.draw-room {
+  fill: var(--plan-ink);
+  font-family: var(--font-display);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  text-anchor: middle;
+}
+
+.draw-side {
+  fill: var(--ink-3);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-anchor: middle;
+}
+
+.draw-wall {
+  stroke: transparent;
+  stroke-width: 16;
+  stroke-linecap: round;
+  cursor: move;
+}
+
+.draw-wall:hover,
+.draw-wall.is-picked {
+  stroke: color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+.draw-pill rect {
+  fill: var(--brand);
+}
+
+.draw-pill text {
+  fill: var(--on-brand);
+  font-size: var(--fs-caption);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-anchor: middle;
+}
+
+.draw-pill.is-live rect {
+  fill: var(--accent);
+}
+
+.draw-corner {
+  fill: var(--brand);
+  stroke: var(--plan-accent);
+  stroke-width: 2.5;
+}
+
+.is-closed .draw-corner {
+  cursor: move;
+}
+
+.draw-corner.is-first {
+  fill: var(--accent);
+}
+
+.draw-corner.is-target {
+  stroke: var(--brand);
+  stroke-width: 5;
+}
+
+.draw-bend {
+  fill: var(--plan-accent);
+  stroke: var(--brand);
+  stroke-width: 1.5;
+  cursor: move;
+  opacity: 0.75;
+}
+
+.draw-bend:hover {
+  opacity: 1;
+}
+
+.draw-cursor {
+  fill: var(--accent);
+}
+
+.draw-says {
+  position: absolute;
+  top: var(--space-6);
+  left: var(--space-7);
+  right: 96px;
+  max-width: 620px;
+  pointer-events: none;
+}
+
+.draw-says h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-display-m);
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.draw-says p {
+  margin: var(--space-2) 0 0;
+  color: var(--ink-2);
+}
+
+.home-shell .draw-close {
+  position: absolute;
+  top: var(--space-5);
+  right: var(--space-5);
+}
+
+.draw-tools {
+  position: absolute;
+  bottom: var(--gutter);
+  left: var(--space-7);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.draw-zoom {
+  position: absolute;
+  right: var(--gutter);
+  bottom: var(--gutter);
+  display: flex;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+  cursor: default;
+}
+
+.draw-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+}
+
+.draw-panel-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-6);
+}
+
+.draw-panel h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-display-s);
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.draw-panel h3 {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+
+.draw-note {
+  margin: var(--space-2) 0 0;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  line-height: 1.45;
+}
+
+.draw-shapes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: var(--space-4) 0;
+}
+
+.draw-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: var(--space-4) 0;
+  font-weight: 500;
+}
+
+.draw-pick {
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  padding: var(--space-2) 0;
+}
+
+.draw-exact {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+}
+
+.draw-exact .draw-row {
+  flex-wrap: wrap;
+  margin: 0;
+}
+
+.draw-footer {
+  padding: var(--space-4) var(--space-6) var(--space-5);
+  border-top: 1px solid var(--line);
+}
+
+.draw-notes {
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  line-height: 1.45;
+  list-style: none;
+}
+
+.draw-notes li + li {
+  margin-top: var(--space-1);
+}
+
+@media (max-width: 860px) {
+  .draw-page {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 11fr) minmax(0, 9fr);
+  }
+
+  .draw-says {
+    top: var(--space-4);
+    left: var(--space-4);
+    right: var(--space-10);
+  }
+
+  .draw-says h1 {
+    font-size: var(--fs-title);
+  }
+
+  .draw-says p {
+    font-size: var(--fs-caption);
+  }
+
+  .home-shell .draw-close {
+    top: var(--space-2);
+    right: var(--space-2);
+  }
+
+  .draw-tools {
+    bottom: var(--space-3);
+    left: var(--space-3);
+  }
+
+  .draw-zoom {
+    display: none;
+  }
+
+  .draw-panel-scroll {
+    padding: var(--space-4);
+  }
+
+  .draw-footer {
+    padding: var(--space-3) var(--space-4);
+  }
 }

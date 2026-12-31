@@ -16,6 +16,7 @@ import { buildBuildingModel } from "./buildingModel";
 import { alongWall, facePoint, isOpeningKind, nearestWall, offsetFor, OPENING_SIZE, outsideAxes, outwardOf, STEP, wallAngle, type OpeningSize, type PartKind, type Spot } from "./elementPlacement";
 import { extensionFrame, extensionPoint, handledExtension, houseAxes, movedTo, nearEdge, newExtensionWidth, resized, type Grip, type Handled, type Travel } from "./extensionDrag";
 import { groundMoved, groundResized, handledGround, newGroundAt } from "./groundDrag";
+import { streetward } from "@/domain/exterior/plotLay";
 import { groundOver, groundRect } from "@/domain/exterior/grounds";
 import { GARAGE_WALLS, GROUND_KINDS } from "@/domain/exterior/catalog";
 import type { GroundChanges } from "@/domain/commands";
@@ -680,6 +681,31 @@ export class HouseViewer {
     const heading = this.glide?.to.clone() ?? new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(target));
     heading.theta += (way * Math.PI) / 2;
     this.glideTo(new THREE.Vector3().setFromSpherical(heading).add(target), target);
+  }
+
+  /** The house has been turned clockwise on its plot: the view goes with the plot, so it's the house that's seen to turn. */
+  spin(degrees: number) {
+    const { c } = this.frame();
+    const by = THREE.MathUtils.degToRad(degrees);
+    this.glide = null;
+    for (const p of [this.camera.position, this.controls.target]) p.sub(c).applyAxisAngle(UP, by).add(c);
+    this.controls.update();
+    this.held.frames = 0;
+  }
+
+  /** Looks down on the whole plot from over the street. */
+  showPlot() {
+    const site = this.model?.site;
+    if (!site) return;
+    const { lay, plot } = site;
+    const [w, h] = [this.container.clientWidth, this.container.clientHeight].map((v) => Math.max(v, 1));
+    const clear = { x: Math.max(w - this.insets.left - this.insets.right, w / 3) / w, y: Math.max(h - this.insets.top - this.insets.bottom, h / 3) / h };
+    const half = Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
+    const across = Math.max(lay.plot.maxX - lay.plot.minX, lay.plot.maxY - lay.plot.minY) / 2 + 3;
+    const away = Math.min(Math.max(across / (half * clear.y), across / (half * this.camera.aspect * clear.x)), 110);
+    const target = new THREE.Vector3((plot.minX + plot.maxX) / 2, 0, -(plot.minY + plot.maxY) / 2);
+    const street = streetward(lay);
+    this.glideTo(new THREE.Vector3(street.x, 1.5, -street.y).normalize().multiplyScalar(away).add(target), target);
   }
 
   /** Whether the view looks at the outside of a wall, near enough to click on it. */

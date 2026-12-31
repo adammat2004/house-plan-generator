@@ -1,6 +1,6 @@
 import { bayJoins } from "./bayWindow";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
-import { offsetRing, outlineEdges, SIDE_NORMAL, slabPartition } from "@/domain/geometry/outline";
+import { edgeNormal, offsetRing, outlineEdges, SIDE_NORMAL } from "@/domain/geometry/outline";
 import { difference, rectToPolygon, type Ring } from "@/domain/geometry/polygons";
 import { levelStairs, type StairPlan } from "@/domain/geometry/stairs";
 import type { Rect } from "@/domain/geometry/vector";
@@ -9,10 +9,11 @@ import { BASEMENT, floorAt, floorIndex, floorThicknessOf, floorToFloor } from "@
 import { CURRENT_SCHEMA_VERSION } from "@/domain/plan/schema";
 import type { Id, Level, PlanDocument, Point2 } from "@/domain/plan/types";
 import { balconyRects, elementGeometry } from "./exteriorElements";
+import { platesOver, type Plate } from "./plates";
 import { buildHouseModel, CUTAWAY_HEIGHT, elementsTop, type Box, type DimensionLabel, type FloorPiece, type FurniturePlacement, type HouseModel, type HouseModelOptions } from "./houseModel";
 import { ridgeAxis, rearSideOf } from "@/domain/exterior/facing";
 import { pitchRadians, roofTop, type RoofPiece } from "./roofModel";
-import { floorRoof, PARAPET, ROOF_SLAB, subtractRects } from "./roofSections";
+import { floorRoof, PARAPET, ROOF_SLAB } from "./roofSections";
 import { lengthText } from "@/components/units";
 
 /**
@@ -142,11 +143,32 @@ function floorEdge(below: Level, level: Level, z0: number, height: number): { bo
   const thickness = own.wallIds.map((id) => level.walls[id].thickness);
   const boxes: Box[] = [];
   outlineEdges(own.ring).forEach((e, i) => {
+    if (e.oblique) {
+      // At an angle, a wall below carries on up only where it's the same wall.
+      const same = under.find((u) => u.oblique && Math.hypot(u.start.x - e.start.x, u.start.y - e.start.y) < 0.01 && Math.hypot(u.end.x - e.end.x, u.end.y - e.end.y) < 0.01);
+      const wall = same?.wall ?? level.walls[own.wallIds[i]];
+      const out = edgeNormal(e);
+      const deep = thickness[i];
+      boxes.push({
+        kind: "wall",
+        center: { x: (e.start.x + e.end.x) / 2 - out.x * (deep / 2), y: (e.start.y + e.end.y) / 2 - out.y * (deep / 2) },
+        z0,
+        length: e.length,
+        depth: deep,
+        height,
+        angle: Math.atan2(e.end.y - e.start.y, e.end.x - e.start.x),
+        wallId: wall.id,
+        outward: out,
+        buried: [true, true],
+        ...(wall.finish ? { finish: { exterior: wall.finish, ...(wall.finishColour ? { colour: wall.finishColour } : {}) } } : {}),
+      });
+      return;
+    }
     const along = (p: Point2) => (e.horizontal ? p.x : p.y);
     const line = e.horizontal ? e.start.y : e.start.x;
     const [lo, hi] = [Math.min(along(e.start), along(e.end)), Math.max(along(e.start), along(e.end))];
     const beneath = under
-      .filter((u) => u.facing === e.facing && Math.abs((u.horizontal ? u.start.y : u.start.x) - line) < 0.01)
+      .filter((u) => !u.oblique && u.facing === e.facing && Math.abs((u.horizontal ? u.start.y : u.start.x) - line) < 0.01)
       .map((u) => ({ wall: u.wall, a: Math.max(lo, Math.min(along(u.start), along(u.end))), b: Math.min(hi, Math.max(along(u.start), along(u.end))) }))
       .filter((u) => u.b - u.a > TINY)
       .sort((p, q) => p.a - q.a);
@@ -190,7 +212,7 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
   const boxes: Box[] = [];
   const floors: FloorPiece[] = [];
   const labels: DimensionLabel[] = [];
-  const ceilings: Array<{ rect: Rect; z: number }> = [];
+  const ceilings: Array<Plate & { z: number }> = [];
   const furniture: FurniturePlacement[] = [];
   const externalWallIds = new Set<Id>();
   let ground: HouseModel | null = null;
@@ -227,16 +249,16 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
       const t = floorThicknessOf(doc, i);
       const edge = floorEdge(doc.levels[i - 1], level, z - t, t);
       boxes.push(...edge.boxes);
-      for (const r of subtractRects(slabPartition(edge.inside), holes)) boxes.push(rectBox("slab", r, z - t, t));
+      for (const { rect, shape } of platesOver(edge.inside, holes)) boxes.push({ ...rectBox("slab", rect, z - t, t), ...(shape ? { shape } : {}) });
     } else if (i > lowest) {
       // Under the ground floor its edge is in the soil, so only the floor itself is there.
       const t = floorToFloor(doc, BASEMENT) - doc.basement!.defaultWallHeight;
-      for (const r of subtractRects(slabPartition(outlines[0]), holes)) boxes.push(rectBox("slab", r, z - t, t));
+      for (const { rect, shape } of platesOver(outlines[0], holes)) boxes.push({ ...rectBox("slab", rect, z - t, t), ...(shape ? { shape } : {}) });
     }
     if (i > lowest) for (const s of levelStairs(doc, level.id)) if (s.role !== "start") boxes.push(...rails(s.plan, s.role === "through", z));
     // The ceiling, open where the stairs go on up.
     const above = i + 1 < n ? openings(i + 1) : [];
-    for (const r of subtractRects(slabPartition(i === BASEMENT ? (houseOutline(level)?.ring ?? []) : outlines[i]), above)) ceilings.push({ rect: r, z: z + level.defaultWallHeight });
+    for (const plate of platesOver(i === BASEMENT ? (houseOutline(level)?.ring ?? []) : outlines[i], above)) ceilings.push({ ...plate, z: z + level.defaultWallHeight });
     for (const x of extensionParts(level)) ceilings.push({ rect: x.rect, z: z + x.height });
 
     // The stairs climbing from this floor: solid steps, each as high as its tread.

@@ -8,7 +8,7 @@ import { LIMITS } from "@/domain/plan/defaults";
 import { describeEntity } from "@/domain/commands";
 import type { ExteriorElement, Id, Level, NewGround, PlanDocument } from "@/domain/plan/types";
 import { Button, Segmented, Toggle } from "@/components/ui/controls";
-import { ChevronDownIcon, CloseIcon, DrawIcon, HouseMark, LayersIcon, PlusIcon, TrashIcon } from "@/components/ui/icons";
+import { ChevronDownIcon, CloseIcon, DrawIcon, HouseMark, LayersIcon, PlotIcon, PlusIcon, TrashIcon } from "@/components/ui/icons";
 import { editor, useDocumentState, useProjectState, useSessionState } from "../../state/editor";
 import { elementName, extensionName, wingName, outsideOf, outsideWall, type OutsideWall } from "../../state/outside";
 import { activeLevelOf, workingDocument } from "../../state/stores";
@@ -23,6 +23,7 @@ import { placeAt, placeOver, placingStore, startPlacing, stopPlacing, usePlacing
 import { houseAxes } from "../../rendering/three/extensionDrag";
 import { reveal3d } from "../../rendering/three/registry";
 import { GroundSettings } from "./GroundSettings";
+import { PlotSettings } from "./PlotSettings";
 import { ExtensionSettings, WingSettings } from "./SectionSettings";
 
 /**
@@ -64,7 +65,7 @@ export function ExteriorPanel({ ask }: { ask: ReactNode }) {
           <button type="button" className="panel-back" onClick={close} data-testid="outside-back">
             <CloseIcon width={16} height={16} /> Close
           </button>
-          {picked ? picked.settings : open === "style" ? <HouseStyle /> : <OutsideList plan={plan} />}
+          {picked ? picked.settings : open === "style" ? <HouseStyle /> : open === "plot" ? <PlotSettings /> : <OutsideList plan={plan} />}
         </aside>
       )}
       <section className="outside-dock floating" aria-label="Add to your house" data-chrome="bottom" data-testid="add-outside">
@@ -96,6 +97,9 @@ export function ExteriorPanel({ ask }: { ask: ReactNode }) {
             <button type="button" className={open === "style" && showing && !picked ? "is-active" : undefined} aria-pressed={open === "style" && !picked} onClick={() => toggle("style")} data-testid="outside-tab-style">
               <HouseMark width={18} height={18} /> Style
             </button>
+            <button type="button" className={open === "plot" && showing && !picked ? "is-active" : undefined} aria-pressed={open === "plot" && !picked} onClick={() => toggle("plot")} data-tooltip="Turn the house, and move the street, garden and boundaries" data-tooltip-side="top" data-testid="outside-tab-plot">
+              <PlotIcon width={18} height={18} /> Plot
+            </button>
             <button type="button" className={open === "list" && showing && !picked ? "is-active" : undefined} aria-pressed={open === "list" && !picked} onClick={() => toggle("list")} data-tooltip="Everything on the house" data-tooltip-side="top" data-testid="outside-tab-list">
               <LayersIcon width={18} height={18} /> List
             </button>
@@ -106,8 +110,8 @@ export function ExteriorPanel({ ask }: { ask: ReactNode }) {
   );
 }
 
-/** What the panel at the right can hold with nothing picked: the look of the whole house, or a list of everything on it. */
-type OutsidePanel = "style" | "list";
+/** What the panel at the right can hold with nothing picked: the look of the whole house, how it lies on its plot, or a list of everything on it. */
+type OutsidePanel = "style" | "plot" | "list";
 
 /** A phone's sheet: the house's look, folded to a line until it's opened. */
 function StyleSheet() {

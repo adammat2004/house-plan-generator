@@ -86,8 +86,10 @@ describe("outline rings", () => {
     // A 100 mm step.
     expect(check(pts([0, 0], [10, 0], [10, 8], [5, 8], [5, 8.1], [0, 8.1]))).toMatch(/^A step in the house outline along the north side is 0.1 m; steps must be at least 300 mm/);
     expect(checkOutlineRing([...outsideToAxis(rectRing(8, 10), 0.3)].reverse(), 0.3)?.message).toBe("Outline walls must run counterclockwise.");
-    expect(checkOutlineRing(pts([0, 0], [8, 0], [8, 8], [1, 9]), 0.3)?.message).toBe("House outline walls must be horizontal or vertical.");
-    expect(checkOutlineRing(pts([0, 0], [8, 0], [8, 8]), 0.3)?.message).toBe("The house outline needs at least four corners.");
+    // Walls at an angle are fine, down to a triangle.
+    expect(check(pts([0, 0], [8, 0], [8, 8], [1, 9]))).toBeUndefined();
+    expect(checkOutlineRing(pts([0, 0], [8, 0], [8, 8]), 0.3)).toBeNull();
+    expect(checkOutlineRing(pts([0, 0], [8, 0]), 0.3)?.message).toBe("The house outline needs at least three corners.");
   });
 
   it("keeps the inside area equal to the area the walls enclose", () => {

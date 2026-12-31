@@ -16,11 +16,13 @@ import { DEFAULT_HOUSE, DOOR_PRESET } from "../plan/defaults";
 import type { Id, Opening, PlanDocument, Point2, RoomType } from "../plan/types";
 import type { LayoutPlanner, PlanCandidate, PlanningRequest, PlanningResult } from "./planner";
 import { fitToSite, NOTHING_FITS_ON_SITE } from "../site/fit";
+import { planDrawnShape } from "./fillShape";
 import { floorFor, programFromBrief, type Program, type Relaxation, type SpaceSpec, type WindowSize } from "./program";
 import { ENSUITE_TARGET } from "./roomRules";
 import { planRoomChange } from "./roomPlanner";
 import { footprintsFor, minimumFootprint, type Footprint, type FootprintShape } from "./footprint";
-import { assessSense } from "./sense";
+import { assessHouseSense } from "./houseSense";
+import { assessSense, hardCount } from "./sense";
 import { dressFront } from "./streetFront";
 import { attachGarages, garagesOf, plotBeside, withoutGarages } from "./attachedGarage";
 import { planStoreyLayouts } from "./storeyLayouts";
@@ -106,11 +108,42 @@ export function createStripPlanner(): LayoutPlanner {
 export function planLayouts(request: PlanningRequest): PlanningResult {
   const { intent } = request;
   if (intent.action !== "generate_layouts") return planRoomChange(request);
-  const result = planWithGarages(request);
+  const result = planDrawnOrGenerated(request);
   // Layouts were made but none fits on the traced site.
   if (request.site && !result.candidates.length && !result.issues.length) return { candidates: [], issues: [{ code: "does-not-fit", message: NOTHING_FITS_ON_SITE }] };
   // Every hall says what it's for: entrance hall, corridor, landing or hub.
   return { ...result, candidates: result.candidates.map((c) => ({ ...c, document: labelCirculation(c.document) })) };
+}
+
+/** Bedrooms above which a drawn two-storey house goes straight to fillShape. */
+const MOST_BEDROOMS = 5;
+
+const SLEEP_AND_WASH: ReadonlySet<RoomType> = new Set(["primary_bedroom", "bedroom", "ensuite", "bathroom", "wc"]);
+const sleepAndWash = (doc: PlanDocument) => doc.levels.flatMap((l) => Object.values(l.rooms)).filter((r) => SLEEP_AND_WASH.has(r.type)).length;
+
+/**
+ * With `fill`, a house the user drew always gets rooms: where the planners that keep to
+ * the brief find nothing, or its walls run at an angle, the rooms are fitted
+ * to the house instead (fillShape.ts).
+ */
+function planDrawnOrGenerated(request: PlanningRequest): PlanningResult {
+  const intent = request.intent as Extract<PlanningRequest["intent"], { action: "generate_layouts" }>;
+  if (intent.footprint === "auto") return planWithGarages(request);
+  const env = analyzeEnvelope(request.source.levels[0]);
+  // A two-storey planner searches long for a house of many bedrooms, and seldom finds one in a house it didn't size.
+  const crowded = request.fill && intent.brief.storeys === 2 && intent.brief.bedrooms > MOST_BEDROOMS;
+  const result = env.ok && (env.info.angled || crowded) ? null : planWithGarages(request);
+  if (result && (!env.ok || !request.fill)) return result;
+  const faulty = (c: PlanCandidate) => hardCount(assessHouseSense(c.document).findings) > 0;
+  if (result?.candidates.length && !result.candidates.every(faulty)) return result;
+  const filled = planDrawnShape(request);
+  if (!result?.candidates.length) return filled.candidates.length || !result ? filled : result;
+  // Every layout breaks a rule no sensible house breaks (a bedroom with no window, a front door at the back): those fitted
+  // to the house come first, where they don't break one and don't leave out a bedroom or bathroom the others found a place for.
+  const better = filled.candidates.filter((c) => !faulty(c));
+  const [most] = result.candidates;
+  const first = better.filter((c) => sleepAndWash(c.document) >= sleepAndWash(most.document));
+  return { ...result, candidates: [...first, ...result.candidates, ...better.filter((c) => !first.includes(c))].slice(0, intent.count).map((c, seed) => ({ ...c, seed })) };
 }
 
 /**

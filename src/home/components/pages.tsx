@@ -276,6 +276,7 @@ const OUTSIDE_TOOLS: Array<[string, string]> = [
   ["Dormer", "Goes in a hipped or gabled roof, above a wall the roof slopes down to."],
   ["Balcony", "Goes upstairs, off a bedroom where there is one, with glass doors. Take it away and the window comes back."],
   ["Garden", "Patios, driveways and garages. Pull their handles to resize them, or drag them about. The terrace and drive already there can be changed or removed too."],
+  ["Plot", "Turn the house on its plot, slide it, or drag the boundaries. Say which side the street and garden are on. Rooms and everything on the house stay as they are, and paths and drives find the street again."],
   ["Draw it", "Mark a box on a wall, then choose what goes there or ask for it in words."],
 ];
 

@@ -27,6 +27,7 @@ export function describeOutline(info: EnvelopeInfo): OutlineDescription {
 
 function describe(info: EnvelopeInfo): OutlineDescription {
   if (info.isRectangle) return { words: FAMILY_WORD.rectangle, shape: null };
+  if (info.angled) return { words: "angled", shape: null };
   const [best] = partitionOutline(info.axisRing, { limit: 1 });
   if (best && best.cores.length === 1) {
     // One room-deep core: the rest is bays sticking out, or a corner cut away.

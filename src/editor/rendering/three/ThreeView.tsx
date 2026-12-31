@@ -10,12 +10,16 @@ import { committedOrStaged } from "../../state/stores";
 import { checkPart, commitPart, copyExtension, copyGround, pickElement, pickExtension, pickGround, pickOpening, pickWall, pickWing } from "../../components/workspace/outsideParts";
 import { drawStore, setSketch } from "../../components/workspace/drawOnHouse";
 import { placeAt, placeOver, placingStore } from "../../components/workspace/placing";
+import type { Site } from "@/domain/project/site";
 import { undergroundView } from "./buildingModel";
 import { registerViewer } from "./registry";
 import { HouseViewer, type ViewerState } from "./viewer";
 
 const PARTS = ["element", "wall", "opening", "extension", "wing", "ground"] as const;
 const isPart = (kind: string): kind is (typeof PARTS)[number] => (PARTS as readonly string[]).includes(kind);
+
+/** Where north is for the sun: until it's set, up the plot, so turning the house turns it in the light. */
+const northOf = (site: Site | undefined) => site?.north ?? (site?.place?.turn ? 360 - site.place.turn : undefined);
 
 /** Current store state, as the viewer needs it. */
 function viewerState(): ViewerState {
@@ -36,7 +40,7 @@ function viewerState(): ViewerState {
     lighting: v.lighting,
     shadows: v.shadows,
     sunAzimuth: v.sunAzimuth,
-    north: editorStores.project.getState().site?.north,
+    north: northOf(editorStores.project.getState().site),
     ground: v.ground,
     sky: v.sky,
     selectedRoomId: s.selection?.kind === "room" ? s.selection.id : null,

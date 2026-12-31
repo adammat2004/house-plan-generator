@@ -379,7 +379,7 @@ export const levelSchema = z.object({
    */
   envelope: z.object({
     kind: z.literal("polygon"),
-    wallIds: z.array(idSchema).min(4).max(64),
+    wallIds: z.array(idSchema).min(3).max(64),
   }),
   rearWallId: idSchema.nullable(),
 });

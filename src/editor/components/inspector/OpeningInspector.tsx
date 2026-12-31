@@ -159,7 +159,7 @@ function PositionControl({ level, opening }: { level: Level; opening: Opening })
   const axis = geometry.axes.get(opening.wallId);
   const [lo, hi] = openingHostInterval(geometry, opening) ?? [0, opening.offset + opening.width];
   const max = Math.max(lo, hi - opening.width);
-  const reversed = !!axis && (axis.orientation === "vertical" ? axis.dir.y < 0 : axis.dir.x < 0);
+  const reversed = !!axis && (Math.abs(axis.dir.x) < 1e-6 ? axis.dir.y < 0 : axis.dir.x < 0);
   const toSlider = (offset: number) => (reversed ? lo + max - offset : offset);
   const startGap = opening.offset - lo;
   const endGap = hi - opening.offset - opening.width;

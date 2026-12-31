@@ -1,5 +1,6 @@
 import type { HouseBrief } from "../brief/schema";
 import { roomBounds, roomConnections, roomRegion } from "../design/analysis";
+import { tasteOf } from "../design/taste";
 import { floorIndex, floorsOf, storeyName } from "../plan/levels";
 import { gardenSummary } from "./gardenTools";
 import { exteriorSummary, frontSide } from "./exteriorTools";
@@ -43,6 +44,7 @@ export function planSummary(document: PlanDocument, brief: HouseBrief, selectedR
       };
     }),
   }));
+  const taste = tasteOf(brief, appearance);
   const selected = selectedRoomId ? floors.flatMap((f) => f.rooms).find((r) => r.id === selectedRoomId) : undefined;
   return {
     // The house-wide look that walls without a finish of their own wear, and the roof.
@@ -53,6 +55,8 @@ export function planSummary(document: PlanDocument, brief: HouseBrief, selectedR
     selectedRoom: selected ? { id: selected.id, name: selected.name } : null,
     // "This wall", "here": what the user is looking at in the workspace.
     ...(context ? { workingOn: { tab: context.tab, ...(context.focus ? { picked: context.focus } : {}), ...(context.marked ? { markedOnWall: context.marked } : {}) } } : {}),
+    // What the user said they like, for the choices they leave to the assistant.
+    ...(taste.style || taste.space ? { theyLike: { ...(taste.style ? { interiorStyle: taste.style } : {}), ...(taste.space ? { livingSpaces: taste.space } : {}) } } : {}),
     brief: { bedrooms: brief.bedrooms, bathrooms: brief.bathrooms, storeys: brief.storeys ?? 1, ...(brief.basement ? { basement: true } : {}) },
   };
 }

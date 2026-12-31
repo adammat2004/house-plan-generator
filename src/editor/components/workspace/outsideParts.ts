@@ -7,7 +7,7 @@ import { ELEMENT_LABEL, ELEMENT_LIMITS, GROUND_LIMITS } from "@/domain/exterior/
 import type { ElementKind, GroundKind, Id, Level, NewElement, NewGround, Opening, PlanDocument, SectionRoof } from "@/domain/plan/types";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
 import { roundToPrecision } from "@/domain/geometry/numeric";
-import { OPPOSITE_SIDE, SIDE_NORMAL } from "@/domain/geometry/outline";
+import { SIDE_NORMAL } from "@/domain/geometry/outline";
 import { overlapArea, polygonBounds, rectToPolygon } from "@/domain/geometry/polygons";
 import type { Rect } from "@/domain/geometry/vector";
 import { buildGarden } from "../../rendering/scene/garden";
@@ -129,14 +129,13 @@ export function drawnGrounds(level: Level): { patio: NewGround | null; driveways
   const garden = buildGarden(level, editorStores.project.getState().site);
   if (!garden) return { patio: null, driveways: [] };
   const terrace = garden.terrace[0];
-  const front = OPPOSITE_SIDE[garden.rear];
   const within = (g: NewGround): NewGround => {
     const { width, depth } = GROUND_LIMITS[g.kind];
     return { ...g, width: Math.min(Math.max(g.width, width.min), width.max), depth: Math.min(Math.max(g.depth, depth.min), depth.max) };
   };
   return {
-    patio: terrace ? within({ kind: "patio", ...groundOver(polygonBounds(terrace), garden.rear) }) : null,
-    driveways: garden.drives.map((r) => within({ kind: "driveway", ...groundOver(r, front) })),
+    patio: terrace ? within({ kind: "patio", ...groundOver(polygonBounds(terrace), garden.terraceSide) }) : null,
+    driveways: garden.drives.map((r) => within({ kind: "driveway", ...groundOver(r, r.facing) })),
   };
 }
 

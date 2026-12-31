@@ -1,6 +1,6 @@
 import { analyzeEnvelope, type EnvelopeSide } from "../geometry/envelope";
 import { EPS, roundToPrecision } from "../geometry/numeric";
-import { outlineEdges, SIDE_NORMAL } from "../geometry/outline";
+import { isAngled, outlineEdges, SIDE_NORMAL } from "../geometry/outline";
 import { maximalRects } from "../geometry/maximalRects";
 import { overlapArea, pointInRing, rectToPolygon, type Ring } from "../geometry/polygons";
 import { rectFromPoints, type Rect } from "../geometry/vector";
@@ -129,7 +129,7 @@ const shared = (a: Rect, b: Rect) => Math.max(0, Math.min(a.maxX, b.maxX) - Math
  */
 export function wingsOf(level: Level): Wing[] {
   const outline = houseOutline(level);
-  if (!outline || outline.ring.length <= 4) return [];
+  if (!outline || outline.ring.length <= 4 || isAngled(outline.ring)) return [];
   const { ring, wallIds } = outline;
   const sorted = (k: "x" | "y") => [...new Set(ring.map((p) => p[k]))].sort((a, b) => a - b);
   const rects = maximalRects(sorted("x"), sorted("y"), (x, y) => pointInRing(ring, { x, y }));
