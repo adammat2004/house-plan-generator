@@ -1,5 +1,6 @@
 import { applyCommand } from "../commands/apply";
 import { createPlanDocument } from "../commands/factory";
+import { CommandFailure } from "../commands/ops";
 import { furnishPlan } from "../furniture/furnish";
 import { analyzeEnvelope } from "../geometry/envelope";
 import { DEFAULT_HOUSE, DOOR_PRESET } from "../plan/defaults";
@@ -128,7 +129,14 @@ export function autoZoneCandidates(request: PlanningRequest, excluded: ReadonlyS
       if (split && built >= houses) break;
       const prefix = `${request.idPrefix}-a${fi + 1}`;
       const size = fp.outline ? { outline: fp.outline } : { width: fp.width, depth: fp.depth };
-      let shell = createPlanDocument({ id: `${prefix}-plan`, name: request.source.name, ...size, externalThickness, wallHeight, idPrefix: `${prefix}-s` });
+      let shell: PlanDocument;
+      try {
+        shell = createPlanDocument({ id: `${prefix}-plan`, name: request.source.name, ...size, externalThickness, wallHeight, idPrefix: `${prefix}-s` });
+      } catch (error) {
+        // An outline with a step too small to build, as one or two rooms can give: not a house.
+        if (error instanceof CommandFailure) continue;
+        throw error;
+      }
       // Houses sized from the rooms have the street to the south, so the garden to the north.
       const shellEnv = analyzeEnvelope(shell.levels[0]);
       if (shellEnv.ok) {
