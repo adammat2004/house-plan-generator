@@ -1,11 +1,12 @@
 import { SECTION_PITCH } from "@/domain/exterior/catalog";
 import { extensionParts, houseOutline, openWings } from "@/domain/exterior/extensions";
-import { normalizeRing, outlineEdges, reflexVertices, SIDE_NORMAL, slabPartition, type EnvelopeSide } from "@/domain/geometry/outline";
+import { edgeNormal, isAngled, normalizeRing, outlineEdges, reflexVertices, SIDE_NORMAL, type EnvelopeSide } from "@/domain/geometry/outline";
 import { difference, pointInRing, rectToPolygon, type Ring } from "@/domain/geometry/polygons";
 import type { Rect } from "@/domain/geometry/vector";
 import type { Id, Level, SectionRoof, Wall } from "@/domain/plan/types";
 import { roofAt } from "./exteriorElements";
 import type { Box } from "./houseModel";
+import { platesOver, subtractRects } from "./plates";
 import { leanToRoof, pitchedRoof, pitchRadians, ROOF_FASCIA, ROOF_OVERHANG, roofHeight, roofTop, SILL_CLEARANCE, type RectSide, type RoofPiece } from "./roofModel";
 
 /**
@@ -66,24 +67,7 @@ const rectBox = (kind: Box["kind"], r: Rect, z0: number, height: number): Box =>
   angle: 0,
 });
 
-/** The rectangles left of `rects` once every hole is cut out. */
-export function subtractRects(rects: readonly Rect[], holes: readonly Rect[]): Rect[] {
-  let out = [...rects];
-  for (const h of holes) {
-    out = out.flatMap((r) => {
-      if (h.minX >= r.maxX - TINY || h.maxX <= r.minX + TINY || h.minY >= r.maxY - TINY || h.maxY <= r.minY + TINY) return [r];
-      const pieces: Rect[] = [];
-      const y0 = Math.max(r.minY, h.minY);
-      const y1 = Math.min(r.maxY, h.maxY);
-      if (h.minY > r.minY + TINY) pieces.push({ ...r, maxY: h.minY });
-      if (h.maxY < r.maxY - TINY) pieces.push({ ...r, minY: h.maxY });
-      if (h.minX > r.minX + TINY) pieces.push({ minX: r.minX, maxX: h.minX, minY: y0, maxY: y1 });
-      if (h.maxX < r.maxX - TINY) pieces.push({ minX: h.maxX, maxX: r.maxX, minY: y0, maxY: y1 });
-      return pieces;
-    });
-  }
-  return out.filter((r) => r.maxX - r.minX > TINY && r.maxY - r.minY > TINY);
-}
+export { subtractRects };
 
 /**
  * A parapet just inside every outside face. Horizontal runs take the outward
@@ -95,6 +79,10 @@ export function parapets(outline: Ring, z0: number): Box[] {
   const n = outline.length;
   const reflex = new Set(reflexVertices(outline));
   return outlineEdges(outline).map((e) => {
+    if (e.oblique) {
+      const out = edgeNormal(e);
+      return { kind: "parapet", center: { x: (e.start.x + e.end.x) / 2 - out.x * (t / 2), y: (e.start.y + e.end.y) / 2 - out.y * (t / 2) }, z0, length: e.length, depth: t, height: PARAPET, angle: Math.atan2(e.end.y - e.start.y, e.end.x - e.start.x) };
+    }
     const forward = e.horizontal ? e.end.x > e.start.x : e.end.y > e.start.y;
     const loReflex = reflex.has(forward ? e.index : (e.index + 1) % n);
     const hiReflex = reflex.has(forward ? (e.index + 1) % n : e.index);
@@ -121,6 +109,10 @@ function exposedParapets(outline: Ring, z0: number, above: Ring | null): Box[] {
   if (!above) return all;
   const out: Box[] = [];
   for (const p of all) {
+    if (isAngled(outline) || isAngled(above)) {
+      if (!pointInRing(above, p.center)) out.push(p);
+      continue;
+    }
     const horizontal = Math.abs(p.angle) < 1e-9;
     const c = horizontal ? p.center.x : p.center.y;
     const cuts = [c - p.length / 2, ...above.map((q) => (horizontal ? q.x : q.y)).filter((v) => v > c - p.length / 2 && v < c + p.length / 2), c + p.length / 2].sort((a, b) => a - b);
@@ -149,11 +141,11 @@ export function floorRoof(level: Level, o: FloorRoofOptions): FloorRoof {
   const boxes: Box[] = [];
   for (const ring of rest) {
     if (o.pitched && !above) pieces.push(...pitchedRoof(o.pitched, ring, o.wallTop, o.pitch, o.ridge));
-    else if (o.pitched && above) pieces.push(...leanToRoof(ring, above.outline, o.wallTop, above.floor));
+    else if (o.pitched && above && !isAngled(ring) && !isAngled(above.outline)) pieces.push(...leanToRoof(ring, above.outline, o.wallTop, above.floor));
     else {
-      const rects = above ? subtractRects(slabPartition(ring), slabPartition(above.outline)) : slabPartition(ring);
-      for (const r of rects) boxes.push(rectBox("roof", r, o.wallTop, ROOF_SLAB));
-      if (rects.length) boxes.push(...exposedParapets(ring, o.wallTop + ROOF_SLAB, above?.outline ?? null));
+      const plates = platesOver(ring, [], above?.outline ?? null);
+      for (const { rect, shape } of plates) boxes.push({ ...rectBox("roof", rect, o.wallTop, ROOF_SLAB), ...(shape ? { shape } : {}) });
+      if (plates.length) boxes.push(...exposedParapets(ring, o.wallTop + ROOF_SLAB, above?.outline ?? null));
     }
   }
 

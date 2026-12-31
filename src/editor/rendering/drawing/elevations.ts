@@ -1,6 +1,7 @@
 import { buildBays } from "../three/bayWindow";
 import { extensionParts } from "@/domain/exterior/extensions";
 import { analyzeEnvelope, type EnvelopeSide } from "@/domain/geometry/envelope";
+import { edgeNormal, SIDE_NORMAL } from "@/domain/geometry/outline";
 import type { ElementKind as ElementKindName, Id, Level, PlanDocument, Point2, WallColour, WallFinish as ExteriorFinish, WindowStyle } from "@/domain/plan/types";
 import { buildBuildingModel } from "../three/buildingModel";
 import { groundsGeometry } from "../three/groundsModel";
@@ -8,7 +9,7 @@ import { groundsOf } from "@/domain/exterior/grounds";
 import { balconyRects, elementGeometry } from "../three/exteriorElements";
 import { glazingBars, type Box } from "../three/houseModel";
 import { PARAPET, ROOF_SLAB } from "../three/roofSections";
-import type { RoofForm, RoofPiece } from "../three/roofModel";
+import { roofTriangles, type RoofForm, type RoofPiece } from "../three/roofModel";
 
 /**
  * The house's four elevations as flat drawings: each outside wall facing
@@ -114,6 +115,14 @@ function sideTitles(front: EnvelopeSide): Record<EnvelopeSide, string> {
 function pieceProfile(piece: RoofPiece, side: EnvelopeSide): Array<{ u: number; z: number }> {
   const r = piece.rect;
   const view = VIEW[side];
+  if (piece.ring) {
+    // The outline of its faces: the highest point over each place across the view.
+    const points = roofTriangles(piece).flat().map((p) => ({ u: view.u(p), z: p.z }));
+    const us = [...new Set(points.map((p) => Math.round(p.u * 1e4) / 1e4))].sort((a, b) => a - b);
+    const edges = roofTriangles(piece).flatMap((t) => t.map((p, i) => [p, t[(i + 1) % 3]] as const)).map(([p, q]) => [{ u: view.u(p), z: p.z }, { u: view.u(q), z: q.z }]);
+    const over = (u: number) => Math.max(piece.z0, ...edges.flatMap(([p, q]) => (u < Math.min(p.u, q.u) - 1e-4 || u > Math.max(p.u, q.u) + 1e-4 ? [] : Math.abs(q.u - p.u) < 1e-6 ? [p.z, q.z] : [p.z + ((q.z - p.z) * (u - p.u)) / (q.u - p.u)])));
+    return withoutStraights([{ u: us[0], z: piece.z0 }, ...us.map((u) => ({ u, z: over(u) })), { u: us[us.length - 1], z: piece.z0 }]);
+  }
   // Which of the rect's sides run across the view (their distance varies with u) and which along it.
   const alongX = side === "south" || side === "north";
   const [uLoSide, uHiSide] = alongX ? (["minX", "maxX"] as const) : (["minY", "maxY"] as const);
@@ -243,11 +252,13 @@ export function buildElevations(plan: PlanDocument, roofForm: RoofForm | undefin
       const env = analyzeEnvelope(level);
       if (!env.ok) continue;
       for (const edge of env.info.edges) {
-        if (edge.facing !== side) continue;
+        // A wall at an angle shows, narrower, on each side it faces at all.
+        const turned = edgeNormal(edge.outside).x * SIDE_NORMAL[side].x + edgeNormal(edge.outside).y * SIDE_NORMAL[side].y;
+        if (turned < 0.02) continue;
         const wall = level.walls[edge.wallId];
         const ua = view.u(edge.outside.start);
         const ub = view.u(edge.outside.end);
-        const depth = view.d(edge.outside.start);
+        const depth = (view.d(edge.outside.start) + view.d(edge.outside.end)) / 2;
         walls.push({
           wallId: edge.wallId,
           u0: Math.min(ua, ub),
@@ -277,7 +288,7 @@ export function buildElevations(plan: PlanDocument, roofForm: RoofForm | undefin
           }
           const style = o.style ?? "casement";
           // The same bars as in 3D, inside the frame; u runs the same way as s here or the other way, which a symmetric set of bars doesn't mind.
-          const bars = glazingBars(style, rect.u0 + FRAME, rect.u1 - FRAME, rect.z0 + FRAME, rect.z1 - FRAME).map((b) => ({ u0: b.s0, u1: b.s1, z0: b.z0, z1: b.z1 }));
+          const bars = rect.u1 - rect.u0 < 4 * FRAME ? [] : glazingBars(style, rect.u0 + FRAME, rect.u1 - FRAME, rect.z0 + FRAME, rect.z1 - FRAME).map((b) => ({ u0: b.s0, u1: b.s1, z0: b.z0, z1: b.z1 }));
           const leaf = Math.min(o.width / 2, 0.8);
           const shutters = o.shutters && !o.bay ? [{ u0: rect.u0 - 0.06 - leaf, u1: rect.u0 - 0.06, z0: rect.z0, z1: rect.z1 }, { u0: rect.u1 + 0.06, u1: rect.u1 + 0.06 + leaf, z0: rect.z0, z1: rect.z1 }] : [];
           openings.push({ kind: "window", style, ...rect, depth: depth - 0.01, bars, shutters });

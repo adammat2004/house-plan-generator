@@ -1,10 +1,11 @@
 import { ridgeAlongX } from "@/domain/exterior/facing";
 import { maximalRects } from "@/domain/geometry/maximalRects";
-import { offsetRing } from "@/domain/geometry/outline";
-import { pointInRing, rectToPolygon, union, type MultiPolygon, type Ring } from "@/domain/geometry/polygons";
-import type { Rect } from "@/domain/geometry/vector";
+import { isAngled, offsetRing } from "@/domain/geometry/outline";
+import { pointInRing, union, type MultiPolygon, type Ring } from "@/domain/geometry/polygons";
+import { rectFromPoints, type Rect } from "@/domain/geometry/vector";
 import type { SectionRoofForm } from "@/domain/plan/types";
 import type { RoofFinish } from "@/domain/project/schema";
+import { convexParts } from "./angledRoof";
 import type { Box } from "./houseModel";
 import type { RoofSection } from "./roofSections";
 
@@ -33,7 +34,10 @@ const SIDES: readonly RectSide[] = ["minX", "maxX", "minY", "maxY"];
 
 /** One rectangle of roof: a fascia `skirt` tall from `z0`, then rising `slope` per metre in from each eave side; a side without an eave stands against a wall. */
 export interface RoofPiece {
+  /** Its plan, or the box round `ring`. */
   rect: Rect;
+  /** For a house with walls at an angle: its plan, a convex shape with an eave along every side. */
+  ring?: Ring;
   z0: number;
   skirt: number;
   slope: number;
@@ -54,8 +58,49 @@ export interface RoofPiece {
 /** Distance in from one side of the rectangle. */
 const inFrom = (r: Rect, s: RectSide, x: number, y: number) => (s === "minX" ? x - r.minX : s === "maxX" ? r.maxX - x : s === "minY" ? y - r.minY : r.maxY - y);
 
+/** The straight line along one side of a ring as distance in from it: a·x + b·y + c. */
+function sideLine(ring: Ring, i: number): { a: number; b: number; c: number } {
+  const p = ring[i];
+  const q = ring[(i + 1) % ring.length];
+  const l = Math.hypot(q.x - p.x, q.y - p.y);
+  const [a, b] = [-(q.y - p.y) / l, (q.x - p.x) / l];
+  return { a, b, c: -(a * p.x + b * p.y) };
+}
+
+/** How far in from its nearest side a point of a convex ring is; negative outside it. */
+const inside = (ring: Ring, p: { x: number; y: number }): number => Math.min(...ring.map((_, i) => sideLine(ring, i)).map((l) => l.a * p.x + l.b * p.y + l.c));
+
+/** The most that `inside` gets to: at the point equally far from three of its sides, or from two along a ridge. */
+function deepestInside(ring: Ring): number {
+  const lines = ring.map((_, i) => sideLine(ring, i));
+  let best = 0;
+  for (let i = 0; i < lines.length; i++)
+    for (let j = i + 1; j < lines.length; j++)
+      for (let k = j + 1; k < lines.length; k++) {
+        const [p, q] = [lines[j], lines[k]].map((l) => ({ a: lines[i].a - l.a, b: lines[i].b - l.b, c: l.c - lines[i].c }));
+        const det = p.a * q.b - p.b * q.a;
+        if (Math.abs(det) < 1e-9) continue;
+        const at = { x: (p.c * q.b - p.b * q.c) / det, y: (p.a * q.c - p.c * q.a) / det };
+        best = Math.max(best, inside(ring, at));
+      }
+  return best;
+}
+
+/** The part of a convex ring nearest to each of its sides, and that side's slope: a hipped roof's faces. */
+function ringFaces(ring: Ring): Array<{ side: number; region: P2[]; line: { a: number; b: number; c: number } }> {
+  const lines = ring.map((_, i) => sideLine(ring, i));
+  return lines.flatMap((line, i) => {
+    let region: P2[] = ring;
+    lines.forEach((other, j) => {
+      if (j !== i) region = clip(region, (p) => other.a * p.x + other.b * p.y + other.c - (line.a * p.x + line.b * p.y + line.c));
+    });
+    return region.length < 3 || Math.abs(area2(region)) < TINY ? [] : [{ side: i, region, line }];
+  });
+}
+
 /** Height of a piece's roof surface at a point inside it. */
 export function roofHeight(piece: RoofPiece, x: number, y: number): number {
+  if (piece.ring) return piece.z0 + piece.skirt + piece.slope * Math.max(0, inside(piece.ring, { x, y }));
   const eaves = SIDES.filter((s) => piece.eaves[s]);
   const d = eaves.length ? Math.min(...eaves.map((s) => inFrom(piece.rect, s, x, y))) : 0;
   return piece.z0 + piece.skirt + piece.slope * Math.max(0, d);
@@ -76,6 +121,7 @@ const lines = (rings: readonly Ring[], key: "x" | "y") => [...new Set(rings.flat
 export function hippedRoof(outline: Ring, z0: number, pitch = ROOF_PITCH): RoofPiece[] {
   const eaves = offsetRing(outline, ROOF_OVERHANG);
   const all = { minX: true, maxX: true, minY: true, maxY: true };
+  if (isAngled(outline)) return convexParts(eaves).map((ring) => ({ rect: rectFromPoints(ring), ring, z0, skirt: ROOF_FASCIA, slope: Math.tan(pitch), eaves: all }));
   return maximalRects(lines([eaves], "x"), lines([eaves], "y"), (x, y) => pointInRing(eaves, { x, y })).map((rect) => ({
     rect,
     z0,
@@ -111,9 +157,9 @@ export function gabledRoof(outline: Ring, z0: number, pitch = ROOF_PITCH, ridge?
   });
 }
 
-/** A pitched roof of either form over an outline; `ridge` is the preferred ridge axis of a gabled one. */
+/** A pitched roof of either form over an outline, always hipped where walls are at an angle, as gables need square ends; `ridge` is the preferred ridge axis of a gabled one. */
 export const pitchedRoof = (form: "hipped" | "gabled", outline: Ring, z0: number, pitch = ROOF_PITCH, ridge?: "x" | "y"): RoofPiece[] =>
-  form === "gabled" ? gabledRoof(outline, z0, pitch, ridge) : hippedRoof(outline, z0, pitch);
+  form === "gabled" && !isAngled(outline) ? gabledRoof(outline, z0, pitch, ridge) : hippedRoof(outline, z0, pitch);
 
 /** Degrees to the radians the roof functions take. */
 export const pitchRadians = (degrees: number) => (degrees * Math.PI) / 180;
@@ -149,7 +195,7 @@ export function leanToRoof(lower: Ring, upper: Ring, z0: number, upperFloor: num
 
 /** The highest point of any piece. */
 export function roofTop(pieces: readonly RoofPiece[]): number {
-  return Math.max(0, ...pieces.map((p) => p.z0 + p.skirt + p.slope * deepest(p.rect, p.eaves)));
+  return Math.max(0, ...pieces.map((p) => p.z0 + p.skirt + p.slope * (p.ring ? deepestInside(p.ring) : deepest(p.rect, p.eaves))));
 }
 
 export interface P3 {
@@ -194,6 +240,16 @@ export function roofTriangles(piece: RoofPiece): P3[][] {
   const r = piece.rect;
   const tris: P3[][] = [];
   const top = piece.z0 + piece.skirt;
+  if (piece.ring) {
+    const { ring } = piece;
+    for (const { region } of ringFaces(ring)) fan(region.map((p) => ({ ...p, z: roofHeight(piece, p.x, p.y) })), tris);
+    ring.forEach((a, i) => {
+      const b = ring[(i + 1) % ring.length];
+      fan([{ ...a, z: piece.z0 }, { ...b, z: piece.z0 }, { ...b, z: top }, { ...a, z: top }], tris);
+    });
+    fan([...ring].reverse().map((p) => ({ ...p, z: piece.z0 })), tris);
+    return tris;
+  }
   const corners: P2[] = [
     { x: r.minX, y: r.minY },
     { x: r.maxX, y: r.minY },
@@ -324,10 +380,26 @@ function planeOf(piece: RoofPiece, s: RectSide): { a: number; b: number; c: numb
 export function roofSurfaces(pieces: readonly RoofPiece[]): RoofSurfaces {
   const slopes = new Map<string, { a: number; b: number; c: number; parts: P2[][] }>();
   const strips = new Map<string, { side: RectSide; line: number; z0: number; z1: number; spans: Array<[number, number]> }>();
-  const soffits = new Map<number, Rect[]>();
+  const soffits = new Map<number, P2[][]>();
+  const angled: RoofStrip[] = [];
   const ends: P3[][] = [];
   const gables: P3[][] = [];
   for (const piece of pieces) {
+    if (piece.ring) {
+      const { ring, z0, skirt, slope } = piece;
+      for (const { side, region, line } of ringFaces(ring)) {
+        const plane = { a: slope * line.a, b: slope * line.b, c: z0 + skirt + slope * line.c };
+        // A hundredth of a millimetre is as near as cutting the outline up gets.
+        const k = [plane.a, plane.b, plane.c].map((v) => Math.round(v * 1e3)).join(",");
+        if (!slopes.has(k)) slopes.set(k, { ...plane, parts: [] });
+        slopes.get(k)!.parts.push(region);
+        const strip = { a: ring[side], b: ring[(side + 1) % ring.length], z0, z1: z0 + skirt };
+        if (!angled.some((s) => Math.hypot(s.a.x - strip.a.x, s.a.y - strip.a.y) < 1e-3 && Math.hypot(s.b.x - strip.b.x, s.b.y - strip.b.y) < 1e-3)) angled.push(strip);
+      }
+      if (!soffits.has(z0)) soffits.set(z0, []);
+      soffits.get(z0)!.push(ring);
+      continue;
+    }
     const r = piece.rect;
     const corners: P2[] = [
       { x: r.minX, y: r.minY },
@@ -365,10 +437,10 @@ export function roofSurfaces(pieces: readonly RoofPiece[]): RoofSurfaces {
       }
     }
     if (!soffits.has(piece.z0)) soffits.set(piece.z0, []);
-    soffits.get(piece.z0)!.push(r);
+    soffits.get(piece.z0)!.push(corners);
   }
 
-  const fascias: RoofStrip[] = [];
+  const fascias: RoofStrip[] = angled;
   for (const { side, line, z0, z1, spans } of strips.values()) {
     spans.sort((p, q) => p[0] - q[0]);
     const merged: Array<[number, number]> = [];
@@ -390,7 +462,7 @@ export function roofSurfaces(pieces: readonly RoofPiece[]): RoofSurfaces {
   return {
     slopes: [...slopes.values()].map(({ a, b, c, parts }) => ({ a, b, c, polygons: merged(parts) })),
     fascias,
-    soffits: [...soffits.entries()].map(([z, rects]) => ({ z, polygons: merged(rects.map((r) => rectToPolygon(r).outer)) })),
+    soffits: [...soffits.entries()].map(([z, rects]) => ({ z, polygons: merged(rects) })),
     ends,
     gables,
   };

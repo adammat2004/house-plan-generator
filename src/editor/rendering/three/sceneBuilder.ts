@@ -4,7 +4,7 @@ import { CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { DUSK_SKY } from "@/design/tokens";
 import { shapeOnPlan, toPlot } from "@/domain/exterior/plotLay";
 import { OPPOSITE_SIDE } from "@/domain/geometry/outline";
-import { difference, type MultiPolygon } from "@/domain/geometry/polygons";
+import { difference, type MultiPolygon, type PolygonWithHoles } from "@/domain/geometry/polygons";
 import type { Rect } from "@/domain/geometry/vector";
 import { PAINT_SWATCH } from "@/domain/interior/paint";
 import type { GroundSurface, RoomPaint } from "@/domain/plan/types";
@@ -783,6 +783,22 @@ function railGeometry(box: Box): THREE.BufferGeometry {
   ]);
 }
 
+/**
+ * A floor or flat roof that isn't a rectangle, centred like the box round it:
+ * its top and underside take the faces a box's do, and its edges a side's.
+ */
+function plateGeometry(box: Box, shape: PolygonWithHoles): THREE.BufferGeometry {
+  const at = (p: { x: number; y: number }) => new THREE.Vector2(p.x - box.center.x, p.y - box.center.y);
+  const outline = new THREE.Shape(shape.outer.map(at));
+  outline.holes.push(...shape.holes.map((h) => new THREE.Path(h.map(at))));
+  const made = new THREE.ExtrudeGeometry(outline, { depth: box.height, bevelEnabled: false });
+  made.rotateX(-Math.PI / 2).translate(0, -box.height / 2, 0);
+  const normal = made.attributes.normal;
+  made.clearGroups();
+  for (let i = 0; i < normal.count; i += 3) made.addGroup(i, 3, normal.getY(i) > 0.5 ? 2 : normal.getY(i) < -0.5 ? 3 : 0);
+  return made;
+}
+
 function boxMesh(
   box: Box,
   m: {
@@ -811,7 +827,7 @@ function boxMesh(
     furniture: (tone: FurnitureTone, style?: InteriorStyle, own?: Pick<Box, "colour" | "roughness">) => THREE.Material;
   },
 ): THREE.Mesh {
-  const geometry = box.kind === "stair_rail" ? railGeometry(box) : new THREE.BoxGeometry(box.length, box.height, box.depth);
+  const geometry = box.shape ? plateGeometry(box, box.shape) : box.kind === "stair_rail" ? railGeometry(box) : new THREE.BoxGeometry(box.length, box.height, box.depth);
   if (box.taper) {
     const at = geometry.attributes.position;
     for (let i = 0; i < at.count; i++) if (at.getZ(i) > 0) at.setX(i, at.getX(i) - Math.sign(at.getX(i)) * box.taper);

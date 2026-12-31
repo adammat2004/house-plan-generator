@@ -75,15 +75,27 @@ const bounding = (rects: readonly Rect[]): Rect => ({
   maxY: Math.max(...rects.map((r) => r.maxY)),
 });
 
-/** Whether a rectangle lies inside a right-angle ring: its corners and its middle do, and no corner of the ring is in it. */
+/** Whether the straight line between two points passes through a rectangle. */
+function crosses(p: Point2, q: Point2, r: Rect): boolean {
+  let [t0, t1] = [0, 1];
+  for (const [from, d, lo, hi] of [[p.x, q.x - p.x, r.minX, r.maxX], [p.y, q.y - p.y, r.minY, r.maxY]]) {
+    if (Math.abs(d) < EPS) {
+      if (from < lo || from > hi) return false;
+      continue;
+    }
+    const [a, b] = [(lo - from) / d, (hi - from) / d];
+    t0 = Math.max(t0, Math.min(a, b));
+    t1 = Math.min(t1, Math.max(a, b));
+  }
+  return t0 <= t1;
+}
+
+/** Whether a rectangle lies inside a ring: its corners and its middle do, and no wall of the ring crosses it. */
 export function rectInRing(r: Rect, ring: Ring): boolean {
   const i = { minX: r.minX + 0.004, maxX: r.maxX - 0.004, minY: r.minY + 0.004, maxY: r.maxY - 0.004 };
   const corners = [{ x: i.minX, y: i.minY }, { x: i.maxX, y: i.minY }, { x: i.maxX, y: i.maxY }, { x: i.minX, y: i.maxY }, centre(r)];
   if (!corners.every((p) => pointInRing(ring, p))) return false;
-  return !ring.some((p, k) => {
-    const q = ring[(k + 1) % ring.length];
-    return Math.max(Math.min(p.x, q.x), i.minX) <= Math.min(Math.max(p.x, q.x), i.maxX) && Math.max(Math.min(p.y, q.y), i.minY) <= Math.min(Math.max(p.y, q.y), i.maxY);
-  });
+  return !ring.some((p, k) => crosses(p, ring[(k + 1) % ring.length], i));
 }
 
 /** Where someone could stand in a room, on a grid; `open` says whether they still can with the stairs in. */

@@ -2,7 +2,7 @@ import { roomAtPoint, roomRegion } from "../design/analysis";
 import { deriveLevelGeometry } from "../geometry/derive";
 import { EPS, roundToPrecision } from "../geometry/numeric";
 import { asAxisRect, pointInPolygon, type MultiPolygon } from "../geometry/polygons";
-import type { Rect } from "../geometry/vector";
+import { rectFromPoints, type Rect } from "../geometry/vector";
 import { NO_KEEP_OUT, type KeepOut } from "../geometry/stairs";
 import { pointAtParam } from "../geometry/walls";
 import type { Furniture, FurnitureKind, FurnitureRotation, Id, Level, Point2 } from "../plan/types";
@@ -80,7 +80,20 @@ export function roomContext(level: Level, roomId: Id, ignore: ReadonlySet<Id> = 
   const doorSpans: Array<{ horizontal: boolean; line: number; lo: number; hi: number }> = [];
   for (const opening of Object.values(level.openings)) {
     const axis = geometry.axes.get(opening.wallId);
-    if (!axis || (axis.orientation !== "horizontal" && axis.orientation !== "vertical")) continue;
+    if (!axis || axis.orientation === "degenerate") continue;
+    if (axis.orientation === "oblique") {
+      // The box round the clear floor either side of a door or window in a wall at an angle.
+      const box = (side: 1 | -1, reach: number): Rect => {
+        const corners = [opening.offset, opening.offset + opening.width].flatMap((s) => [axis.wall.thickness / 2, axis.wall.thickness / 2 + reach].map((d) => {
+          const p = pointAtParam(axis, s);
+          return { x: p.x + axis.normal.x * d * side, y: p.y + axis.normal.y * d * side };
+        }));
+        return rectFromPoints(corners);
+      };
+      if (opening.kind === "door") doorZones.push(box(1, PASSAGE), box(-1, PASSAGE));
+      else windows.push({ rect: box(1, WINDOW_REACH), sill: opening.sillHeight }, { rect: box(-1, WINDOW_REACH), sill: opening.sillHeight });
+      continue;
+    }
     const horizontal = axis.orientation === "horizontal";
     const a = pointAtParam(axis, opening.offset);
     const b = pointAtParam(axis, opening.offset + opening.width);
@@ -148,9 +161,8 @@ export function roomContext(level: Level, roomId: Id, ignore: ReadonlySet<Id> = 
 }
 
 /**
- * Whether a rectangle lies on the room's floor. Room outlines are
- * orthogonal, so it does when its corners are on the floor and no edge of
- * the outline passes through it.
+ * Whether a rectangle lies on the room's floor: its corners are on the
+ * floor and no edge of the outline passes through it.
  */
 export function rectInRoom(ctx: RoomContext, r: Rect): boolean {
   if (r.maxX - r.minX <= EPS || r.maxY - r.minY <= EPS) return false;
@@ -171,13 +183,26 @@ export function rectInRoom(ctx: RoomContext, r: Rect): boolean {
       for (let i = 0; i < ring.length; i++) {
         const p = ring[i];
         const q = ring[(i + 1) % ring.length];
-        if (Math.abs(p.y - q.y) < EPS) {
+        if (Math.abs(p.y - q.y) >= EPS && Math.abs(p.x - q.x) >= EPS) {
+          if (crossesRect(p, q, inner)) return false;
+        } else if (Math.abs(p.y - q.y) < EPS) {
           if (p.y > inner.minY && p.y < inner.maxY && Math.min(Math.max(p.x, q.x), inner.maxX) - Math.max(Math.min(p.x, q.x), inner.minX) > 0) return false;
         } else if (p.x > inner.minX && p.x < inner.maxX && Math.min(Math.max(p.y, q.y), inner.maxY) - Math.max(Math.min(p.y, q.y), inner.minY) > 0) return false;
       }
     }
   }
   return true;
+}
+
+/** Whether any of the segment lies inside the rectangle (clipped to each side in turn). */
+function crossesRect(p: Point2, q: Point2, r: Rect): boolean {
+  let [t0, t1] = [0, 1];
+  for (const [from, d, lo, hi] of [[p.x, q.x - p.x, r.minX, r.maxX], [p.y, q.y - p.y, r.minY, r.maxY]]) {
+    const [a, b] = [(lo - from) / d, (hi - from) / d];
+    t0 = Math.max(t0, Math.min(a, b));
+    t1 = Math.min(t1, Math.max(a, b));
+  }
+  return t1 > t0;
 }
 
 const overlaps = (r: Rect, list: Rect[], allowance = 1e-4) => list.some((o) => rectOverlapArea(r, o) > allowance);

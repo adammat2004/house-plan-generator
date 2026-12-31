@@ -5,7 +5,7 @@ import { deriveLevelGeometry } from "../geometry/derive";
 import { analyzeEnvelope } from "../geometry/envelope";
 import { EPS, roundToPrecision } from "../geometry/numeric";
 import { whereIn, type EnvelopeSide } from "../geometry/outline";
-import { difference, interiorPoint, polygonArea, polygonBounds, rectToPolygon, type PolygonWithHoles } from "../geometry/polygons";
+import { difference, interiorPoint, overlapArea, polygonArea, polygonBounds, rectToPolygon, type PolygonWithHoles } from "../geometry/polygons";
 import { staircasePlan, staircasesOf, stairSpan, stairsLabel } from "../geometry/stairs";
 import type { Rect } from "../geometry/vector";
 import { LIMITS } from "../plan/defaults";
@@ -159,7 +159,7 @@ const outside = (r: Rect, inside: PolygonWithHoles) => difference(rectToPolygon(
 /** A wall standing in any of the rectangles. */
 function wallIn(level: Level, rects: readonly Rect[]): Id | null {
   for (const footprint of deriveLevelGeometry(level).footprints.values()) {
-    if (rects.some((r) => overlap(r, footprint.rect) > TOUCH)) return footprint.wallId;
+    if (rects.some((r) => overlap(r, footprint.rect) > TOUCH && (!footprint.angled || overlapArea(rectToPolygon(r), footprint.polygon) > TOUCH))) return footprint.wallId;
   }
   return null;
 }
