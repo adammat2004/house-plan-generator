@@ -113,9 +113,9 @@ test.describe("Home screen and project library", () => {
   test("imports a project file as a new project and reports bad files", async ({ page }) => {
     await page.getByTestId("template-card").nth(3).click();
     await expect(page.getByTestId("plan-canvas")).toBeVisible();
-    await page.getByTestId("export-menu").click();
+    await page.getByTestId("file-menu").click();
     const downloadPromise = page.waitForEvent("download");
-    await page.getByTestId("export-json").click();
+    await page.getByTestId("save-project-file").click();
     const path = await (await downloadPromise).path();
     await page.getByTestId("home-link").click();
 
@@ -138,7 +138,7 @@ test.describe("Home screen and project library", () => {
   test("a style card starts a house in that look and opens it on the outside", async ({ page }) => {
     await page.getByTestId("home-style-traditional_brick").click();
     await expect(page).toHaveURL(/\/editor\?project=/);
-    await expect(page.getByTestId("chat-column")).toBeVisible();
+    await expect(page.getByTestId("add-outside")).toBeVisible();
     await expect.poll(() => page.evaluate(() => (window.__floorPlanEditor!.getSession() as { show3d: boolean }).show3d)).toBe(true);
     const project = (await getProject(page)) as unknown as { name: string; appearance: { exterior: string; roofForm: string } };
     expect(project.name).toBe("Traditional brick house");
@@ -146,6 +146,19 @@ test.describe("Home screen and project library", () => {
 
     await page.getByTestId("home-link").click();
     await expect(page.getByTestId("project-card")).toContainText("Traditional brick house");
+  });
+
+  test("the outside alone starts a house of the shape, size and storeys chosen, with no floor plan to do first", async ({ page }) => {
+    await page.getByTestId("start-shape-L").click();
+    await page.getByTestId("start-size-small").click();
+    await page.getByTestId("start-storeys-1").click();
+    await page.getByTestId("home-style-farmhouse").click();
+    await expect(page).toHaveURL(/\/editor\?project=/);
+    await expect(page.getByTestId("mode-exterior")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByTestId("add-outside")).toBeVisible();
+    const { levels } = await getDoc(page);
+    expect(levels).toHaveLength(1);
+    expect(levels[0].envelope.wallIds).toHaveLength(6);
   });
 
   test("Design it sends the description and photo to the chat as its first message", async ({ page }) => {
@@ -174,6 +187,7 @@ test.describe("Home screen and project library", () => {
 
     // Sent once: a reload doesn't ask again.
     await page.reload();
+    await page.getByTestId("mode-plan").click();
     await expect(page.getByTestId("chat-column")).toBeVisible();
     await expect(page.getByTestId("assistant-user")).toHaveCount(0);
   });

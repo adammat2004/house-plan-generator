@@ -144,6 +144,7 @@ export function planToIfc(plan: PlanDocument, opts: { name: string; now?: string
         const openingPlace = local(wallPlace, placement3(o.offset + o.width / 2, 0, sill));
         const opening = s.add(`IFCOPENINGELEMENT(${g(`${o.id}:opening`)},$,'Opening',$,$,${openingPlace},${extruded(rect(0, 0, o.width, wall.thickness + 0.2), o.height)},$,.OPENING.)`);
         s.add(`IFCRELVOIDSELEMENT(${g(`${o.id}:voids`)},$,$,$,${wallEntity},${opening})`);
+        if (o.kind === "door" && o.open) continue;
         const fillPlace = local(openingPlace, world);
         const fillShape = extruded(rect(0, 0, o.width, Math.min(0.08, wall.thickness)), o.height);
         const fill =

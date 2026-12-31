@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { compassSide, rearSideOf } from "../exterior/facing";
+import { withKnockOns } from "./knockOns";
 import { bayFits } from "./bays";
 import { runAll } from "./exteriorTools";
 import { addGarageOn } from "./garage";
@@ -38,4 +39,4 @@ const addGarage = tool({
   },
 });
 
-export const bayGarageTools: AgentTool[] = [addBay, addGarage];
+export const bayGarageTools: AgentTool[] = [withKnockOns(addBay), withKnockOns(addGarage)];

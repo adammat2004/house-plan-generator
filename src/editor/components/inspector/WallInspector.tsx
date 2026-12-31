@@ -33,13 +33,13 @@ export function WallInspector({ level, wallId }: { level: Level; wallId: string 
       const next = env.info.edges[(ids.indexOf(wallId) + 1) % ids.length];
       const n = SIDE_NORMAL[next.facing];
       const sign = n.x * axis.dir.x + n.y * axis.dir.y;
-      return run({ type: "moveOutlineEdge", wallId: next.wallId, outward: (length - axis.length) * sign });
+      return run({ type: "moveOutlineEdge", openingsGiveWay: true, wallId: next.wallId, outward: (length - axis.length) * sign });
     }
     if (external && env.ok) {
       const t = env.info.thickness;
       return horizontal
-        ? run({ type: "resizeFootprint", width: length + (t.west + t.east) / 2 })
-        : run({ type: "resizeFootprint", depth: length + (t.south + t.north) / 2 });
+        ? run({ type: "resizeFootprint", openingsGiveWay: true, width: length + (t.west + t.east) / 2 })
+        : run({ type: "resizeFootprint", openingsGiveWay: true, depth: length + (t.south + t.north) / 2 });
     }
     const sign = horizontal ? Math.sign(axis.dir.x) : Math.sign(axis.dir.y);
     const start = horizontal ? axis.start.x : axis.start.y;
@@ -103,7 +103,7 @@ export function WallInspector({ level, wallId }: { level: Level; wallId: string 
             value={axis.line}
             testId="wall-position"
             hint="From the outside south-west corner. Connected walls stretch to follow."
-            onCommit={(v) => run({ type: "moveWall", wallId, delta: v - axis.line })}
+            onCommit={(v) => run({ type: "moveWall", openingsGiveWay: true, wallId, delta: v - axis.line })}
           />
         )}
         <ReadoutRow label="Length is measured" value="on the centreline" />

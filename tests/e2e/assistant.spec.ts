@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { freshHome, getDoc, openRoomPicker } from "./support";
+import { freshHome, getDoc, openRoomPicker, openOutsideList } from "./support";
 
 /**
  * The assistant in Refine, with its server route mocked: the plan it sends is
@@ -75,6 +75,7 @@ test("the assistant changes the plan, lists what it did, and undoes it", async (
   // Going back to a version is one step: undo returns to where you were.
   await page.getByTestId("assistant-undo").click();
   expect(await names()).not.toContain("Reading nook");
+  await page.getByTestId("versions-menu").click();
   await page.getByTestId("version").click();
   expect(await names()).toContain("Reading nook");
   await page.keyboard.press("Control+z");
@@ -157,13 +158,15 @@ test("the chat is beside the house on every step, and asking from another step o
     });
   });
   await openRefine(page);
-  for (const step of ["step-explore", "step-review", "step-requirements", "step-map"]) {
+  for (const step of ["step-explore", "mode-finish", "step-requirements", "step-map"]) {
+    // Layout's own pages show in Layout.
+    if (step.startsWith("step-") && !(await page.getByTestId(step).isVisible())) await page.getByTestId("mode-plan").click();
     await page.getByTestId(step).click();
     await expect(page.getByTestId("chat-column")).toBeVisible();
-    await expect(page.getByTestId("assistant-step-note")).toContainText("Edit plan");
+    await expect(page.getByTestId("assistant-step-note")).toContainText("Floor plan");
     await expect(page.getByTestId("assistant-input")).toBeEnabled();
   }
-  // Asked from Plot, the message opens the plan in Edit plan and goes to the assistant there.
+  // Asked from Plot, the message opens the floor plan and goes to the assistant there.
   await page.getByTestId("assistant-input").fill("make the kitchen bigger");
   await page.getByTestId("assistant-input").press("Enter");
   await expect(page.getByTestId("step-refine")).toHaveAttribute("aria-current", "step");
@@ -193,15 +196,16 @@ test("Exterior: pick a wall, add a porch, and the assistant hears about the wall
   });
   await openRefine(page);
   await page.getByTestId("mode-exterior").click();
-  await expect(page.getByTestId("exterior-panel")).toBeVisible();
+  await expect(page.getByTestId("add-outside")).toBeVisible();
   await expect(page.getByTestId("three-pane")).toBeVisible();
   // The tools and Plan's steps belong to Plan.
   await expect(page.getByTestId("plan-bar")).toHaveCount(0);
 
+  await openOutsideList(page);
   await page.getByTestId("outside-wall").first().click();
   await expect(page.getByTestId("wall-settings")).toContainText("Front wall");
   await expect(page.getByTestId("chat-focus")).toContainText("Front wall");
-  await page.getByTestId("add-outside-porch").click();
+  await page.getByTestId("add-porch").click();
   const elements = async () => Object.values(((await getDoc(page)).levels[0] as unknown as { elements?: Record<string, { kind: string }> }).elements ?? {}).map((e) => e.kind);
   await expect.poll(elements).toContain("porch");
   await expect(page.getByTestId("element-porch")).toBeVisible();
@@ -222,5 +226,5 @@ test("Exterior: pick a wall, add a porch, and the assistant hears about the wall
   // Back to Plan, on the 2D plan.
   await page.getByTestId("mode-plan").click();
   await expect(page.getByTestId("step-refine")).toHaveAttribute("aria-current", "step");
-  await expect(page.getByTestId("view-plan")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("tool-wall")).toBeVisible();
 });

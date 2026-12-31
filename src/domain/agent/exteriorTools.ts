@@ -11,6 +11,8 @@ import { roundToPrecision } from "../geometry/numeric";
 import { storeyName } from "../plan/levels";
 import type { Balcony, ElementKind, Id, Level, NewElement, PlanDocument, SectionRoof } from "../plan/types";
 import type { Appearance } from "../project/schema";
+import { darkRooms } from "./garage";
+import { withKnockOns } from "./knockOns";
 import type { AgentTool, ToolOutcome } from "./types";
 
 /**
@@ -150,10 +152,16 @@ const addPorch = tool({
     widthM: z.number().min(ELEMENT_LIMITS.porch.width.min).max(ELEMENT_LIMITS.porch.width.max).optional(),
     depthM: z.number().min(ELEMENT_LIMITS.porch.depth.min).max(ELEMENT_LIMITS.porch.depth.max).optional(),
     roof: z.enum(ELEMENT_ROOFS).optional(),
+    withoutDoor: z.boolean().optional().describe("True only when the user wants a porch or veranda where there's no door."),
   }),
-  run({ document, idPrefix }, { side, widthM, depthM, roof }) {
+  run({ document, idPrefix }, { side, widthM, depthM, roof, withoutDoor }) {
     const width = widthM ?? ELEMENT_LIMITS.porch.width.default;
-    const s = side ?? frontSide(document.levels[0]);
+    const ground = document.levels[0];
+    const s = side ?? frontSide(ground);
+    if (!withoutDoor) {
+      const withDoors = SIDES.filter((x) => wallsFacing(ground, x).some((id) => Object.values(ground.openings).some((o) => o.wallId === id && o.kind === "door" && !o.garage)));
+      if (!withDoors.includes(s)) return fail("no-door", `There's no outside door on the ${s} side for a porch to shelter. ${withDoors.length ? `The outside doors are on the ${withDoors.join(" and ")}.` : "The house has no outside door."} Put the porch there, or add a door on the ${s} side first with add_door from a hall, kitchen or living space. Pass withoutDoor only when the user wants a porch there with no door.`);
+    }
     return addOn(document, idPrefix, 0, "porch", s, (wallId, offset) => ({ kind: "porch", wallId, offset, width, depth: depthM ?? ELEMENT_LIMITS.porch.depth.default, roof: roof ?? "gabled" }), width, true);
   },
 });
@@ -330,7 +338,13 @@ const addExtensionTool = tool({
       const gap = extensionSetback(axis.wall.thickness) - axis.wall.thickness / 2;
       const width = widthM ?? Math.max(EXTENSION_LIMITS.width.min, Math.min(EXTENSION_LIMITS.width.default, axis.length - 2 * gap));
       const id = `${idPrefix}extension`;
-      const result = runAll(document, [{ type: "addExtension", extension: { id, wallId, width: roundToPrecision(width), offset: offsetFor(where ?? "centre", gap, axis.length - gap, width), roof, ...(depthM ? { depth: depthM } : {}), ...(heightM ? { height: heightM } : {}), ...(finish ? { finish } : {}) } }], idPrefix);
+      const dark = darkRooms(ground);
+      // In the middle, unless that would cover some room's only window and an end of the wall wouldn't.
+      const tried = (where ? [where] : (["centre", "left", "right"] as const)).map((at) => {
+        const result = runAll(document, [{ type: "addExtension", extension: { id, wallId, width: roundToPrecision(width), offset: offsetFor(at, gap, axis.length - gap, width), roof, ...(depthM ? { depth: depthM } : {}), ...(heightM ? { height: heightM } : {}), ...(finish ? { finish } : {}) } }], idPrefix);
+        return { result, darkened: result.ok ? [...darkRooms(result.document.levels[0])].filter((r) => !dark.has(r)).length : Infinity };
+      });
+      const { result } = tried.reduce((best, x) => (x.darkened < best.darkened ? x : best));
       if (!result.ok) {
         why = result.message;
         continue;
@@ -409,7 +423,7 @@ const setWingRoofTool = tool({
   },
 });
 
-export const exteriorTools: AgentTool[] = [setWallFinish, setWindowStyle, addPorch, addChimney, addDormers, addExtensionTool, updateExtensionTool, removeExtensionTool, setWingRoofTool, fillMarkedArea, removeElement];
+export const exteriorTools: AgentTool[] = [setWallFinish, setWindowStyle, addPorch, addChimney, addDormers, withKnockOns(addExtensionTool), withKnockOns(updateExtensionTool), withKnockOns(removeExtensionTool, { allowLoss: true }), setWingRoofTool, withKnockOns(fillMarkedArea), withKnockOns(removeElement)];
 
 /** What the model sees of a floor's outside: finishes that differ from the house's, window styles, and elements with their ids. */
 export function exteriorSummary(level: Level) {

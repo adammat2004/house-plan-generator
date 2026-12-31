@@ -1,13 +1,12 @@
 /*
- * Home screen: sidebar, project library, templates. Warm paper neutrals with
- * a deep green for primary actions; the serif headline is the one display face.
+ * Home: a house at dusk filling the first screen, with one box to describe
+ * your own and four ways to start; then styles, your houses and templates.
+ * The other home pages share its header.
  */
 .home-shell {
-  display: grid;
-  grid-template-columns: 224px minmax(0, 1fr);
+  position: relative;
   min-height: 100vh;
-  /* The sidebar column is painted here so it runs the full height of long pages. */
-  background: linear-gradient(to right, var(--surface-2) 223px, var(--line) 223px, var(--line) 224px, var(--bg) 224px);
+  background: var(--bg);
   color: var(--ink);
   font-size: var(--fs-body);
 }
@@ -17,133 +16,89 @@
   text-decoration: none;
 }
 
-/* ── Sidebar ───────────────────────────────────────────────────────────── */
-.home-sidebar {
-  position: sticky;
-  top: 0;
+/* ── Header ────────────────────────────────────────────────────────────── */
+.home-main {
+  min-width: 0;
+  padding: 0 var(--space-9) var(--space-9);
+}
+
+.home-header {
+  position: relative;
+  z-index: 1;
   display: flex;
-  flex-direction: column;
-  height: 100vh;
-  padding: 18px 14px 18px;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  height: 88px;
+  max-width: 1320px;
+  margin: 0 auto;
 }
 
 .home-brand {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 2px 12px 26px;
-  font-size: var(--fs-title);
+  font-family: var(--font-display);
+  font-size: calc(var(--fs-title) * 1.2);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 
-.home-brand-compact {
-  display: none;
-  padding: 0;
-}
-
 .home-nav {
   display: flex;
-  flex-direction: column;
   gap: 2px;
+  padding: var(--space-1);
+  border-radius: var(--r-pill);
+  background: var(--glass);
 }
 
 .home-nav a {
   display: flex;
   align-items: center;
-  gap: 14px;
-  height: 46px;
-  padding: 0 16px;
-  border-radius: var(--r-md);
+  height: 40px;
+  padding: 0 var(--space-4);
+  border-radius: var(--r-pill);
   color: var(--ink-2);
+  font-family: var(--font-display);
   font-size: var(--fs-body);
+  font-weight: 600;
 }
 
 .home-nav a:hover {
-  background: var(--surface-2);
   color: var(--ink);
 }
 
 .home-nav a.is-active {
-  background: var(--surface-3);
-  color: var(--ink);
-  font-weight: 500;
+  background: var(--accent);
+  color: var(--on-brand);
 }
 
-.home-nav a svg {
-  flex-shrink: 0;
-  stroke-width: 1.5;
-}
-
-.home-profile {
-  margin-top: auto;
+.home-header-end {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
 }
 
 .home-profile > summary {
-  border-radius: var(--r-md);
-}
-
-.home-profile > summary:hover,
-.home-profile[open] > summary {
-  background: var(--surface-2);
+  border-radius: 50%;
 }
 
 .home-profile .menu-panel {
-  top: auto;
-  bottom: calc(100% + 6px);
-  min-width: 100%;
-}
-
-.home-profile-chip {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  color: var(--ink-2);
+  right: 0;
+  left: auto;
 }
 
 .home-profile-chip .avatar {
   display: grid;
   place-items: center;
-  flex-shrink: 0;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
-  background: var(--brand);
-  color: var(--on-brand);
+  background: var(--glass);
+  color: var(--ink);
   font-size: var(--fs-small);
   font-weight: 600;
   letter-spacing: 0.02em;
-}
-
-.home-profile-name {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--ink);
-  font-size: var(--fs-small);
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.home-profile-chip > svg {
-  margin-left: auto;
-  flex-shrink: 0;
-}
-
-/* ── Header ────────────────────────────────────────────────────────────── */
-.home-main {
-  min-width: 0;
-  padding: 14px 24px 56px 28px;
-}
-
-.home-header {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 14px;
-  max-width: 1320px;
-  margin: 0 auto;
 }
 
 .home-search {
@@ -185,15 +140,137 @@
   margin: 0 auto;
 }
 
-/* ── Buttons ───────────────────────────────────────────────────────────── */
-/* ── Hero ──────────────────────────────────────────────────────────────── */
-/* One composition: the promise on the left, the house in its own column on the right. */
+/* ── Start: the house at dusk, a box to describe yours, four ways to start ── */
+/* The picture reaches the edges of the window behind the header too, and melts into the page below. */
+.home-shell.is-home::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: max(100svh, 720px);
+  background: linear-gradient(180deg, transparent 82%, var(--bg)), linear-gradient(90deg, var(--scrim-strong), transparent 58%), url("/home-dusk.svg") 70% 50% / cover no-repeat;
+}
+
+.home-start {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: calc(max(100svh, 720px) - 88px);
+  padding: 9vh 0 var(--space-7);
+}
+
+.home-start h1 {
+  max-width: 580px;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: calc(var(--fs-display-xl) * 1.12);
+  font-weight: 600;
+  line-height: 1.06;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+.start-box {
+  width: min(580px, 100%);
+  margin-top: var(--space-9);
+  padding: var(--space-2);
+  border-radius: var(--r-xl);
+  background: var(--brand);
+  box-shadow: var(--shadow-3);
+}
+
+.start-box:focus-within {
+  box-shadow: 0 0 0 4px var(--accent-ring), var(--shadow-3);
+}
+
+.start-line {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.start-line textarea {
+  field-sizing: content;
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  max-height: 160px;
+  padding: 12px var(--space-4);
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--plan-ink);
+  font: inherit;
+  font-size: var(--fs-title);
+  line-height: 1.5;
+  resize: none;
+}
+
+.start-line textarea::placeholder {
+  color: var(--plan-ink-2);
+}
+
+.start-go {
+  flex: none;
+  border-color: transparent;
+  border-radius: var(--r-lg);
+  background: var(--accent);
+  color: var(--on-brand);
+}
+
+.start-go:hover:not(:disabled) {
+  background: var(--accent-ink);
+}
+
+/* Quiet until there's something to build, but never washed out: it says what the box is for. */
+.start-go:disabled {
+  opacity: 0.75;
+}
+
+.start-ways {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin-top: auto;
+  padding-top: var(--space-9);
+}
+
+.start-way {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-5) var(--space-6);
+  border: 1px solid transparent;
+  border-radius: var(--r-xl);
+  background: var(--glass);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.start-way:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.start-way strong {
+  font-family: var(--font-display);
+  font-size: calc(var(--fs-title) * 1.15);
+  font-weight: 600;
+}
+
+.start-way span {
+  color: var(--ink-2);
+}
+
+.home-section {
+  scroll-margin-top: var(--space-6);
+}
+
 .other-starts {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-4);
-  padding: var(--space-4) 0 0;
   color: var(--ink-2);
 }
 
@@ -207,94 +284,12 @@
   text-underline-offset: 3px;
 }
 
-/* ── Start: describe it or add a photo, beside the house ─────────────────── */
-.home-start {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-  align-items: center;
-  gap: var(--space-9);
-  padding: var(--space-8) 0 var(--space-7);
-  border-bottom: 0;
-}
-
-.home-start .hero-copy {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-  min-width: 0;
-}
-
-.home-start .hero-eyebrow {
-  margin: 0;
-  color: var(--accent-ink);
-  font-size: var(--fs-small);
-  font-weight: 600;
-}
-
-.home-start h1 {
-  margin: 0;
-  font-family: var(--font-serif);
-  font-size: var(--fs-display-xl);
-  font-weight: 400;
-  line-height: 1.02;
-  letter-spacing: -0.015em;
-}
-
-.home-start .hero-lede {
-  max-width: 520px;
-  margin: 0;
-  color: var(--ink-2);
-  font-size: var(--fs-title);
-  line-height: 1.5;
-}
-
-.start-box {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-xl);
-  background: var(--surface);
-  box-shadow: var(--shadow-2);
-}
-
-.start-box:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-ring), var(--shadow-2);
-}
-
-.start-box label {
-  color: var(--ink-3);
-  font-size: var(--fs-caption);
-  font-weight: 500;
-}
-
-.start-box textarea {
-  min-height: 52px;
-  padding: 0;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  font-size: var(--fs-title);
-  line-height: 1.45;
-  resize: none;
-}
-
-.start-box textarea::placeholder {
-  color: var(--ink-disabled);
-}
-
 .start-photo {
   display: flex;
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-2);
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  background: var(--surface-2);
+  color: var(--plan-ink);
   font-size: var(--fs-small);
 }
 
@@ -309,7 +304,7 @@
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  color: var(--ink-2);
+  color: var(--plan-ink-2);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -322,13 +317,12 @@
   border: 0;
   border-radius: var(--r-sm);
   background: transparent;
-  color: var(--ink-2);
+  color: var(--plan-ink);
   cursor: pointer;
 }
 
 .start-photo button:hover {
-  background: var(--surface-3);
-  color: var(--ink);
+  background: var(--paper);
 }
 
 .start-error {
@@ -337,83 +331,34 @@
   font-size: var(--fs-small);
 }
 
-.start-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.start-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.start-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 36px;
-  padding: 0 var(--space-4);
-  border: 1px solid var(--line);
-  border-radius: var(--r-pill);
-  background: var(--surface-2);
-  color: var(--ink);
-  font: inherit;
-  font-size: var(--fs-small);
-  cursor: pointer;
-}
-
-.start-chip:hover:not(:disabled) {
-  border-color: var(--line-strong);
-  background: var(--surface-3);
-}
-
-.start-chip:disabled {
-  color: var(--ink-disabled);
-  cursor: default;
-}
-
-.start-visual {
-  position: relative;
-  min-width: 0;
-  overflow: hidden;
-  border-radius: var(--r-xl);
-  background: var(--sky);
-  aspect-ratio: 16 / 10;
-}
-
-.start-art {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.start-caption {
-  position: absolute;
-  bottom: var(--space-5);
-  left: var(--space-5);
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin: 0;
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--r-lg);
-  background: var(--glass);
-  box-shadow: var(--shadow-2);
-  font-size: var(--fs-small);
-}
-
-.start-caption-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: var(--r-pill);
-  background: var(--accent);
-}
-
 /* Styles: one card per look, each starting a house dressed in it. */
+.outside-start {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.outside-start .segmented {
+  flex: 0 1 auto;
+}
+
+.outside-start .segmented button {
+  padding: 0 var(--space-4);
+  white-space: nowrap;
+}
+
+.section-header.is-tall {
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.section-header.is-tall p {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-body);
+}
+
 .style-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
@@ -489,22 +434,7 @@
   text-underline-offset: 3px;
 }
 
-@media (max-width: 1100px) {
-  .home-start {
-    grid-template-columns: 1fr;
-    gap: var(--space-7);
-  }
-}
-
 @media (max-width: 520px) {
-  .home-start {
-    padding-top: var(--space-5);
-  }
-
-  .home-start h1 {
-    font-size: var(--fs-display-l);
-  }
-
   .style-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-3);
@@ -514,6 +444,10 @@
 /* ── Sections ──────────────────────────────────────────────────────────── */
 .home-section {
   margin-top: 30px;
+}
+
+.section-header .home-search {
+  margin-left: auto;
 }
 
 .section-header {
@@ -591,15 +525,15 @@
   display: block;
   aspect-ratio: 300 / 141;
   border-bottom: 1px solid var(--line);
-  background: var(--canvas);
+  background: var(--paper);
 }
 
 /* Drawing paper with a faint drafting grid. */
 .plan-paper {
-  background-color: var(--canvas);
+  background-color: var(--paper);
   background-image:
-    linear-gradient(var(--grid-line) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+    linear-gradient(var(--paper-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--paper-line) 1px, transparent 1px);
   background-size: 14px 14px;
 }
 
@@ -835,9 +769,9 @@
 
 .page-title h1 {
   margin: 0;
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: var(--fs-display-l);
-  font-weight: 400;
+  font-weight: 600;
   letter-spacing: -0.01em;
 }
 
@@ -1061,9 +995,9 @@
 
 .new-title {
   margin: 0;
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: var(--fs-display-l);
-  font-weight: 400;
+  font-weight: 600;
   line-height: 1.1;
   letter-spacing: -0.015em;
 }
@@ -1117,10 +1051,10 @@
   height: 56px;
   overflow: hidden;
   border-radius: var(--r-sm);
-  background-color: var(--canvas);
+  background-color: var(--paper);
   background-image:
-    linear-gradient(var(--grid-line) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+    linear-gradient(var(--paper-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--paper-line) 1px, transparent 1px);
   background-size: 8px 8px;
 }
 
@@ -1674,27 +1608,46 @@
 }
 
 @media (max-width: 860px) {
-  .home-shell {
-    grid-template-columns: 1fr;
-    background: var(--bg);
-  }
-
-  .home-sidebar {
-    display: none;
-  }
-
   .home-main {
     padding: 12px 16px 40px;
   }
 
-  .home-brand-compact {
-    display: flex;
-    margin-right: auto;
+  .home-header {
+    gap: var(--space-2);
   }
 
-  .home-search {
-    flex: 1;
-    width: auto;
+  /* Your houses stay a tap away; the rest is on Home itself. */
+  .home-nav a:not(:first-child),
+  .home-brand span {
+    display: none;
+  }
+
+  .home-nav {
+    margin-left: auto;
+  }
+
+  .home-start {
+    min-height: calc(100svh - 76px);
+    padding-top: var(--space-6);
+  }
+
+  .home-start h1 {
+    font-size: var(--fs-display-l);
+  }
+
+  .start-box {
+    margin-top: var(--space-6);
+  }
+
+  .start-ways {
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-2);
+    margin-top: auto;
+    padding-top: 220px;
+  }
+
+  .start-way {
+    padding: var(--space-3) var(--space-4);
   }
 
   .template-list,
@@ -1803,16 +1756,19 @@
   place-items: center;
   height: 220px;
   padding: var(--space-4);
+  overflow: hidden;
   border-bottom: 1px solid var(--line);
 }
 
 .catalogue-plan {
+  min-height: 0;
   width: 100%;
   height: 100%;
 }
 
 .catalogue-floors {
   display: grid;
+  grid-template-rows: minmax(0, 1fr);
   grid-template-columns: 1fr 1fr;
   gap: var(--space-2);
   width: 100%;
@@ -1820,7 +1776,7 @@
 }
 
 .catalogue-placeholder {
-  color: var(--ink-3);
+  color: var(--plan-ink-2);
   font-size: var(--fs-small);
 }
 
@@ -1847,9 +1803,9 @@
 
 .catalogue-body h2 {
   margin: 0;
-  font-family: var(--font-serif-text);
+  font-family: var(--font-display);
   font-size: var(--fs-title);
-  font-weight: 400;
+  font-weight: 600;
 }
 
 .catalogue-facts {

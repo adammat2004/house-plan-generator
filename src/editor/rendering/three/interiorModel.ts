@@ -479,7 +479,7 @@ function shutDoors(level: Level, edges: RoomEdge[]): Shut[] {
   const { axes } = deriveLevelGeometry(level);
   return Object.values(level.openings).flatMap((o): Shut[] => {
     const axis = axes.get(o.wallId);
-    if (o.kind !== "door" || !axis || axis.wall.role === "external") return [];
+    if (o.kind !== "door" || o.open || !axis || axis.wall.role === "external") return [];
     const at = pointAtParam(axis, o.offset + o.width / 2);
     const beside = edges.some((e) => {
       if (e.horizontal !== (axis.orientation === "horizontal")) return false;

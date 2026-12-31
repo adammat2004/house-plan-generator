@@ -23,7 +23,7 @@ async function tabTo(page: Page, target: Locator, limit = 60) {
   throw new Error(`Couldn't reach ${target} with Tab`);
 }
 
-test("Home, Rooms, Layouts and Refine have no serious accessibility problems", async ({ page }) => {
+test("every page and place has no serious accessibility problems", async ({ page }) => {
   await freshHome(page);
   expect(await problems(page)).toEqual([]);
 
@@ -41,6 +41,12 @@ test("Home, Rooms, Layouts and Refine have no serious accessibility problems", a
   await expect(page.getByTestId("step-refine")).toHaveAttribute("aria-current", "step");
   await page.waitForTimeout(300);
   expect(await problems(page)).toEqual([]);
+
+  for (const place of ["mode-exterior", "mode-interior", "mode-finish"]) {
+    await page.getByTestId(place).click();
+    await page.waitForTimeout(500);
+    expect(await problems(page), place).toEqual([]);
+  }
 });
 
 test("goes from Home to Refine with the keyboard alone", async ({ page }) => {

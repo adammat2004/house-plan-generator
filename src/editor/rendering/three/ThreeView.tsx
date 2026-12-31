@@ -7,9 +7,9 @@ import { DEFAULT_APPEARANCE } from "@/domain/project/schema";
 import { editor, editorStores, useDocumentState, useSessionState } from "../../state/editor";
 import { usePhoneLayout } from "../../components/shell/phone";
 import { committedOrStaged } from "../../state/stores";
-import { checkPart, commitPart, copyExtension, copyGround, pickElement, pickExtension, pickGround, pickOpening, pickWing } from "../../components/workspace/outsideParts";
+import { checkPart, commitPart, copyExtension, copyGround, pickElement, pickExtension, pickGround, pickOpening, pickWall, pickWing } from "../../components/workspace/outsideParts";
 import { drawStore, setSketch } from "../../components/workspace/drawOnHouse";
-import { pickWall } from "../../components/workspace/ExteriorPanel";
+import { placeAt, placeOver, placingStore } from "../../components/workspace/placing";
 import { registerViewer } from "./registry";
 import { HouseViewer, type ViewerState } from "./viewer";
 
@@ -39,6 +39,7 @@ function viewerState(): ViewerState {
     editParts: s.mode === "exterior" && !s.readOnly,
     selectedPart: s.selection && isPart(s.selection.kind) ? { kind: s.selection.kind, id: s.selection.id } : null,
     drawing: s.mode === "exterior" && drawStore.getState().drawing,
+    placing: s.mode === "exterior" && placingStore.getState().placing ? placingStore.getState() : null,
   };
 }
 
@@ -59,6 +60,7 @@ export default function ThreeView({ active }: { active: boolean }) {
   const interiorRoomId = useSessionState((s) => s.view3d.interiorRoomId);
   const panelOpen = useSessionState((s) => s.view3d.panelOpen);
   const phone = usePhoneLayout();
+  const outside = useSessionState((s) => s.mode === "exterior");
   // What a screen reader hears instead of the picture.
   const summary = useDocumentState((s) => {
     const a = assessHouse(s.history.present);
@@ -102,6 +104,8 @@ export default function ThreeView({ active }: { active: boolean }) {
           if (why) editor.notify("info", why);
         },
         removeGround: (id) => void editor.dispatch({ type: "deleteGround", groundId: id }),
+        placeOver,
+        placeAt,
         drawn: setSketch,
       });
     } catch (error) {
@@ -137,7 +141,7 @@ export default function ThreeView({ active }: { active: boolean }) {
         v.update(viewerState());
       }
     };
-    const unsubscribe = [editorStores.documents.subscribe(sync), editorStores.session.subscribe(sync), editorStores.project.subscribe(sync), drawStore.subscribe(sync)];
+    const unsubscribe = [editorStores.documents.subscribe(sync), editorStores.session.subscribe(sync), editorStores.project.subscribe(sync), drawStore.subscribe(sync), placingStore.subscribe(sync)];
     const observer = new ResizeObserver(() => v.resize());
     observer.observe(el);
     return () => {
@@ -160,12 +164,20 @@ export default function ThreeView({ active }: { active: boolean }) {
   }, [active]);
 
   useEffect(() => {
+    if (!outside || phone) return;
+    // The house fills the screen: it's centred between the bar over it and the one under it, before the camera is placed.
+    const height = (selector: string) => document.querySelector<HTMLElement>(selector)?.getBoundingClientRect().height ?? 0;
+    viewer.current?.setInsets(0, 0, height(".top-bar"), height("[data-testid=add-outside]"));
+  }, [outside, phone]);
+
+  useEffect(() => {
     viewer.current?.setCamera(camera, interiorRoomId);
   }, [camera, cameraKey, interiorRoomId]);
 
   useEffect(() => {
     // The settings panel floats over the left of the view: keep the house clear of it, measured as laid out
     // (its right edge plus the gutter). On phones it sits along the bottom instead.
+    if (outside && !phone) return;
     if (!panelOpen || phone) {
       viewer.current?.setInsets(0, 0);
       return;
@@ -178,7 +190,7 @@ export default function ThreeView({ active }: { active: boolean }) {
       viewer.current?.setInsets(box && edge && edge.width ? Math.max(0, edge.right - box.left + gutter) : 0, 0);
     });
     return () => cancelAnimationFrame(frame);
-  }, [panelOpen, phone]);
+  }, [panelOpen, phone, outside]);
 
   if (failed) {
     return (

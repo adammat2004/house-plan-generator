@@ -3,9 +3,9 @@ import { validateDocument } from "@/domain/commands";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
 import { EXTERIOR_PRESETS } from "@/domain/project/exterior";
 import { NEW_PROJECT_APPEARANCE } from "@/domain/project/schema";
-import { DRAFT_NAME, isUntouchedDraft, STARTING_BRIEF } from "@/home/drafts";
+import { DRAFT_NAME, HOUSE_SIZES, isUntouchedDraft, STARTING_BRIEF } from "@/home/drafts";
 import type { PhotoReading } from "@/domain/agent/photoMatch";
-import { homeProject, homeProjectWithoutAi, roomsWithoutAi } from "@/home/startHouse";
+import { homeProject, homeProjectFromOutside, homeProjectWithoutAi, roomsWithoutAi } from "@/home/startHouse";
 
 const ids = { id: "h", idPrefix: "h", now: "2026-12-17T00:00:00Z" };
 
@@ -45,6 +45,24 @@ describe("houses started on Home", () => {
     const look = EXTERIOR_PRESETS.traditional_brick.look;
     expect(project.name).toBe("Traditional brick house");
     expect(project.appearance).toMatchObject({ exterior: look.exterior, roof: look.roof, roofForm: look.roofForm, frames: look.frames, doorColour: look.doorColour });
+  });
+
+  it.each(["rectangle", "L", "T", "U"] as const)("come as a %s in every size and storeys when only the outside is chosen", (shape) => {
+    const refused: string[] = [];
+    for (const { id: size } of HOUSE_SIZES)
+        for (const storeys of [1, 2] as const) {
+          const what = `${size} ${shape} on ${storeys}`;
+          try {
+            const { project } = homeProjectFromOutside({ outside: { shape, size, storeys } }, ids);
+            const { document } = project.plans.find((p) => p.id === project.activePlanId)!;
+            const corners = Object.values(document.levels[0].walls).filter((w) => w.role === "external").length;
+            const asked = shape === "rectangle" ? 4 : shape === "L" ? 6 : 8;
+            if (document.levels.length !== storeys || corners !== asked) refused.push(`${what}: ${document.levels.length} storeys, ${corners} walls`);
+          } catch (error) {
+            refused.push(`${what}: ${(error as Error).message}`);
+          }
+        }
+    expect(refused).toEqual([]);
   });
 
   const farmhouse: PhotoReading = {

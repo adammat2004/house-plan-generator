@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { PlanCommand } from "@/domain/commands";
 import { connectionSummary, neighbourRooms, roomBounds, roomResizeCommand } from "@/domain/design/analysis";
 import { suggestedGoals, type RoomGoal } from "@/domain/design/intent";
 import { DEFAULT_INTERIOR_STYLE } from "@/domain/design/renderRequest";
@@ -194,7 +195,7 @@ function Dimensions({ level, roomId, area }: { level: Level; roomId: string; are
   const resize = (dimension: "width" | "depth", size: number): true | string => {
     const command = roomResizeCommand(level, roomId, dimension, size);
     if (command === null) return true;
-    return typeof command === "string" ? command : run(command);
+    return typeof command === "string" ? command : run({ ...command, openingsGiveWay: true } as PlanCommand);
   };
   const showTarget = targeting || room.targetArea !== undefined;
   return (

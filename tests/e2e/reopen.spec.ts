@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { freshHome, getProject } from "./support";
+import { freshHome, getProject, addOutside, openOutsideList } from "./support";
 
 const porches = async (page: Page) => {
   const project = await getProject(page);
@@ -19,7 +19,7 @@ test("a reopened house carries on with the layout it was left on, not the recomm
   await freshHome(page);
   await page.getByTestId("home-style-traditional_brick").click();
   await expect(page.getByTestId("three-view")).toBeVisible();
-  await page.getByTestId("add-outside-porch").click();
+  await addOutside(page, "porch");
   await expect.poll(() => porches(page)).toBe(1);
   const left = (await getProject(page)).activePlanId;
 
@@ -30,6 +30,7 @@ test("a reopened house carries on with the layout it was left on, not the recomm
   await expect(recommended).not.toContainText("Most compact");
 
   await page.getByTestId("mode-exterior").click();
+  await openOutsideList(page);
   await expect(page.getByTestId("outside-element")).toContainText("Porch");
   expect((await getProject(page)).activePlanId).toBe(left);
   expect(await porches(page)).toBe(1);

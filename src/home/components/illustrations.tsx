@@ -226,8 +226,8 @@ function Shrubs({ at }: { at: number[] }) {
     <g>
       {at.map((x, i) => (
         <g key={i}>
-          <ellipse cx={x} cy={113} rx={9} ry={6} fill="#8e9f7c" />
-          <ellipse cx={x + 5} cy={111} rx={6} ry={5} fill="#a5b393" />
+          <ellipse cx={x} cy={113} rx={9} ry={6} fill="#2f3c45" />
+          <ellipse cx={x + 5} cy={111} rx={6} ry={5} fill="#3f5257" />
         </g>
       ))}
     </g>
@@ -237,7 +237,7 @@ function Shrubs({ at }: { at: number[] }) {
 function Window({ x, y, w, h }: { x: number; y: number; w: number; h: number }) {
   return (
     <g>
-      <rect x={x} y={y} width={w} height={h} fill="#5f6d74" stroke="#fbfaf7" strokeWidth={1.4} />
+      <rect x={x} y={y} width={w} height={h} fill="#ffd694" stroke="#fbfaf7" strokeWidth={1.4} />
       <path d={`M${x + w / 2} ${y}V${y + h}`} stroke="#fbfaf7" strokeWidth={1} />
       <path d={`M${x + 1.5} ${y + h - 2}L${x + w / 2 - 1} ${y + 2}`} stroke="#ffffff" strokeOpacity={0.18} strokeWidth={2} />
     </g>
@@ -283,7 +283,7 @@ const HOUSES: Record<TemplateStyle, ReactNode> = {
       <rect x={96} y={68} width={50} height={46} fill="#f2eee6" />
       <polygon points="90,70 152,70 121,40" fill="#3f4244" />
       <polygon points="98,70 144,70 121,48" fill="#f2eee6" />
-      <rect x={108} y={76} width={26} height={20} fill="#5f6d74" stroke="#fbfaf7" strokeWidth={1.4} />
+      <rect x={108} y={76} width={26} height={20} fill="#ffd694" stroke="#fbfaf7" strokeWidth={1.4} />
       <path d="M121 76V96M108 86H134" stroke="#fbfaf7" strokeWidth={1} />
       <rect x={114} y={99} width={14} height={15} fill="#6b5745" />
       <Window x={56} y={90} w={26} h={14} />
@@ -317,7 +317,7 @@ const HOUSES: Record<TemplateStyle, ReactNode> = {
         ))}
       </g>
       <polygon points="64,86 178,78 178,74 64,82" fill="#3f4244" />
-      <rect x={86} y={90} width={46} height={24} fill="#5f6d74" stroke="#f1ede6" strokeWidth={1.6} />
+      <rect x={86} y={90} width={46} height={24} fill="#ffd694" stroke="#f1ede6" strokeWidth={1.6} />
       <path d="M101 90V114M117 90V114" stroke="#f1ede6" strokeWidth={1.2} />
       <Window x={142} y={92} w={18} h={12} />
       <rect x={78} y={114} width={70} height={4} fill="#c9b79d" />
@@ -332,19 +332,19 @@ export function TemplateExterior({ style }: { style: TemplateStyle }) {
     <svg className="template-exterior" viewBox="0 22 240 128" preserveAspectRatio="xMidYMid slice" aria-hidden>
       <defs>
         <linearGradient id={sky} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#e9eeec" />
-          <stop offset="1" stopColor="#f6f4ee" />
+          <stop offset="0" stopColor="#4a3466" />
+          <stop offset="1" stopColor="#b9667f" />
         </linearGradient>
       </defs>
       <rect width={240} height={150} fill={`url(#${sky})`} />
-      <g fill="#c4cfb9">
+      <g fill="#2c3a43">
         <ellipse cx={18} cy={98} rx={26} ry={26} />
         <ellipse cx={226} cy={96} rx={30} ry={30} />
-        <ellipse cx={200} cy={104} rx={18} ry={18} fill="#b5c2a8" />
-        <ellipse cx={44} cy={106} rx={16} ry={14} fill="#b5c2a8" />
+        <ellipse cx={200} cy={104} rx={18} ry={18} fill="#3f5257" />
+        <ellipse cx={44} cy={106} rx={16} ry={14} fill="#3f5257" />
       </g>
-      <rect y={112} width={240} height={38} fill="#c5d0b1" />
-      <polygon points="104,114 136,114 160,150 80,150" fill="#e4e0d6" />
+      <rect y={112} width={240} height={38} fill="#3f4a50" />
+      <polygon points="104,114 136,114 160,150 80,150" fill="#6a6072" />
       {HOUSES[style]}
       <Shrubs at={style === "annexe" ? [56, 184] : [30, 200]} />
     </svg>

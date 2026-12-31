@@ -8,7 +8,9 @@ import { FURNITURE_CATALOG } from "@/domain/furniture/catalog";
 import { furnishPlanCommand, furnishRoom } from "@/domain/furniture/furnish";
 import { furnitureInRoom } from "@/domain/furniture/layout";
 import { addFilledFloor, filledText, fillTopFloor, type FilledFloor } from "@/domain/design/fillFloor";
+import { movedStairsText, moveStairsToHall } from "@/domain/design/moveStairs";
 import { furnishInStyleCommands } from "@/domain/interior/furnishInStyle";
+import { changesLayout, tidyByHand } from "@/domain/agent/knockOns";
 import { newlyHidden } from "@/domain/exterior/hidden";
 import { levelKeepOut } from "@/domain/geometry/stairs";
 import { turn } from "@/domain/furniture/geometry";
@@ -118,7 +120,7 @@ export const DEFAULT_VIEW3D: View3DState = {
   interiorRoomId: null,
   display: { roof: false, cutaway: false, dimensions: false, landscape: true, furniture: true },
   upTo: null,
-  lighting: "midday",
+  lighting: "evening",
   shadows: true,
   sunAzimuth: 0,
   ground: "lawn",
@@ -360,6 +362,8 @@ export interface SessionState {
    * open everywhere except room variations and side-by-side 3D, whose panels need the width.
    */
   chatFolded: boolean | null;
+  /** Whether what's been said shows over the house in Outside. It starts closed there, and doesn't follow the column. */
+  outsideChat: boolean;
   workspace: Workspace;
   designView: DesignView;
   /** Refine's view of the plan; see PlanView. */
@@ -468,6 +472,7 @@ export function createEditorStores(initial: PlanDocument | ProjectDocument): Edi
     activeLevelId: null,
     mode: "plan",
     chatFolded: null,
+    outsideChat: false,
     workspace: "design",
     designView: "plan",
     view: "plan",
@@ -550,11 +555,13 @@ let noticeCounter = 0;
 
 /**
  * Whether the chat column is folded to a rail: as the user left it, else
- * folded where the canvas needs all its width (a room's variations, two
+ * folded where the house fills the screen (Outside) or the canvas needs all its width (a room's variations, two
  * plans compared, the plan and 3D side by side).
  */
-export const chatFolded = (s: Pick<SessionState, "chatFolded" | "workspace" | "designView" | "show3d" | "view3d">) =>
-  s.chatFolded ?? (s.workspace === "design" && (s.designView === "variations" || (s.designView === "plan" && s.show3d && s.view3d.split)));
+export const chatFolded = (s: Pick<SessionState, "chatFolded" | "outsideChat" | "mode" | "workspace" | "designView" | "show3d" | "view3d">) =>
+  s.mode === "exterior" && inRefine(s)
+    ? !s.outsideChat
+    : (s.chatFolded ?? (s.workspace === "design" && (s.designView === "variations" || (s.designView === "plan" && s.show3d && s.view3d.split))));
 
 /** Whether a version is what's on show: its plan, and its look when it has one. */
 export const versionOnShow = (version: PlanVersion, document: PlanDocument, appearance: Appearance | undefined) =>
@@ -601,6 +608,22 @@ export function createEditorActions({ documents, session, project }: EditorStore
   const tellHidden = (before: PlanDocument) => {
     const hidden = newlyHidden(before, current());
     if (hidden) notify("info", hidden);
+  };
+
+  /**
+   * What an edit to the layout leads to, as part of the same step: furniture
+   * it left floating or in a doorway is put right, and what it left wrong
+   * with the house is said, never refused.
+   */
+  const tidied = (after: PlanDocument) => {
+    const before = current();
+    const sameLayout = after.levels.length === before.levels.length && after.staircases === before.staircases && after.levels.every((l, i) => l.walls === before.levels[i].walls && l.vertices === before.levels[i].vertices && l.openings === before.levels[i].openings && l.rooms === before.levels[i].rooms);
+    return sameLayout ? { document: after, note: "" } : tidyByHand(before, after, `${newIdPrefix()}t`);
+  };
+  /** Says what an edit led to; what it hid outside comes first. */
+  const tellKnockOns = (before: PlanDocument, note: string) => {
+    if (note) notify("info", [newlyHidden(before, current()), note, "Undo to take it all back."].filter(Boolean).join(" "));
+    else tellHidden(before);
   };
 
   const activeLevel = () => activeLevelOf(current(), session.getState().activeLevelId);
@@ -796,10 +819,11 @@ export function createEditorActions({ documents, session, project }: EditorStore
         return result;
       }
       const before = current();
-      if (result.changed && !commit(result.document)) return staged() ? STAGED : READ_ONLY;
+      const { document, note } = result.changed && changesLayout(command) ? tidied(result.document) : { document: result.document, note: "" };
+      if (result.changed && !commit(document)) return staged() ? STAGED : READ_ONLY;
       if (documents.getState().notice?.tone === "error") documents.setState({ notice: null });
-      tellHidden(before);
-      return result;
+      tellKnockOns(before, note);
+      return { ...result, document };
     },
 
     /** Several commands as one undo step: all of them, or (if one is refused) none. */
@@ -815,8 +839,11 @@ export function createEditorActions({ documents, session, project }: EditorStore
         document = result.document;
         last = result;
       }
-      if (document !== current() && !commit(document)) return staged() ? STAGED : READ_ONLY;
-      return last;
+      const before = current();
+      const { document: settled, note } = commands.some(changesLayout) ? tidied(document) : { document, note: "" };
+      if (settled !== before && !commit(settled)) return staged() ? STAGED : READ_ONLY;
+      if (note) tellKnockOns(before, note);
+      return last && last.ok ? { ...last, document: settled } : last;
     },
 
     /**
@@ -856,8 +883,9 @@ export function createEditorActions({ documents, session, project }: EditorStore
         return false;
       }
       const before = current();
-      const committed = commit(preview.document);
-      if (committed) tellHidden(before);
+      const { document, note } = tidied(preview.document);
+      const committed = commit(document);
+      if (committed) tellKnockOns(before, preview.issue ? "" : note);
       return committed;
     },
 
@@ -935,6 +963,24 @@ export function createEditorActions({ documents, session, project }: EditorStore
       if (readOnly()) return READ_ONLY;
       const plan = current();
       return showFilled(fillTopFloor(plan, newIdPrefix()), "Filled");
+    },
+
+    /** Moves stairs standing in a living space to the hall, as one change you can undo, and shows the floor they go up from. */
+    moveStairsToHall(): CommandResult {
+      if (staged()) return STAGED;
+      if (readOnly()) return READ_ONLY;
+      const plan = current();
+      const moved = moveStairsToHall(plan, newIdPrefix());
+      if (!moved.ok) {
+        const refused: CommandResult = { ok: false, issues: [{ code: "invalid-value", message: moved.reason, entityIds: [] }] };
+        reportFailure(refused);
+        return refused;
+      }
+      commit(moved.document);
+      const [below, top] = moved.document.levels.slice(-2);
+      showLevel(below.id === moved.document.levels[0].id ? null : below.id);
+      notify("success", `${movedStairsText(moved, top.name.toLowerCase())} Undo to take it back.`);
+      return { ok: true, document: current(), createdIds: [], changed: true };
     },
 
     /** Removes a floor and what's on it, as one change you can undo. */

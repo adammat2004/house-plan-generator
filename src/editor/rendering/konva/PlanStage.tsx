@@ -3,7 +3,7 @@
 import type { Context } from "konva/lib/Context";
 import type { Shape as KonvaShape } from "konva/lib/Shape";
 import type { Stage as StageNode } from "konva/lib/Stage";
-import { memo, useEffect, useMemo, useState } from "react";
+import { createContext, memo, useContext, useEffect, useMemo, useState } from "react";
 import { Circle, Group, Image as KonvaImage, Layer, Line, Path, Rect, Shape, Stage, Text } from "react-konva";
 import { deriveLevelGeometry, deriveWallMass, deriveWallMassCut } from "@/domain/geometry/derive";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
@@ -31,9 +31,8 @@ import { styleOfItem, styleResolver, type StyleArg } from "@/domain/interior/ite
 import { finishPattern, patternDensity } from "./patterns";
 import { Poly, ringsOf } from "./Poly";
 import { planFurnitureFill, type FurnitureMaterial } from "../scene/style";
-import { PLAN_THEME as T, loadPlanSerif } from "./theme";
+import { PLAN_THEME as T, SURROUND, loadPlanFont } from "./theme";
 import { roomColour, isUntyped } from "@/design/roomColours";
-import { COLOR } from "@/design/tokens";
 import { assessSense } from "@/domain/design/sense";
 import { sizeText } from "@/domain/geometry/units";
 import { isImperial, lengthText } from "@/components/units";
@@ -219,8 +218,12 @@ const PlanContent = memo(function PlanContent({
   );
 });
 
+/** The colours of what's drawn round the house; the stage sets it by where it's drawing. */
+const SurroundContext = createContext(SURROUND.saved);
+
 /** Porches and dormers dashed (one is open, one is overhead), chimneys solid like the walls. */
 function ElementShapes({ level }: { level: Level }) {
+  const S = useContext(SurroundContext);
   const outlines = useMemo(() => elementOutlines(level), [level]);
   if (!outlines.length) return null;
   return (
@@ -229,7 +232,7 @@ function ElementShapes({ level }: { level: Level }) {
         o.kind === "chimney" ? (
           <Poly key={o.id} rings={[o.ring]} fill={T.wallFill} stroke={T.wallFill} strokeWidth={1} />
         ) : (
-          <Poly key={o.id} rings={[o.ring]} stroke={T.siteOutline} strokeWidth={1.2} dash={o.kind === "dormer" ? [3, 3] : [6, 4]} />
+          <Poly key={o.id} rings={[o.ring]} stroke={o.kind === "dormer" ? T.siteOutline : S.siteOutline} strokeWidth={1.2} dash={o.kind === "dormer" ? [3, 3] : [6, 4]} />
         ),
       )}
     </Group>
@@ -238,7 +241,8 @@ function ElementShapes({ level }: { level: Level }) {
 
 /** The terrace and the path to the street, dashed round the schematic plan. */
 function SiteOutline({ garden }: { garden: NonNullable<ReturnType<typeof buildGarden>> }) {
-  const outline = { stroke: T.siteOutline, strokeWidth: 1, dash: [4, 4] };
+  const S = useContext(SurroundContext);
+  const outline = { stroke: S.siteOutline, strokeWidth: 1, dash: [4, 4] };
   return (
     <Group name="garden" listening={false}>
       {garden.terrace.length > 0 && <Poly rings={ringsOf(garden.terrace)} {...outline} />}
@@ -257,6 +261,7 @@ function SiteOutline({ garden }: { garden: NonNullable<ReturnType<typeof buildGa
  * metre, five or ten.
  */
 function GridShape({ viewport, gridSize }: { viewport: Viewport; gridSize: number }) {
+  const S = useContext(SurroundContext);
   return (
     <Shape
       name="grid"
@@ -278,18 +283,19 @@ function GridShape({ viewport, gridSize }: { viewport: Viewport; gridSize: numbe
             ctx.arc(sx, sy, 1.2, 0, Math.PI * 2);
           }
         }
-        ctx.fillStyle = T.gridDot;
+        ctx.fillStyle = S.gridDot;
         ctx.fill();
       }}
     />
   );
 }
 
-/** Soft drop shadow lifting the house off the site, in screen space so it keeps its size at any zoom. */
+/** Soft drop shadow lifting the house off the site, in screen space so it keeps its size at any zoom. The fill shows only where an upper floor stops short of the ground floor: the roof below. */
 function HouseShadow({ rect, ring, viewport }: { rect: PlanScene["outsideRect"] & object; ring: PlanScene["outsideRing"]; viewport: Viewport }) {
+  const S = useContext(SurroundContext);
   const shadow = {
-    fill: T.wallFill,
-    shadowColor: T.houseShadow,
+    fill: T.roomFill,
+    shadowColor: S.houseShadow,
     shadowBlur: 22,
     shadowOffset: { x: 16, y: 18 },
     shadowOpacity: 1,
@@ -309,6 +315,7 @@ function HouseShadow({ rect, ring, viewport }: { rect: PlanScene["outsideRect"] 
 }
 
 function Dimension({ dim, viewport }: { dim: DimensionPrimitive; viewport: Viewport }) {
+  const S = useContext(SurroundContext);
   const a = worldToScreen(viewport, dim.a);
   const b = worldToScreen(viewport, dim.b);
   const dx = b.x - a.x;
@@ -323,7 +330,7 @@ function Dimension({ dim, viewport }: { dim: DimensionPrimitive; viewport: Viewp
   const o = dim.offsetPx;
   const a2 = { x: a.x + n.x * o, y: a.y + n.y * o };
   const b2 = { x: b.x + n.x * o, y: b.y + n.y * o };
-  const color = dim.tone === "overall" ? T.dimension : T.dimensionSelection;
+  const color = dim.tone === "overall" ? S.dimension : S.dimensionSelection;
   const ux = dx / len;
   const uy = dy / len;
   const tick = (p: Point2) => [p.x - (ux + n.x) * 4, p.y - (uy + n.y) * 4, p.x + (ux + n.x) * 4, p.y + (uy + n.y) * 4];
@@ -388,7 +395,7 @@ function FacePillShape({ pill, viewport }: { pill: FacePill; viewport: Viewport 
   if (angle <= -90) angle += 180;
   return (
     <Group name="face-pill" x={(a.x + b.x) / 2 - n.x * FACE_PILL_GAP} y={(a.y + b.y) / 2 - n.y * FACE_PILL_GAP} rotation={angle} listening={false}>
-      <Rect x={-w / 2} y={-10} width={w} height={20} cornerRadius={6} fill={T.frame} stroke={COLOR["line-strong"]} strokeWidth={1} perfectDrawEnabled={false} />
+      <Rect x={-w / 2} y={-10} width={w} height={20} cornerRadius={6} fill={T.frame} stroke="#d4c9c4" strokeWidth={1} perfectDrawEnabled={false} />
       <Text width={w} offsetX={w / 2} offsetY={6.5} align="center" text={pill.text} fontSize={11} fontStyle="500" fontFamily={T.fontFamily} fill={T.roomArea} />
     </Group>
   );
@@ -397,15 +404,15 @@ function FacePillShape({ pill, viewport }: { pill: FacePill; viewport: Viewport 
 let measureContext: CanvasRenderingContext2D | null | undefined;
 const measured = new Map<string, number>();
 
-/** Rendered width of a room name at 15px, px: in the UI face at 600, or the plan serif. */
-function labelWidth(text: string, serif = false): number {
-  const key = serif ? `s|${text}` : text;
+/** Rendered width of a room name at 15px, px: in the UI face at 600, or the display face. */
+function labelWidth(text: string, display = false): number {
+  const key = display ? `s|${text}` : text;
   const cached = measured.get(key);
   if (cached !== undefined) return cached;
   if (measureContext === undefined) measureContext = typeof document !== "undefined" ? document.createElement("canvas").getContext("2d") : null;
   let width = text.length * 8.6;
   if (measureContext) {
-    measureContext.font = serif ? `15px ${T.serifFamily}` : `600 15px ${T.fontFamily}`;
+    measureContext.font = display ? `600 15px ${T.displayFamily}` : `600 15px ${T.fontFamily}`;
     width = measureContext.measureText(text).width;
   }
   measured.set(key, width);
@@ -415,15 +422,15 @@ function labelWidth(text: string, serif = false): number {
 /**
  * True once web fonts have loaded. Canvas text is drawn with whatever font is
  * available at the time, so labels are measured and drawn again when Inter
- * and the plan serif arrive. The serif is used only on the canvas, so
- * `document.fonts.ready` alone would never load it: ask for it by name.
+ * and the display face arrive. A page may use the display face nowhere
+ * else, so `document.fonts.ready` alone might not load it: ask for it by name.
  */
 function useFontsReady(): boolean {
   const [ready, setReady] = useState(() => typeof document === "undefined" || !document.fonts);
   useEffect(() => {
     if (ready) return;
     let live = true;
-    void Promise.all([document.fonts.ready, loadPlanSerif()]).then(() => {
+    void Promise.all([document.fonts.ready, loadPlanFont()]).then(() => {
       if (!live) return;
       measured.clear();
       setReady(true);
@@ -441,13 +448,13 @@ const NO_FLAGS: ReadonlySet<string> = new Set();
 const PIN_PATH = "M9 3.5h6l-1 5.5 3 3V14H7v-2l3-3z M12 14v6.5";
 
 /** Lines a name wraps to at a font size, by measured word widths (greedy, like the canvas wrap). */
-function wrapLines(name: string, boxW: number, fontSize: number, serif = false): number | null {
+function wrapLines(name: string, boxW: number, fontSize: number, display = false): number | null {
   const k = fontSize / 15;
-  const space = labelWidth(" ", serif) * k;
+  const space = labelWidth(" ", display) * k;
   let lines = 1;
   let used = 0;
   for (const word of name.split(/\s+/)) {
-    const w = labelWidth(word, serif) * k;
+    const w = labelWidth(word, display) * k;
     if (w + 4 > boxW) return null;
     if (used && used + space + w + 4 > boxW) {
       lines += 1;
@@ -462,9 +469,9 @@ function wrapLines(name: string, boxW: number, fontSize: number, serif = false):
  * at most two lines, else one shortened line. Null when the room is too
  * small to label; the plan contents list always has every name.
  */
-function fitLabel(name: string, boxW: number, heightPx: number, serif = false): { fontSize: number; lines: number; ellipsis: boolean } | null {
-  for (const fontSize of serif ? [15, 13] : [14, 12]) {
-    const lines = wrapLines(name, boxW, fontSize, serif);
+function fitLabel(name: string, boxW: number, heightPx: number, display = false): { fontSize: number; lines: number; ellipsis: boolean } | null {
+  for (const fontSize of [14, 12]) {
+    const lines = wrapLines(name, boxW, fontSize, display);
     if (lines !== null && lines <= 2 && heightPx >= fontSize * 1.15 * lines + 8) return { fontSize, lines, ellipsis: false };
   }
   return boxW >= 44 && heightPx >= 24 ? { fontSize: 12, lines: 1, ellipsis: true } : null;
@@ -573,7 +580,7 @@ function roomSize(room: PlanScene["rooms"][number]): string {
 
 /**
  * Room names on the schematic plan, drawn like an architect's: the name in
- * the plan serif with the room's size underneath, straight on the floor with
+ * the display face with the room's size underneath, straight on the floor with
  * no pill. A halo in the room's own colour keeps the words clear where they
  * cross a line. A pinned room has a pin before its name; a room with
  * something to check has a small warning dot after it.
@@ -622,13 +629,14 @@ function SchematicLabels({ scene, viewport, flagged }: { scene: PlanScene; viewp
               align="center"
               fontSize={fit.fontSize}
               lineHeight={1.15}
-              fontFamily={T.serifFamily}
+              fontFamily={T.displayFamily}
+              fontStyle="600"
               fill={T.roomLabel}
               wrap={fit.lines > 1 ? "word" : "none"}
               ellipsis={fit.ellipsis}
               {...halo}
             />
-            {flagged.has(room.id) && <Circle name="room-check" x={firstLineW / 2 + 7} y={nameTop + lineH / 2} radius={3.5} fill={COLOR.warning} />}
+            {flagged.has(room.id) && <Circle name="room-check" x={firstLineW / 2 + 7} y={nameTop + lineH / 2} radius={3.5} fill="#b0610a" />}
             {showSize && (
               <Text text={size} width={boxW} offsetX={boxW / 2} y={3} align="center" fontSize={11} fontStyle="500" fontFamily={T.fontFamily} fill={T.roomArea} wrap="none" {...halo} />
             )}
@@ -644,6 +652,7 @@ function SchematicLabels({ scene, viewport, flagged }: { scene: PlanScene; viewp
  * opposite side. Plain annotations, like a drawing's, not part of the plan.
  */
 function SideMarkers({ level, viewport, house }: { level: Level; viewport: Viewport; house: PlanScene["outsideRect"] }) {
+  const S = useContext(SurroundContext);
   if (!level.rearWallId || !house) return null;
   const axis = deriveLevelGeometry(level).axes.get(level.rearWallId);
   if (!axis) return null;
@@ -665,7 +674,7 @@ function SideMarkers({ level, viewport, house }: { level: Level; viewport: Viewp
   if (angle > 90) angle -= 180;
   if (angle <= -90) angle += 180;
   const label = (p: { x: number; y: number }, text: string) => (
-    <Text x={p.x} y={p.y} width={140} offsetX={70} offsetY={7} align="center" rotation={angle} text={text} fontSize={12} fontStyle="600" letterSpacing={1.6} fontFamily={T.fontFamily} fill={T.annotation} />
+    <Text x={p.x} y={p.y} width={140} offsetX={70} offsetY={7} align="center" rotation={angle} text={text} fontSize={12} fontStyle="600" letterSpacing={1.6} fontFamily={T.fontFamily} fill={S.annotation} />
   );
   return (
     <Group listening={false}>
@@ -706,6 +715,7 @@ function SiteOverlay({ level, site, viewport }: { level: Level; site: Site | und
 
 /** Which way north is, beside the house's south-east corner, once the site says. Part of plan images. */
 function Compass({ north, house, viewport }: { north: number; house: NonNullable<PlanScene["outsideRect"]>; viewport: Viewport }) {
+  const S = useContext(SurroundContext);
   const corner = worldToScreen(viewport, { x: house.maxX, y: house.minY });
   const rad = (north * Math.PI) / 180;
   return (
@@ -715,7 +725,7 @@ function Compass({ north, house, viewport }: { north: number; house: NonNullable
         <Line points={[0, -13, 4.5, 2, 0, -1, -4.5, 2]} closed fill={T.roomLabel} listening={false} />
         <Line points={[0, 13, 4.5, 2, 0, -1, -4.5, 2]} closed fill={T.frame} stroke={T.dimension} strokeWidth={0.8} listening={false} />
       </Group>
-      <Text x={Math.sin(rad) * 27} y={-Math.cos(rad) * 27} width={20} offsetX={10} offsetY={6} align="center" text="N" fontSize={12} fontStyle="600" fontFamily={T.fontFamily} fill={T.roomLabel} listening={false} />
+      <Text x={Math.sin(rad) * 27} y={-Math.cos(rad) * 27} width={20} offsetX={10} offsetY={6} align="center" text="N" fontSize={12} fontStyle="600" fontFamily={T.fontFamily} fill={S.annotation} listening={false} />
     </Group>
   );
 }
@@ -895,6 +905,7 @@ export function PlanStage({ width, height, look, onStage }: { width: number; hei
   // An export asks for its own look; otherwise the plan is drawn as the view on screen says.
   const furnished = look ? look === "furnished" : furnishedView;
   const schematic = look ? look === "schematic" : schematicView;
+  const surround = SURROUND[look ? "saved" : schematic ? "schematic" : "furnished"];
   const drag = useSessionState((s) => s.drag);
   // Re-renders (and re-measures labels) once the UI font has loaded.
   useFontsReady();
@@ -1012,14 +1023,15 @@ export function PlanStage({ width, height, look, onStage }: { width: number; hei
 
   return (
     <Stage width={width} height={height} listening={false} ref={onStage ?? registerStage}>
+      <SurroundContext.Provider value={surround}>
       <Layer listening={false}>
-        <Rect name="paper" x={0} y={0} width={width} height={height} fill={T.paper} />
+        <Rect name="paper" x={0} y={0} width={width} height={height} fill={surround.paper} />
         {settings.gridVisible && <GridShape viewport={viewport} gridSize={settings.gridSize} />}
         {groundScene.outsideRect && (
           <>
             <Group {...transform}>
               {/* The schematic plan sits on paper: only the terrace and the path, dashed. The garden is for the furnished plan. */}
-              {garden && (schematic ? <SiteOutline garden={garden} /> : <GardenLayer garden={garden} density={density} />)}
+              {garden && (schematic ? <SiteOutline garden={garden} /> : <GardenLayer garden={garden} density={density} paper={surround.paper} />)}
             </Group>
             <HouseShadow rect={groundScene.outsideRect} ring={groundScene.outsideRing} viewport={viewport} />
           </>
@@ -1033,7 +1045,7 @@ export function PlanStage({ width, height, look, onStage }: { width: number; hei
       </Layer>
       <Layer listening={false}>
         <Group {...transform} name="transient">
-          {aboveRing && <Poly rings={[aboveRing]} stroke={T.floorAbove} strokeWidth={1.2} dash={[8, 5]} />}
+          {aboveRing && <Poly rings={[aboveRing]} stroke={surround.floorAbove} strokeWidth={1.2} dash={[8, 5]} />}
           {changedRooms.map((r) => (
             <Poly key={`changed-${r.id}`} rings={ringsOf(r.clear)} fill={T.accentSoft} stroke={T.accent} strokeWidth={2} />
           ))}
@@ -1165,6 +1177,7 @@ export function PlanStage({ width, height, look, onStage }: { width: number; hei
           {snap && <SnapMarker snap={snap} viewport={viewport} />}
         </Group>
       </Layer>
+      </SurroundContext.Provider>
     </Stage>
   );
 }

@@ -22,7 +22,6 @@ import { CreateHouseDialog, type CreateHouseValues } from "./CreateHouseDialog";
 import { OutlineConfirmDialog } from "./OutlineConfirmDialog";
 import { FurnishInStyleDialog } from "./furniture/FurnishInStyleDialog";
 import { AiDesignerPanel } from "./designer/AiDesignerPanel";
-import { ThreeCard } from "./designer/ThreeCard";
 import { FurnishRenderButton, RenderPanel } from "./designer/RenderPanel";
 import { BriefPanel } from "./designer/BriefPanel";
 import { ConceptBoard } from "./designer/ConceptBoard";
@@ -33,10 +32,8 @@ import { ThreeStage } from "./present/PresentWorkspace";
 import { InspectorCard } from "./inspector/InspectorCard";
 import { ReviewPanel } from "./review/ReviewPanel";
 import { MapWorkspace } from "./site/MapWorkspace";
-import { export3dModel, export3dPng, exportPlanPng, exportPresentationPng, exportProjectFile } from "./shell/exports";
 import { CanvasDock } from "./shell/CanvasControls";
 import { EraseBar } from "./shell/EraseBar";
-import { exportDxf, exportIfc, exportPdf } from "./shell/drawingExports";
 import { FloorCard } from "./shell/FloorCard";
 import { SelectionToolbar } from "./shell/SelectionToolbar";
 import { StagedBanner } from "./shell/StagedBanner";
@@ -46,12 +43,11 @@ import { BackupReminder } from "./shell/BackupReminder";
 import { NoticeToast, StatusHint } from "./shell/StatusHint";
 import { ToolOptions } from "./shell/ToolOptions";
 import { usePhoneLayout, useReadOnlySync } from "./shell/phone";
-import { ChatColumn } from "./workspace/ChatColumn";
+import { ChatColumn, OutsideAsk } from "./workspace/ChatColumn";
 import { ExteriorPanel } from "./workspace/ExteriorPanel";
 import { InteriorPanel } from "./workspace/InteriorPanel";
-import { VersionsBar } from "./workspace/VersionsBar";
 import { ReadOnlyNote } from "./shell/ReadOnlyNote";
-import { generateFromRooms, modeAvailable, openMode, selectTool } from "./shell/tools";
+import { generateFromRooms, goToStep, modeAvailable, openMode, selectTool } from "./shell/tools";
 import { PlanBar, TopBar } from "./shell/TopBar";
 import { useKeyboardShortcuts } from "./useKeyboardShortcuts";
 import { furnitureStats3d, handleOnScreen, lookFrom3d, partOnScreen, wallPointOnScreen, whenFurnitureReady } from "../rendering/three/registry";
@@ -108,7 +104,7 @@ interface EditorAppProps {
 async function sendStartMessage(projectId: string) {
   const message = takeStartMessage(projectId);
   if (!message) return;
-  editorStores.session.setState({ chatFolded: false });
+  editorStores.session.setState({ chatFolded: false, outsideChat: true });
   const { matchedPhoto } = message;
   if (matchedPhoto) {
     const reply = `${matchedPhoto.summary} I've built your house to match it.${matchedPhoto.skipped.length ? " A few things in the photo aren't something I can make yet; they're listed below." : ""}`.trim();
@@ -124,7 +120,7 @@ async function sendStartMessage(projectId: string) {
   }
   const available = assistant.store.getState().available === "yes" || (await assistant.checkAvailable());
   if (!available) {
-    editor.notify("info", note ?? "The AI assistant isn't set up here, so what you typed wasn't sent. Change the outside from the panel on the right.");
+    editor.notify("info", note ?? "The AI assistant isn't set up here, so what you typed wasn't sent. Change the outside from the bar at the bottom.");
     return;
   }
   await askWithPhoto(message.text, matchedPhoto ? undefined : message.photo);
@@ -165,7 +161,7 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
     let cancelled = false;
     let stop: (() => void) | null = null;
     // The editor stores outlive this component (client-side navigation), so reset the session first.
-    editorStores.session.setState({ ready: false, createDialogOpen: false, selection: null, hover: null, tool: "select", mode: "plan", workspace: "design", designView: "plan", view: "plan", viewChosen: false, show3d: false, variations: null, view3d: DEFAULT_VIEW3D });
+    editorStores.session.setState({ ready: false, createDialogOpen: false, outsideChat: false, selection: null, hover: null, tool: "select", mode: "plan", workspace: "design", designView: "plan", view: "plan", viewChosen: false, show3d: false, variations: null, view3d: DEFAULT_VIEW3D });
     saveStatusStore.setState({ status: { state: "idle" }, previousAvailable: false });
     if (!projectId) return;
     const store = browserLibrary().storage(projectId);
@@ -214,7 +210,7 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
       const stopSaving = startAutosave(projectAutosaveSource(editorStores), store, setSaveStatus);
       const stopCovers = startCovers(editorStores, {
         // three.js loads only when a cover is drawn.
-        still: async (plan, appearance) => (await import("../rendering/three/stills")).renderStillBlob(plan, { kind: "exterior" }, { width: 640, height: 400, appearance, quality: 0.8 }),
+        still: async (plan, appearance) => (await import("../rendering/three/stills")).renderStillBlob(plan, { kind: "exterior" }, { width: 640, height: 400, appearance, quality: 0.8, dusk: true }),
         put: (record) => browserLibrary().renders.put(record),
         now: () => new Date().toISOString(),
       });
@@ -273,6 +269,8 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
   }, []);
 
   const showHouse = () => {
+    // The house's card is beside the floor plan.
+    goToStep("refine");
     selectTool("select");
     editor.setPanels({ inspectorCollapsed: false });
     editor.select({ kind: "house", id: editor.activeLevel().id });
@@ -347,14 +345,6 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
         onHouse={showHouse}
         onImport={() => fileInput.current?.click()}
         onRecover={() => void recover()}
-        onExportJson={exportProjectFile}
-        onExportPng={() => void exportPlanPng()}
-        onExportPresentation={() => void exportPresentationPng()}
-        onExport3dPng={() => void export3dPng()}
-        onExport3dModel={() => void export3dModel()}
-        onExportPdf={() => void exportPdf()}
-        onExportDxf={exportDxf}
-        onExportIfc={exportIfc}
       />
       <input
         ref={fileInput}
@@ -383,7 +373,7 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
         <PlanCompare />
         <ThreeStage />
         <FloatingToolbar />
-        {mode !== "exterior" && <PlanPill />}
+        <PlanPill />
         <StagedBanner />
         <SelectionToolbar />
         <FloorCard />
@@ -398,8 +388,7 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
         )}
         {refining && mode !== "exterior" && (
           <div className="right-stack" data-chrome="right" data-chrome-min="340">
-            <FurnishRenderButton />
-            {!showing3d && mode === "plan" && <ThreeCard />}
+            {mode === "interior" && <FurnishRenderButton />}
             {phone && <AiDesignerPanel />}
             <InspectorCard roomFocusKey={roomFocusKey} />
             <InteriorPanel />
@@ -420,9 +409,8 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
         <NoticeToast />
       </main>
       <BackupReminder />
-      {refining && !phone && <VersionsBar />}
       </div>
-      {mode === "exterior" && refining && <ExteriorPanel />}
+      {mode === "exterior" && refining && <ExteriorPanel ask={<OutsideAsk />} />}
       </div>
       {ready && <OutlineConfirmDialog />}
       {ready && <FurnishInStyleDialog />}

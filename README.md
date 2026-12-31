@@ -30,13 +30,13 @@ GEMINI_API_KEY=...
 
 Both keys stay on the server (`/api/design/interpret`, `/api/design/render`). Visitors are limited to 30 AI requests and 20 photos per 10 minutes. If Claude hasn't answered within 25 seconds, the built-in reader answers instead; a photo gives up after 50 seconds. Browser tests run with both keys blanked, so they never make paid calls.
 
-To trace a real site on satellite imagery (Map step, "I have a site"), add a [MapTiler](https://www.maptiler.com/) key:
+To trace a real site on satellite imagery (Layout's Plot page, "I have a site"), add a [MapTiler](https://www.maptiler.com/) key:
 
 ```bash
 NEXT_PUBLIC_MAPTILER_KEY=...
 ```
 
-Unlike the keys above, this one is public — it's read in the browser, not on the server, same as any map SDK key — so restrict it at MapTiler to this app's domains, and set a spend cap there too (see Deploying). Without it, the Map step falls back to the plot-size boxes it always had. This key is baked into the build at `next build` time, so `npm run test:e2e` and `npm run test:screens` blank it explicitly, even if it's set in `.env.local`, so those stay deterministic.
+Unlike the keys above, this one is public — it's read in the browser, not on the server, same as any map SDK key — so restrict it at MapTiler to this app's domains, and set a spend cap there too (see Deploying). Without it, the Plot page falls back to the plot-size boxes it always had. This key is baked into the build at `next build` time, so `npm run test:e2e` and `npm run test:screens` blank it explicitly, even if it's set in `.env.local`, so those stay deterministic.
 
 | Script              | Purpose                                                    |
 | ------------------- | ---------------------------------------------------------- |
@@ -73,7 +73,7 @@ The app has no accounts, so anyone who can reach a deployed copy can spend from 
 
 The plan fills the window. All controls float above it:
 
-- **Top bar:** project name and menu (house dimensions, new house, open file, restore autosave), the numbered steps Structure / Rooms / Design / 3D, undo and redo, save status, Share, Export and **Next** (on to the next step).
+- **Top bar:** project name and menu (house dimensions, new house, open or save a file, restore autosave), save status, the four places Layout / Outside / Inside / Finish, undo and redo, Versions, and **Next** (on to the next place). See ADR 0033, and ADR 0034 for the Dusk look.
 - **Left:** the toolbar, with the active tool's options beside it.
 - **Right:** the inspector, which appears only when something is selected.
 - **Bottom right:** view controls.

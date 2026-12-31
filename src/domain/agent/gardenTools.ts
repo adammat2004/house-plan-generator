@@ -11,6 +11,7 @@ import { analyzeEnvelope } from "../geometry/envelope";
 import { roundToPrecision } from "../geometry/numeric";
 import { storeyName } from "../plan/levels";
 import type { Ground, Id, Level, PlanDocument } from "../plan/types";
+import { withKnockOns } from "./knockOns";
 import { fitOn, floorSchema, m, place, round1, runAll, sideSchema, wallsFacing } from "./exteriorTools";
 import type { AgentTool, ToolOutcome } from "./types";
 
@@ -256,7 +257,7 @@ const removeGardenItem = tool({
   },
 });
 
-export const gardenTools: AgentTool[] = [addBalcony, updateElement, addToGarden, updateGardenItem, removeGardenItem];
+export const gardenTools: AgentTool[] = [withKnockOns(addBalcony), withKnockOns(updateElement), addToGarden, updateGardenItem, removeGardenItem];
 
 /** What the model sees of the garden: patios, driveways and detached garages with their ids. */
 export function gardenSummary(level: Level) {

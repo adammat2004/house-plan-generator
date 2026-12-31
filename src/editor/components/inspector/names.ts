@@ -47,7 +47,7 @@ export function friendlyName(level: Level, id: Id): string {
       if (level.rearWallId === opening.wallId) return opening.width >= GARDEN_DOOR_WIDTH ? "Garden doors" : "Back door";
       return inside ? `Outside door, ${inside}` : "Outside door";
     }
-    return a && b && a !== b ? `Door, ${a} to ${b}` : describeEntity(level, id);
+    return a && b && a !== b ? `${opening.open ? "Opening" : "Door"}, ${a} to ${b}` : describeEntity(level, id);
   }
   return describeEntity(level, id);
 }

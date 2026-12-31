@@ -27,29 +27,21 @@ export function UndoRedo({ outside = false }: { outside?: boolean }) {
   const mod = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
   return (
     <>
-      <IconButton label="Undo" shortcut={`${mod}Z`} tooltipSide="top" disabled={!canUndo} onClick={() => (outside ? editor.undoOutside() : editor.undo())} data-testid="undo">
+      <IconButton label="Undo" shortcut={`${mod}Z`} tooltipSide="bottom" disabled={!canUndo} onClick={() => (outside ? editor.undoOutside() : editor.undo())} data-testid="undo">
         <UndoIcon width={20} height={20} />
       </IconButton>
-      <IconButton label="Redo" shortcut={`${mod}⇧Z`} tooltipSide="top" disabled={!canRedo} onClick={() => (outside ? editor.redoOutside() : editor.redo())} data-testid="redo">
+      <IconButton label="Redo" shortcut={`${mod}⇧Z`} tooltipSide="bottom" disabled={!canRedo} onClick={() => (outside ? editor.redoOutside() : editor.redo())} data-testid="redo">
         <RedoIcon width={20} height={20} />
       </IconButton>
     </>
   );
 }
 
-/** The pill under the plan: history, then zoom and fit (or, over the 3D view, putting the camera back). */
+/** The pill under the plan: zoom and fit (or, over the 3D view, putting the camera back). */
 export function CanvasDock() {
   const covered = useSessionState(only3d);
-  // Phones look but don't edit, so there's nothing to undo.
-  const readOnly = useSessionState((s) => s.readOnly);
   return (
     <div className="canvas-dock floating" role="toolbar" aria-label={covered ? "3D view" : "Plan view"}>
-      {!readOnly && (
-        <>
-          <UndoRedo />
-          <span className="dock-divider" aria-hidden />
-        </>
-      )}
       {covered ? (
         <button type="button" className="btn btn-ghost dock-fit" onClick={() => aim("orbit")} data-testid="three-reset">
           <FitIcon width={18} height={18} /> Reset view

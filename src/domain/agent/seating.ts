@@ -1,9 +1,9 @@
 import { furnitureInRoom, occupy, roomContext } from "../furniture/layout";
 import { toFurniture } from "../furniture/furnish";
+import { spotFor } from "../furniture/spot";
 import { levelKeepOut } from "../geometry/stairs";
 import type { Furniture, FurnitureKind, Level, PlanDocument, Room } from "../plan/types";
 import { runAll } from "./exteriorTools";
-import { spotFor } from "./furnitureTools";
 
 /**
  * Somewhere to sit in a re-planned open plan. The rooms are furnished as

@@ -14,6 +14,7 @@ test.describe("Interior finishes and furnishing", () => {
     await page.getByTestId("concept-board").getByTestId(`concept-${plan.label}`).click();
     await page.getByTestId(`open-concept-${plan.label}`).click();
     await page.waitForTimeout(300);
+    await page.getByTestId("mode-interior").click();
     await page.getByTestId("tool-more").click();
     await page.getByTestId("clear-furniture").click();
 

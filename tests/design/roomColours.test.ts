@@ -68,10 +68,10 @@ describe("room colours", () => {
     }
   });
 
-  it("room names (ink) and sizes (ink-2) read at 4.5:1 or better on every fill", () => {
+  it("room names (plan-ink) and sizes (plan-ink-2) read at 4.5:1 or better on every fill", () => {
     for (const [type, fill] of Object.entries(ROOM_COLOUR)) {
-      expect(contrast(COLOR.ink, fill), `ink on ${type}`).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(COLOR["ink-2"], fill), `ink-2 on ${type}`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(COLOR["plan-ink"], fill), `ink on ${type}`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(COLOR["plan-ink-2"], fill), `ink-2 on ${type}`).toBeGreaterThanOrEqual(4.5);
     }
   });
 

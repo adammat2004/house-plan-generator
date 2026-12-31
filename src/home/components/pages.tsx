@@ -14,7 +14,8 @@ import { newProjectHref, useHomeUi } from "../ui";
 import { isUntouchedDraft } from "../drafts";
 import { OpenBackup } from "./OpenBackup";
 import { ProjectCard, ProjectCardSkeleton, StartDesigningButton, TemplateCard, useStartTemplate } from "./cards";
-import { HomeHero, StyleRow } from "./HomeStart";
+import { ProjectSearch } from "./HomeShell";
+import { HomeHero, OtherStarts, StyleRow } from "./HomeStart";
 import { TemplateExterior, templatePreview } from "./illustrations";
 
 const RECENT_COUNT = 4;
@@ -36,10 +37,11 @@ function useFilteredProjects(sort: Sort): { status: "loading" | "ready" | "error
   return { status, error, projects: filtered, query };
 }
 
-export function SectionHeader({ title, href, linkLabel }: { title: string; href?: string; linkLabel?: string }) {
+export function SectionHeader({ title, href, linkLabel, children }: { title: string; href?: string; linkLabel?: string; children?: ReactNode }) {
   return (
     <div className="section-header">
       <h2>{title}</h2>
+      {children}
       {href && (
         <Link href={href} className="section-link">
           {linkLabel}
@@ -118,45 +120,29 @@ export function HomeDashboard() {
     <>
       <HomeHero />
 
-      {query && (
-        <section className="home-section" aria-label="Search results">
-          <SectionHeader title="Search results" href="/projects" linkLabel="View all" />
-          <ProjectGrid limit={RECENT_COUNT} />
-        </section>
-      )}
-
       <section className="home-section" id="styles" aria-labelledby="styles-title">
-        <div className="section-header">
-          <h2 id="styles-title">Start from a style</h2>
+        <div className="section-header is-tall">
+          <h2 id="styles-title">Just the outside</h2>
+          <p>No floor plan needed. Choose a shape and size, then click a style. We put simple rooms inside, and you can change them later or leave them.</p>
         </div>
         <StyleRow />
       </section>
 
-      {showRecent && !query && (
+      {(showRecent || query) && (
         <section className="home-section" aria-label="Your houses">
-          <SectionHeader title="Your houses" href="/projects" linkLabel="View all" />
+          <SectionHeader title="Your houses" href="/projects" linkLabel="View all">
+            <ProjectSearch />
+          </SectionHeader>
           <ProjectGrid limit={RECENT_COUNT} />
         </section>
       )}
-
-      <nav className="other-starts" aria-label="Other ways to start">
-        <span>Other ways to start:</span>
-        <StartDesigningButton className="link-button" label="Pick your rooms first" />
-        <Link href={newProjectHref("scratch")} data-testid="start-scratch">
-          Draw it yourself
-        </Link>
-        <Link href={newProjectHref("dimensions")} data-testid="start-dimensions">
-          Enter your house&rsquo;s size
-        </Link>
-        <Link href={newProjectHref("import")} data-testid="start-import">
-          Open a saved file
-        </Link>
-      </nav>
 
       <section className="home-section">
         <SectionHeader title="Or start from a floor plan" href="/templates" linkLabel="Browse all" />
         <TemplateRow limit={4} />
       </section>
+
+      <OtherStarts />
     </>
   );
 }
@@ -180,8 +166,9 @@ export function AllProjectsPage() {
   const sortId = useId();
   return (
     <>
-      <PageTitle title="Projects" lead={status === "ready" ? `${count} project${count === 1 ? "" : "s"} saved in this browser` : "\u00a0"}>
+      <PageTitle title="My houses" lead={status === "ready" ? `${count} project${count === 1 ? "" : "s"} saved in this browser` : "\u00a0"}>
         <div className="sort-control">
+          <ProjectSearch />
           <label htmlFor={sortId}>Sort by</label>
           <select id={sortId} value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
             <option value="edited">Last edited</option>
@@ -253,23 +240,23 @@ const STEPS = [
   },
   {
     title: "Shape the outside",
-    text: "Exterior is the house in 3D. Choose its style, roof, walls, window frames and front door, or give one wall its own facing. Add storeys, extensions, windows, doors, porches, chimneys, dormers and balconies, and put a patio, driveway or garage in the garden. Photos and Drawings show the same house as pictures and elevations.",
+    text: "Outside is your house in 3D. Pick something from the bar at the bottom and click the wall where you want it. Style is where you choose the roof, walls, window frames and front door. Click anything on the house to change it. No floor plan needed: you can work on the outside alone.",
   },
   {
-    title: "Arrange the rooms",
-    text: "Plan is the floor plan. Go back to your rooms and get five new layouts, or open one and move its walls, doors and rooms. See it as a 2D plan, in 3D or furnished.",
+    title: "Arrange the rooms, if you want to",
+    text: "Layout is the floor plan. Pick your rooms and get five layouts, or open one and move its walls, doors and rooms. Another layout is another house, so what you added outside stays with the layout you added it to.",
   },
   {
     title: "Finish the inside",
-    text: "In Interior, pick a room to change its paint, floor and furniture, or add a photo of a room you like and build it in your house.",
+    text: "In Inside, pick a room to change its paint, floor and furniture, or add a photo of a room you like and build it in your house.",
   },
   {
     title: "Ask, keep and undo",
-    text: "Ask for any change in the chat on the left. Pick a wall or a room first and it knows what you mean by “this”. Every change can be undone. Save a version to come back to it later.",
+    text: "Ask for any change in the chat, or in the bar at the bottom of Outside. Pick a wall or a room first and it knows what you mean by “this”. Undo and redo are at the top of the screen, and Versions beside them saves the design to come back to.",
   },
   {
     title: "Take it with you",
-    text: "Export has a presentation image with the house and its plan, a PDF, CAD and 3D files, and a project file to back up or open on another computer.",
+    text: "Finish shows the plan, the house in 3D, photos and drawings. Download a presentation image there, or a PDF, CAD and 3D files, or a project file to open on another computer.",
   },
 ];
 
@@ -277,24 +264,24 @@ const PLAN_STEPS: Array<[string, string]> = [
   ["Plot", "The size of your plot, how much garden to leave and which way is north. You can skip it."],
   ["Rooms", "How many bedrooms, bathrooms and living spaces, the shape of the house, and one storey or two."],
   ["Layouts", "Five layouts drawn from your rooms, each with the house from the street and its plan."],
-  ["Edit plan", "Click a room to rename, resize or swap it. Drag walls, doors and windows. Add furniture, floors and stairs."],
-  ["Summary", "The rooms, finishes and things to check, all in one place."],
+  ["Floor plan", "Click a room to rename, resize or swap it. Drag walls, doors and windows. Add floors and stairs."],
 ];
 
 const OUTSIDE_TOOLS: Array<[string, string]> = [
-  ["Add a part", "Drag it from the bar onto the house. It shows green where it fits and red where it doesn’t, and says why. Or click it to put it in the best place."],
-  ["Move a part", "Drag it along the house. Click it to change its size or remove it in the panel on the right."],
+  ["Add something", "Pick it, and the walls that can take it glow. Click one to put it there. You can also drag it onto the house, or have a spot chosen for you."],
+  ["Change something", "Click it on the house. Its settings show on the right, with nothing else in the way. Drag it to move it."],
+  ["Look round", "The arrows beside the house turn it. Front, Back and Above go straight there. Or drag to turn it yourself. Day shows it in daylight."],
   ["Storeys", "Plus adds a floor on top with its rooms, stairs and windows. Minus takes it off."],
   ["Extension", "Pull its handles to resize it, or drag it to another wall. It can have its own roof and walls. Whatever it hides comes back when you move or remove it."],
   ["Dormer", "Goes in a hipped or gabled roof, above a wall the roof slopes down to."],
   ["Balcony", "Goes upstairs, off a bedroom where there is one, with glass doors. Take it away and the window comes back."],
   ["Garden", "Patios, driveways and garages. Pull their handles to resize them, or drag them about. The terrace and drive already there can be changed or removed too."],
-  ["Draw", "Mark a box on a wall, then choose what goes there or ask for it in words."],
+  ["Draw it", "Mark a box on a wall, then choose what goes there or ask for it in words."],
 ];
 
 const SHORTCUTS: Array<[string, string]> = [
-  ["1 2 3 4 5", "Plot, Rooms, Layouts, Edit plan, Summary"],
-  ["⇧1 ⇧2 ⇧3", "2D Plan, 3D View, Furnished"],
+  ["1 2 3 4", "Layout, Outside, Inside, Finish"],
+  ["⇧1 ⇧2 ⇧3", "Floor plan, 3D, furnished plan"],
   ["V", "Select"],
   ["U", "Furniture"],
   ["R", "Rooms"],
@@ -340,7 +327,7 @@ export function HelpPage() {
           </li>
         ))}
       </ol>
-      <Explained title="The steps in Plan" items={PLAN_STEPS} />
+      <Explained title="The pages in Layout" items={PLAN_STEPS} />
       <Explained title="Building on the outside" items={OUTSIDE_TOOLS} />
       <section className="home-section">
         <SectionHeader title="Keyboard shortcuts" />
@@ -376,7 +363,7 @@ export function SettingsPage() {
       <PageTitle title="Settings" />
       <section className="home-card settings-card">
         <h2>Profile</h2>
-        <p className="settings-lead">Your name is shown in the sidebar. It stays in this browser.</p>
+        <p className="settings-lead">Your initials show at the top of every page. It stays in this browser.</p>
         <div className="field">
           <label htmlFor={nameId}>Display name</label>
           <input

@@ -1,6 +1,7 @@
 "use client";
 
 import type { StairChanges } from "@/domain/commands";
+import { stairsOutOfHall } from "@/domain/design/moveStairs";
 import { turn } from "@/domain/furniture/geometry";
 import { staircasePlan, stairSpan, stairsLabel, stairStoreys } from "@/domain/geometry/stairs";
 import type { PlanDocument, Staircase, StairShape } from "@/domain/plan/types";
@@ -81,6 +82,11 @@ export function StairsInspector({ plan, staircase }: { plan: PlanDocument; stair
         )}
       </Section>
       <Section>
+        {stairsOutOfHall(plan)?.staircase.id === id && (
+          <Button className="btn-block" onClick={() => editor.moveStairsToHall()} data-testid="inspector-move-stairs">
+            Move to the hall
+          </Button>
+        )}
         <Button variant="danger" className="btn-block" onClick={remove} data-testid="remove-stairs">
           Remove stairs
         </Button>

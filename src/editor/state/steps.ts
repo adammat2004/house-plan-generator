@@ -1,9 +1,10 @@
 import type { PlanVariantMeta, Sizing } from "@/domain/project/schema";
-import type { DesignView, Workspace } from "./stores";
+import type { DesignView, Mode, Workspace } from "./stores";
 
 /**
- * Plan's five steps, as people see them: Plot, Rooms, Layouts, Edit plan and
- * Summary (in the code: map, requirements, explore, refine, review).
+ * The four pages of Layout, as people see them: Plot, Rooms, Layouts and
+ * Floor plan (in the code: map, requirements, explore, refine), and Finish
+ * (review), which is a place of its own in the top bar.
  * They're a view over the session's workspace and design view, not separate
  * state:
  *
@@ -20,13 +21,33 @@ import type { DesignView, Workspace } from "./stores";
  */
 export type Step = "map" | "requirements" | "explore" | "refine" | "review";
 
-export const STEPS: ReadonlyArray<{ id: Step; label: string; key: string }> = [
-  { id: "map", label: "Plot", key: "1" },
-  { id: "requirements", label: "Rooms", key: "2" },
-  { id: "explore", label: "Layouts", key: "3" },
-  { id: "refine", label: "Edit plan", key: "4" },
-  { id: "review", label: "Summary", key: "5" },
+/** Layout's pages, in the order a house comes together. */
+export const LAYOUT_PAGES: ReadonlyArray<{ id: Exclude<Step, "review">; label: string }> = [
+  { id: "map", label: "Plot" },
+  { id: "requirements", label: "Rooms" },
+  { id: "explore", label: "Layouts" },
+  { id: "refine", label: "Floor plan" },
 ];
+
+/**
+ * The app's four places, in the order most people visit them: the one row of
+ * navigation in the top bar. A view over the session's mode and workspace:
+ * Finish is the review workspace, the rest are the modes.
+ */
+export type Place = "layout" | "outside" | "inside" | "finish";
+
+export const PLACES: ReadonlyArray<{ id: Place; label: string; key: string }> = [
+  { id: "layout", label: "Layout", key: "1" },
+  { id: "outside", label: "Outside", key: "2" },
+  { id: "inside", label: "Inside", key: "3" },
+  { id: "finish", label: "Finish", key: "4" },
+];
+
+export function placeOf(session: { mode: Mode; workspace: Workspace }): Place {
+  if (session.mode === "exterior") return "outside";
+  if (session.mode === "interior") return "inside";
+  return session.workspace === "review" ? "finish" : "layout";
+}
 
 export function stepOf(session: { workspace: Workspace; designView: DesignView }): Step {
   switch (session.workspace) {

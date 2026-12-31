@@ -11,7 +11,7 @@ import { ELEMENT_LIMITS, EXTENSION_LIMITS } from "@/domain/exterior/catalog";
 import type { Ground as GardenItem, ElementKind, GroundKind, Level, NewGround, Opening } from "@/domain/plan/types";
 import { effectiveRoofPitch } from "@/domain/project/exterior";
 import type { Appearance } from "@/domain/project/schema";
-import { PLAN_THEME } from "../konva/theme";
+import { COLOR } from "@/design/tokens";
 import { buildBuildingModel } from "./buildingModel";
 import { alongWall, facePoint, isOpeningKind, nearestWall, offsetFor, OPENING_SIZE, outsideAxes, outwardOf, STEP, wallAngle, type OpeningSize, type PartKind, type Spot } from "./elementPlacement";
 import { extensionFrame, extensionPoint, handledExtension, houseAxes, movedTo, nearEdge, newExtensionWidth, resized, type Grip, type Handled, type Travel } from "./extensionDrag";
@@ -71,6 +71,8 @@ export interface ViewerState {
   selectedPart?: ViewerPick | null;
   /** In Exterior: a drag on a wall marks out a rectangle on it, instead of turning the view. */
   drawing?: boolean;
+  /** In Exterior: something new is waiting to be put down. These walls can take it, and are lit up; a click says where. */
+  placing?: { walls: readonly Id[] } | null;
   /** Why the extension being pulled can't go further, in words; the plan shows the last place it could. */
   problem?: string | null;
 }
@@ -128,6 +130,9 @@ export interface ViewerHandlers {
   tryGround?(id: Id, changes: GroundChanges): void;
   copyGround?(id: Id): void;
   removeGround?(id: Id): void;
+  /** While something new waits to be put down: the pointer is over this point of the page, or clicked there. */
+  placeOver?(clientX: number, clientY: number): void;
+  placeAt?(clientX: number, clientY: number): void;
   /** A rectangle was marked out on a wall while drawing. */
   drawn?(sketch: Sketch): void;
 }
@@ -188,13 +193,16 @@ interface ExtensionDrag {
   holder: HTMLElement;
 }
 
-const OK_COLOUR = PLAN_THEME.accent;
+/** The apricot glow on whatever can take what's in hand. */
+const OK_COLOUR = COLOR.accent;
 const BAD_COLOUR = "#c2462f";
 const UP = new THREE.Vector3(0, 1, 0);
 
 const isGround = (kind: string): kind is GroundKind => (GROUND_KINDS as readonly string[]).includes(kind);
 
 const EYE = 1.6;
+/** How long the camera takes to walk round to another side, ms. */
+const GLIDE = 420;
 const DAY_ROOMS: ReadonlySet<RoomType> = new Set(["living", "kitchen", "kitchen_dining", "dining", "office"]);
 
 export class HouseViewer {
@@ -229,6 +237,13 @@ export class HouseViewer {
   /** The extension each of its walls and openings is part of. */
   private extensionOf = new Map<Id, Id>();
   private readonly outline = new THREE.Box3Helper(new THREE.Box3(), OK_COLOUR);
+  /** The walls lit up while something new waits to be put on one. */
+  private readonly targets = new THREE.Group();
+  private readonly targetMaterial = new THREE.MeshBasicMaterial({ color: OK_COLOUR, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide });
+  /** A pale edge round each, so they stand out from a wall of any colour. */
+  private readonly targetEdge = new THREE.LineBasicMaterial({ color: "#ffffff" });
+  /** The camera on its way round to somewhere, and what to do once it's there. */
+  private glide: { from: THREE.Spherical; to: THREE.Spherical; at: THREE.Vector3; target: THREE.Vector3; start: number } | null = null;
   private readonly ghost = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: OK_COLOUR, transparent: true, opacity: 0.35, depthWrite: false }));
 
   constructor(private readonly container: HTMLElement, handlers: ViewerHandlers) {
@@ -267,7 +282,11 @@ export class HouseViewer {
     this.ghost.visible = false;
     this.ghost.renderOrder = 2;
     this.ghost.userData.noOcclusion = true;
-    this.scene.add(this.outline, this.ghost);
+    this.targets.userData.noOcclusion = true;
+    this.targets.renderOrder = 1;
+    this.scene.add(this.outline, this.ghost, this.targets);
+    // Trees in the way of what's being worked on stand aside for each new view of it.
+    this.controls.addEventListener("end", () => this.state?.editParts && this.showTrees());
     this.overlay = new ExtensionOverlay({
       grab: (grip, e, from) => this.grabExtension(grip, e, from),
       nudge: (along, out) => this.nudgeExtension(along, out),
@@ -283,6 +302,7 @@ export class HouseViewer {
     el.addEventListener("pointermove", this.pointerMove);
     el.addEventListener("pointerup", this.pointerUp);
     el.addEventListener("pointercancel", this.pointerCancel);
+    el.addEventListener("pointerleave", this.pointerLeave);
     el.addEventListener("wheel", this.wheel, { passive: false });
     el.addEventListener("keydown", this.keyDown);
     el.addEventListener("keyup", this.keyUp);
@@ -305,12 +325,17 @@ export class HouseViewer {
     if (rebuilt || prev.lighting !== state.lighting || prev.shadows !== state.shadows || prev.sunAzimuth !== state.sunAzimuth || prev.north !== state.north || prev.sky !== state.sky) this.light();
     if (rebuilt || prev.selectedRoomId !== state.selectedRoomId) this.highlight();
     if (rebuilt || prev.selectedPart?.id !== state.selectedPart?.id || prev.selectedPart?.kind !== state.selectedPart?.kind || prev.editParts !== state.editParts) this.showOutline();
+    if (rebuilt || prev.placing !== state.placing) {
+      this.showTargets();
+      this.showTrees();
+    }
     this.held.frames = 0;
     if (prev?.problem !== state.problem) this.overlay.problem(state.problem ?? null);
     if (this.extensionDrag && !(state.editParts && (state.selectedPart?.kind === "extension" || state.selectedPart?.kind === "ground"))) this.endExtensionDrag(false);
     if (!state.editParts && this.partDrag) this.cancelPartDrag();
     if ((!state.editParts || !state.drawing) && this.sketch) this.endSketch();
-    if (prev?.drawing !== state.drawing) this.renderer.domElement.style.cursor = state.drawing ? "crosshair" : "";
+    if (prev?.placing && !state.placing) this.endPreview();
+    if (prev?.drawing !== state.drawing || prev?.placing !== state.placing) this.renderer.domElement.style.cursor = state.drawing || state.placing ? "crosshair" : "";
   }
 
   setActive(active: boolean) {
@@ -321,11 +346,11 @@ export class HouseViewer {
   }
 
   /** Widths covered by panels on the left and right; the view is centred in what's left. */
-  private insets = { left: 0, right: 0 };
+  private insets = { left: 0, right: 0, top: 0, bottom: 0 };
 
-  setInsets(left: number, right: number) {
-    if (left === this.insets.left && right === this.insets.right) return;
-    this.insets = { left, right };
+  setInsets(left: number, right: number, top = 0, bottom = 0) {
+    if (left === this.insets.left && right === this.insets.right && top === this.insets.top && bottom === this.insets.bottom) return;
+    this.insets = { left, right, top, bottom };
     this.resize();
   }
 
@@ -336,9 +361,10 @@ export class HouseViewer {
     this.held.frames = 0;
     this.labelRenderer.setSize(w, h);
     this.camera.aspect = w / h;
-    // Shift the picture left by half the covered width so the house sits in the visible part.
+    // Shift the picture left by half the covered width, and up by half the covered height, so the house sits in the visible part.
     const shift = Math.max(-w / 4, Math.min((this.insets.right - this.insets.left) / 2, w / 4));
-    if (shift !== 0) this.camera.setViewOffset(w, h, shift, 0, w, h);
+    const lift = Math.max(-h / 4, Math.min((this.insets.bottom - this.insets.top) / 2, h / 4));
+    if (shift !== 0 || lift !== 0) this.camera.setViewOffset(w, h, shift, lift, w, h);
     else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
   }
@@ -443,7 +469,7 @@ export class HouseViewer {
     const extension = pick?.kind === "extension" ? extensionById(this.state!.plan.levels[0], pick.id) : undefined;
     const garden = pick?.kind === "ground" ? this.state!.plan.levels[0].grounds?.[pick.id] : undefined;
     // Trees step out of the way of what's being worked on.
-    this.showTrees(!extension && !garden);
+    this.showTrees();
     const handled = extension ? handledExtension(extension) : garden ? handledGround(this.state!.plan.levels[0], garden) : null;
     this.overlay.show(handled, handled ? this.roofTopOf(handled.id) : 0);
     if (!box.isEmpty()) box.expandByScalar(0.04);
@@ -451,19 +477,54 @@ export class HouseViewer {
     this.outline.visible = !box.isEmpty();
   }
 
-  /** Trees stand aside for the extension being worked on, and for a square-on view of the house they'd hide. */
-  private showTrees(any = true) {
-    const square = this.mode === "front" || this.mode === "back" || this.mode === "side";
+  /**
+   * Trees all stand aside for the extension or part of the garden being worked
+   * on; those between the camera and the house do for a square-on view of it,
+   * and while something on it is picked or waiting to be put there.
+   */
+  private showTrees() {
+    const kind = this.state?.editParts ? this.state.selectedPart?.kind : undefined;
+    const any = kind !== "extension" && kind !== "ground";
+    const clear = this.mode === "front" || this.mode === "back" || this.mode === "side" || !!kind || !!this.state?.placing;
     const { o, c } = this.frame();
-    // Which way the view comes from, along whichever of the house's directions it's square to.
-    const from = this.camera.position.clone().sub(c);
-    const alongZ = Math.abs(from.z) > Math.abs(from.x);
+    // Which way the view comes from, and half the width of the house seen that way.
+    const from = this.camera.position.clone().sub(c).setY(0).normalize();
+    const half = (Math.abs(from.z) * (o.maxX - o.minX) + Math.abs(from.x) * (o.maxY - o.minY)) / 2 + 1;
     for (const tree of this.house.children) {
       if (!tree.userData.tree) continue;
       const { x, z } = tree.position;
-      const between = alongZ ? (z - c.z) * from.z > 0 && x > o.minX - 1 && x < o.maxX + 1 : (x - c.x) * from.x > 0 && z > -o.maxY - 1 && z < -o.minY + 1;
-      tree.visible = any && !(square && between);
+      const [dx, dz] = [x - c.x, z - c.z];
+      const between = dx * from.x + dz * from.z > 0 && Math.abs(dx * from.z - dz * from.x) < half;
+      tree.visible = any && !(clear && between);
     }
+  }
+
+  /** Lights up the walls that can take what's waiting to be put on one. */
+  private showTargets() {
+    for (const child of [...this.targets.children]) {
+      this.targets.remove(child);
+      child.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+    }
+    this.held.frames = 0;
+    if (!this.state?.placing) return;
+    for (const id of this.state.placing.walls) {
+      const at = this.wallAxis(id);
+      if (!at) continue;
+      const { axis, level } = at;
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(axis.length, axis.wall.height), this.targetMaterial);
+      const out = outwardOf(axis);
+      const face = facePoint(axis, axis.length / 2);
+      mesh.position.set(face.x + out.x * 0.05, level.elevation + axis.wall.height / 2, -(face.y + out.y * 0.05));
+      mesh.rotation.y = wallAngle(axis);
+      mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), this.targetEdge));
+      this.targets.add(mesh);
+    }
+  }
+
+  private wallAxis(wallId: Id): { axis: WallAxis; level: Level } | null {
+    const level = this.state?.plan.levels.find((l) => l.walls[wallId]);
+    const axis = level ? outsideAxes(level).get(wallId) : undefined;
+    return level && axis ? { axis, level } : null;
   }
 
   /** The highest point of an extension's, wing's or detached garage's own roof. */
@@ -496,7 +557,7 @@ export class HouseViewer {
       const material = mesh.material as THREE.MeshStandardMaterial;
       // Standing in it there's no telling it apart to do, and the tint would spoil its floor.
       const selected = mesh.userData.roomId === id && this.mode !== "interior" && this.mode !== "walk";
-      material.emissive.set(selected ? PLAN_THEME.accent : "#000000");
+      material.emissive.set(selected ? COLOR.accent : "#000000");
       material.emissiveIntensity = selected ? 0.35 : 0;
     }
   }
@@ -552,7 +613,20 @@ export class HouseViewer {
       // Square on to one face of the house, a little above eye height, far enough back to see it whole.
       const rear = this.rearSide();
       const back = { north: [0, 1], south: [0, -1], east: [1, 0], west: [-1, 0] }[rear];
-      const dir = mode === "back" ? back : mode === "front" ? [-back[0], -back[1]] : [back[1], -back[0]];
+      return this.squarePose(mode === "back" ? back : mode === "front" ? [-back[0], -back[1]] : [back[1], -back[0]]);
+    }
+    if (mode === "exterior") {
+      // From the garden, across the rear corner.
+      const rear = this.rearSide();
+      const dir = { north: [0.45, 1], south: [-0.45, -1], east: [1, -0.45], west: [-1, 0.45] }[rear];
+      return { position: new THREE.Vector3(c.x + dir[0] * size * 1.7, 3.2 + extra * 0.6, c.z - dir[1] * size * 1.7), target: new THREE.Vector3(c.x, 1.2 + extra / 2, c.z) };
+    }
+    return { position: new THREE.Vector3(c.x + size * 0.85, size * 1.05 + extra * 0.6, c.z + size * 1.25), target: new THREE.Vector3(c.x, 0.6 + extra / 2, c.z) };
+  }
+
+  /** Square on to the house from this side of it (a plan direction). */
+  private squarePose(dir: number[]): { position: THREE.Vector3; target: THREE.Vector3 } {
+    const { o, c, size, extra } = this.frame();
       // High enough to see over a front hedge, low enough to read as standing in the street,
       // and far enough back that the whole face, roof and all, fits the view however narrow it is.
       const across = dir[0] !== 0 ? o.maxY - o.minY : o.maxX - o.minX;
@@ -566,20 +640,76 @@ export class HouseViewer {
         position: new THREE.Vector3(c.x + dir[0] * distance, size * 0.24 + extra * 0.6, c.z - dir[1] * distance),
         target: new THREE.Vector3(c.x, 1.2 + extra / 2, c.z),
       };
-    }
-    if (mode === "exterior") {
-      // From the garden, across the rear corner.
-      const rear = this.rearSide();
-      const dir = { north: [0.45, 1], south: [-0.45, -1], east: [1, -0.45], west: [-1, 0.45] }[rear];
-      return { position: new THREE.Vector3(c.x + dir[0] * size * 1.7, 3.2 + extra * 0.6, c.z - dir[1] * size * 1.7), target: new THREE.Vector3(c.x, 1.2 + extra / 2, c.z) };
-    }
-    return { position: new THREE.Vector3(c.x + size * 0.85, size * 1.05 + extra * 0.6, c.z + size * 1.25), target: new THREE.Vector3(c.x, 0.6 + extra / 2, c.z) };
+  }
+
+  /** Further back from a view of the whole house by as much as the bars over and under it cover, so it fits between them. */
+  private clearOfBars({ position, target }: { position: THREE.Vector3; target: THREE.Vector3 }) {
+    const h = Math.max(this.container.clientHeight, 1);
+    const k = Math.min(h / Math.max(h - this.insets.top - this.insets.bottom, h / 2), 1.6);
+    return { position: position.clone().sub(target).multiplyScalar(k).add(target), target };
+  }
+
+  /** Walks the camera round to look at `target` from `position`: at once for anyone who'd rather nothing moved. */
+  private glideTo(position: THREE.Vector3, target: THREE.Vector3) {
+    const from = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(this.controls.target));
+    const to = new THREE.Spherical().setFromVector3(position.clone().sub(target));
+    // The short way round.
+    to.theta = from.theta + THREE.MathUtils.euclideanModulo(to.theta - from.theta + Math.PI, Math.PI * 2) - Math.PI;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    this.glide = { from, to, at: this.controls.target.clone(), target: target.clone(), start: still ? -Infinity : performance.now() };
+    this.stepGlide(performance.now());
+  }
+
+  private stepGlide(now: number) {
+    const g = this.glide;
+    if (!g) return;
+    const t = Math.min((now - g.start) / GLIDE, 1);
+    const k = 1 - (1 - t) ** 3;
+    const mix = (a: number, b: number) => a + (b - a) * k;
+    this.controls.target.lerpVectors(g.at, g.target, k);
+    this.camera.position.setFromSpherical(new THREE.Spherical(mix(g.from.radius, g.to.radius), mix(g.from.phi, g.to.phi), mix(g.from.theta, g.to.theta))).add(this.controls.target);
+    if (t < 1) return;
+    this.glide = null;
+    this.showTrees();
+  }
+
+  /** Turns the view a quarter of the way round the house: 1 to see the side on the right, -1 the left. */
+  turn(way: 1 | -1) {
+    // Pressed again on the way, it goes on from where it was heading.
+    const target = this.glide?.target.clone() ?? this.controls.target.clone();
+    const heading = this.glide?.to.clone() ?? new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(target));
+    heading.theta += (way * Math.PI) / 2;
+    this.glideTo(new THREE.Vector3().setFromSpherical(heading).add(target), target);
+  }
+
+  /** Whether the view looks at the outside of a wall, near enough to click on it. */
+  private faces(wallId: Id): boolean {
+    const at = this.wallAxis(wallId);
+    if (!at) return false;
+    const out = outwardOf(at.axis);
+    const from = this.camera.position.clone().sub(this.controls.target).setY(0).normalize();
+    return from.x * out.x - from.z * out.y > 0.35;
+  }
+
+  /** Goes round to the first of these walls, unless one is in view already. */
+  faceWalls(walls: readonly Id[]) {
+    if (!walls.length || walls.some((id) => this.faces(id))) return;
+    const at = this.wallAxis(walls[0]);
+    if (!at) return;
+    const out = outwardOf(at.axis);
+    const { position, target } = this.clearOfBars(this.squarePose([out.x, out.y]));
+    // From a little to one side and above, where what stands out from a wall shows.
+    const from = position.sub(target).applyAxisAngle(UP, 0.35);
+    from.y += from.length() * 0.18;
+    this.glideTo(from.add(target), target);
   }
 
   setCamera(mode: CameraMode, roomId?: Id | null) {
     this.mode = mode;
+    this.glide = null;
     // Wider lens inside, as a person would see the room.
-    const { position, target, fov } = this.pose(mode === "pan" ? "orbit" : mode, roomId);
+    const { fov, ...pose } = this.pose(mode === "pan" ? "orbit" : mode, roomId);
+    const { position, target } = mode === "interior" || mode === "walk" ? pose : this.clearOfBars(pose);
     this.camera.fov = mode === "interior" ? Math.max(48, Math.min(68, fov ?? 68)) : mode === "walk" ? 68 : 45;
     this.camera.updateProjectionMatrix();
     this.camera.position.copy(position);
@@ -600,7 +730,7 @@ export class HouseViewer {
     };
     this.controls.minDistance = inside ? 0 : 2;
     this.controls.maxDistance = 120;
-    this.showTrees(this.state?.selectedPart?.kind !== "extension" && this.state?.selectedPart?.kind !== "ground");
+    this.showTrees();
     this.camera.lookAt(target);
     if (mode === "walk") {
       const d = target.clone().sub(position);
@@ -696,6 +826,8 @@ export class HouseViewer {
   // ── Input ────────────────────────────────────────────────────────────
   private pointerDown = (e: PointerEvent) => {
     this.down = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    this.glide = null;
+    if (this.state?.placing) return;
     if (this.mode === "walk") this.renderer.domElement.setPointerCapture(e.pointerId);
     else if (this.state?.editParts && e.button === 0 && !this.partDrag && !this.openingDrag && !this.extensionDrag) {
       if (this.state.drawing) this.startSketch(e);
@@ -722,6 +854,10 @@ export class HouseViewer {
       if (!drag.moved && Math.hypot(e.clientX - drag.start.x, e.clientY - drag.start.y) <= 4) return;
       drag.moved = true;
       this.dragPart(e);
+      return;
+    }
+    if (this.state?.placing) {
+      if (e.buttons === 0) this.handlers.placeOver?.(e.clientX, e.clientY);
       return;
     }
     if (this.state?.editParts && !this.state.drawing && this.mode !== "walk" && e.buttons === 0) {
@@ -770,6 +906,7 @@ export class HouseViewer {
       return;
     }
     if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
+    if (this.state?.placing) return this.handlers.placeAt?.(e.clientX, e.clientY);
     const ray = this.rayAt(e.clientX, e.clientY);
     if (this.state?.editParts) {
       this.pickOutside(ray);
@@ -820,6 +957,10 @@ export class HouseViewer {
     const over = openWingsOf(this.state?.plan.levels ?? []).find(({ level, wing: { rect: r } }) => p.y > level.elevation + 1 && p.x >= r.minX && p.x <= r.maxX && -p.z >= r.minY && -p.z <= r.maxY);
     return over?.wing.wallId ?? null;
   }
+
+  private pointerLeave = () => {
+    if (this.state?.placing) this.endPreview();
+  };
 
   private pointerCancel = () => {
     this.down = null;
@@ -1462,6 +1603,7 @@ export class HouseViewer {
   /** A point on the page where a porch, chimney or dormer shows and can be grabbed; null if it can't be seen. For tests. */
   /** Puts the camera at `eye` looking at `at`, both in plan metres (x, y) and height (z): for tests and close-up screenshots. */
   lookFrom(eye: { x: number; y: number; z: number }, at: { x: number; y: number; z: number }) {
+    this.glide = null;
     this.camera.position.set(eye.x, eye.z, -eye.y);
     this.controls.target.set(at.x, at.z, -at.y);
     this.controls.update();
@@ -1580,7 +1722,10 @@ export class HouseViewer {
       p.z = Math.max(-(o.maxY + 8), Math.min(-(o.minY - 8), p.z));
       p.y = EYE;
       this.camera.rotation.set(this.walk.pitch, this.walk.yaw, 0, "YXZ");
-    } else this.controls.update();
+    } else {
+      this.stepGlide(now);
+      this.controls.update();
+    }
     if (this.revealing) {
       this.revealing = false;
       this.showHandles();
@@ -1636,6 +1781,7 @@ export class HouseViewer {
   snapshot(): string {
     // Handles and measurements are for editing, not for the picture.
     const { visible } = this.overlay.group;
+    this.targets.visible = false;
     const trees = visible ? this.house.children.filter((o) => o.userData.tree && !o.visible) : [];
     this.overlay.group.visible = false;
     for (const t of trees) t.visible = true;
@@ -1644,6 +1790,7 @@ export class HouseViewer {
     if (this.room && this.look && !this.look.failed && this.textures.detail && !this.look.settled) this.look.expose(this.scene, this.camera, undefined, false);
     for (const t of trees) t.visible = false;
     this.overlay.group.visible = visible;
+    this.targets.visible = true;
     return this.renderer.domElement.toDataURL("image/png");
   }
 
@@ -1672,6 +1819,7 @@ export class HouseViewer {
     el.removeEventListener("pointermove", this.pointerMove);
     el.removeEventListener("pointerup", this.pointerUp);
     el.removeEventListener("pointercancel", this.pointerCancel);
+    el.removeEventListener("pointerleave", this.pointerLeave);
     el.removeEventListener("wheel", this.wheel);
     el.removeEventListener("keydown", this.keyDown);
     el.removeEventListener("keyup", this.keyUp);
@@ -1679,6 +1827,9 @@ export class HouseViewer {
     window.removeEventListener("keydown", this.escapeDrag, true);
     this.overlay.dispose();
     this.outline.dispose();
+    this.targets.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+    this.targetMaterial.dispose();
+    this.targetEdge.dispose();
     this.ghost.geometry.dispose();
     (this.ghost.material as THREE.Material).dispose();
     for (const old of [...this.stale.splice(0), this.house]) clearGroup(old, this.textures);

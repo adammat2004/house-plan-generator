@@ -38,8 +38,8 @@ export function HouseInspector({ level }: { level: Level }) {
     <InspectorFrame title={upper ? level.name : "House"} summary={`${shape}${sizeText(info.width, info.depth, 3)} outside`}>
       <Section>
         <div className="field-row">
-          <NumberField label="Width" value={info.width} testId="house-width" onCommit={(width) => run({ type: "resizeFootprint", width, ...levelId })} />
-          <NumberField label="Depth" value={info.depth} testId="house-depth" onCommit={(depth) => run({ type: "resizeFootprint", depth, ...levelId })} />
+          <NumberField label="Width" value={info.width} testId="house-width" onCommit={(width) => run({ type: "resizeFootprint", openingsGiveWay: true, width, ...levelId })} />
+          <NumberField label="Depth" value={info.depth} testId="house-depth" onCommit={(depth) => run({ type: "resizeFootprint", openingsGiveWay: true, depth, ...levelId })} />
         </div>
         <p className="field-hint">
           {upper

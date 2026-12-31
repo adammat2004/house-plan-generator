@@ -69,9 +69,9 @@ select {
 
 .start-failed h1 {
   margin: var(--space-4) 0 0;
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: var(--fs-display-m);
-  font-weight: 400;
+  font-weight: 600;
   line-height: 1.1;
 }
 
@@ -88,6 +88,7 @@ select {
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
+  background: var(--canvas);
 }
 
 /* ── Top bar ───────────────────────────────────────────────────────────── */
@@ -98,9 +99,16 @@ select {
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 16px;
-  padding: 0 24px 0 20px;
-  background: var(--bg);
-  border-bottom: 1px solid var(--line);
+  padding: 0 var(--space-5);
+}
+
+/* Each part of the bar is a pill floating over the house or the plan. */
+.top-bar-start,
+.top-history {
+  padding: var(--space-1);
+  border-radius: var(--r-pill);
+  background: var(--glass);
+  box-shadow: var(--shadow-2);
 }
 
 .top-bar-start,
@@ -109,6 +117,12 @@ select {
   align-items: center;
   gap: 4px;
   min-width: 0;
+}
+
+.top-bar-start {
+  justify-self: start;
+  max-width: 100%;
+  padding-right: var(--space-4);
 }
 
 .top-bar-end {
@@ -172,89 +186,6 @@ select {
   color: var(--ink);
 }
 
-/* The four steps. The current one is a white pill; done steps get a tick. */
-.stepper ol {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.stepper li {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-
-.stepper li + li::before {
-  content: "";
-  width: 16px;
-  height: 1px;
-  background: var(--line-strong);
-}
-
-.stepper button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 36px;
-  padding: 0 var(--space-3) 0 var(--space-2);
-  border: 1px solid transparent;
-  border-radius: var(--r-pill);
-  background: none;
-  color: var(--ink-3);
-  font-size: var(--fs-body);
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.stepper button:hover:not([aria-disabled="true"]):not(.is-current) {
-  color: var(--ink);
-}
-
-.stepper button.is-done {
-  color: var(--ink-2);
-}
-
-.stepper button.is-current {
-  border-color: var(--line);
-  background: var(--surface);
-  color: var(--ink);
-  box-shadow: var(--shadow-1);
-}
-
-.stepper button[aria-disabled="true"] {
-  color: var(--ink-disabled);
-  cursor: default;
-}
-
-.stepper .step-number {
-  display: inline-grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border: 1.5px solid currentColor;
-  border-radius: 50%;
-  font-size: var(--fs-caption);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.stepper .is-current .step-number {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: var(--on-brand);
-}
-
-.stepper .is-done .step-number {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--on-brand);
-}
-
 /* First in the tab order; shows only when focused. */
 .skip-link {
   position: absolute;
@@ -285,13 +216,6 @@ main:focus {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-
-.top-bar-divider {
-  width: 1px;
-  height: 30px;
-  margin: 0 18px 0 14px;
-  background: var(--line);
 }
 
 .save-status {
@@ -405,10 +329,11 @@ main:focus {
   min-height: 32px;
   padding: 0 var(--space-3);
   border: 1px solid var(--line-strong);
-  border-radius: var(--r-md);
+  border-radius: var(--r-pill);
   background: var(--surface);
   color: var(--ink);
-  font-weight: 500;
+  font-family: var(--font-display);
+  font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
@@ -664,7 +589,7 @@ main:focus {
 }
 
 .segmented button.is-active {
-  background: var(--surface);
+  background: var(--line-strong);
   color: var(--ink);
   font-weight: 600;
   box-shadow: var(--shadow-1);
@@ -972,6 +897,21 @@ input[role="switch"]:checked::before {
   flex-direction: column;
   gap: 8px;
   padding: 12px 14px;
+}
+
+/* A drawing tool's sizes take the plan pill's row while it's in use: any lower and they cover the walls being drawn on. */
+.tool-options:not(.furniture-catalog) {
+  flex-direction: row;
+  gap: var(--space-4);
+  padding: 6px 14px;
+}
+
+.canvas-area:has(.tool-options:not(.furniture-catalog)) .plan-pill {
+  visibility: hidden;
+}
+
+.canvas-area .left-stack:has(> .tool-options:not(.furniture-catalog)) {
+  top: 28px;
 }
 
 .field.field-compact {
@@ -1977,7 +1917,7 @@ input.has-error {
   width: 80px;
   height: 52px;
   border-radius: var(--r-sm);
-  background: var(--canvas);
+  background: var(--paper);
 }
 
 /* ── Shared panel pieces ───────────────────────────────────────────────── */
@@ -2105,9 +2045,9 @@ input.has-error {
 
 .board-header h1 {
   margin: 0;
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: var(--fs-display-l);
-  font-weight: 400;
+  font-weight: 600;
   letter-spacing: -0.01em;
 }
 
@@ -2138,7 +2078,7 @@ input.has-error {
 }
 
 .concept-label text {
-  fill: var(--ink);
+  fill: var(--plan-ink);
   font-family: var(--font-sans);
 }
 
@@ -2200,7 +2140,6 @@ input.has-error {
   border-radius: var(--r-md);
 }
 
-
 /* ── Layouts (step 2) ──────────────────────────────────────────────────── */
 /* A page, not a board: the sets of layouts in a scrolling column, the chosen one in the panel beside it. */
 .layouts-page {
@@ -2228,9 +2167,9 @@ input.has-error {
 
 .layouts-header h1 {
   margin: 0 0 6px;
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: var(--fs-display-m);
-  font-weight: 400;
+  font-weight: 600;
   line-height: 1.1;
   letter-spacing: -0.01em;
 }
@@ -2457,9 +2396,9 @@ input.has-error {
 }
 
 .layout-title {
-  font-family: var(--font-serif-text);
+  font-family: var(--font-display);
   font-size: var(--fs-title);
-  font-weight: 400;
+  font-weight: 600;
 }
 
 .layout-rename {
@@ -2562,9 +2501,9 @@ input.has-error {
 .layouts-empty h2 {
   margin: var(--space-2) 0 0;
   color: var(--ink);
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: var(--fs-display-s);
-  font-weight: 400;
+  font-weight: 600;
 }
 
 .layouts-empty p {
@@ -2610,9 +2549,9 @@ input.has-error {
 
 .concept-detail-header h2 {
   margin: 4px 0 0;
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: var(--fs-display-s);
-  font-weight: 400;
+  font-weight: 600;
   line-height: 1.15;
 }
 
@@ -3135,7 +3074,6 @@ button.action-row:hover:not(:disabled),
   font-variant-numeric: tabular-nums;
 }
 
-
 .ai-examples {
   display: flex;
   flex-direction: column;
@@ -3207,7 +3145,7 @@ button.action-row:hover:not(:disabled),
   width: 100%;
   height: 150px;
   border-radius: var(--r-md);
-  background: var(--canvas);
+  background: var(--paper);
 }
 
 .proposal-actions {
@@ -3810,9 +3748,9 @@ button.action-row:hover:not(:disabled),
 
 .present-header h2 {
   margin: 0;
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: var(--fs-display-s);
-  font-weight: 400;
+  font-weight: 600;
   line-height: 1.15;
 }
 
@@ -4290,13 +4228,13 @@ button.action-row:hover:not(:disabled),
   align-items: center;
   gap: 12px;
   margin-top: 10px;
-  color: var(--bg);
+  color: var(--ink);
   font-size: var(--fs-small);
 }
 
 .lightbox figcaption span {
   flex: 1;
-  color: color-mix(in srgb, var(--bg) 70%, transparent);
+  color: var(--ink-2);
 }
 
 .lightbox .lightbox-prev,
@@ -4370,9 +4308,9 @@ button.action-row:hover:not(:disabled),
 
 .rooms-title {
   margin: 0 0 var(--space-2);
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: var(--fs-display-m);
-  font-weight: 400;
+  font-weight: 600;
   line-height: 1.1;
   letter-spacing: -0.01em;
 }
@@ -4514,19 +4452,19 @@ button.action-row:hover:not(:disabled),
 }
 
 .placement-marker rect {
-  stroke: var(--ink);
+  stroke: var(--plan-ink);
   stroke-width: 0.05;
 }
 
 .placement-marker text {
-  fill: var(--ink);
+  fill: var(--plan-ink);
   font-family: var(--font-sans);
   font-weight: 700;
   pointer-events: none;
 }
 
 .placement-link {
-  stroke: var(--ink-2);
+  stroke: var(--plan-ink-2);
   stroke-width: 0.05;
   stroke-dasharray: 0.15 0.12;
   pointer-events: none;
@@ -4537,13 +4475,13 @@ button.action-row:hover:not(:disabled),
 }
 
 .placement-clear circle {
-  fill: var(--surface);
-  stroke: var(--ink-2);
+  fill: var(--brand);
+  stroke: var(--plan-ink-2);
   stroke-width: 0.04;
 }
 
 .placement-clear path {
-  stroke: var(--ink);
+  stroke: var(--plan-ink);
   stroke-width: 0.05;
   stroke-linecap: round;
 }
@@ -5087,9 +5025,9 @@ button.action-row:hover:not(:disabled),
 .studio-tile {
   position: relative;
   min-width: 0;
-  border: 1px solid color-mix(in srgb, var(--tile) 70%, var(--ink) 8%);
+  border: 1px solid color-mix(in srgb, var(--tile) 34%, transparent);
   border-radius: var(--r-md);
-  background: color-mix(in srgb, var(--tile) 55%, var(--surface));
+  background: color-mix(in srgb, var(--tile) 14%, var(--surface));
   cursor: grab;
   transition:
     box-shadow var(--dur-fast) var(--ease-out),
@@ -5504,42 +5442,6 @@ button.action-row:hover:not(:disabled),
   }
 }
 
-/* ── Phones and narrow windows (under 1024px) ──────────────────────────────
- * Width alone picks this layout; only touch-only phones are also read-only
- * (shell/phone.ts). Rooms and Layouts become one column, and panels dock
- * along the bottom so the plan keeps the width.
- */
-.compact-stepper {
-  display: none;
-}
-
-.compact-step {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 36px;
-  padding: 0 var(--space-3);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-pill);
-  background: var(--surface);
-  font-size: var(--fs-small);
-  white-space: nowrap;
-}
-
-.compact-step strong {
-  font-weight: 600;
-}
-
-.compact-stepper .menu-panel {
-  left: 50%;
-  min-width: 200px;
-  transform: translateX(-50%);
-}
-
-.compact-stepper [aria-current="step"] {
-  font-weight: 600;
-}
-
 .read-only-note {
   top: var(--space-3);
   right: var(--space-3);
@@ -5587,25 +5489,9 @@ button.action-row:hover:not(:disabled),
     flex: 0 0 auto;
   }
 
-  .top-bar-divider,
   .save-status,
-  .project-title,
-  .stepper,
-  .export-menu .btn > svg:last-child {
+  .project-title {
     display: none;
-  }
-
-  .compact-stepper {
-    display: block;
-  }
-
-  .export-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 
   /* Rooms: the plan on top, the list below, the summary and Generate pinned to the bottom. */
@@ -5820,7 +5706,6 @@ button.action-row:hover:not(:disabled),
   }
 }
 
-
 /* ── Assistant dock (every step but Refine) ────────────────────────────── */
 /* Anchored to a bottom corner above the step's own panels, on the side they leave free. */
 .right-stack.ai-dock {
@@ -5927,7 +5812,7 @@ button.action-row:hover:not(:disabled),
   inset: 0;
   z-index: 1;
   overflow: auto;
-  padding: 140px var(--space-4) var(--space-4);
+  padding: var(--gutter);
   background: var(--canvas);
 }
 
@@ -6066,9 +5951,9 @@ button.action-row:hover:not(:disabled),
 
 .describe h1 {
   margin: var(--space-4) 0 0;
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: var(--fs-display-m);
-  font-weight: 400;
+  font-weight: 600;
   line-height: 1.1;
 }
 

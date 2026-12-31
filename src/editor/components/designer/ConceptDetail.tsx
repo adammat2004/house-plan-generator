@@ -216,7 +216,7 @@ export function ConceptDetail({ concept }: { concept: Concept }) {
       </div>
       <footer className="concept-detail-footer">
         <button type="button" className="btn btn-primary btn-block btn-lg" onClick={() => openConcept(concept.meta.id)} data-testid={`open-concept-${concept.meta.label}`}>
-          Refine this layout <ArrowRightIcon width={16} height={16} />
+          Use this layout <ArrowRightIcon width={16} height={16} />
         </button>
         {phone && <SendToComputer planId={concept.meta.id} className="btn btn-secondary btn-block btn-md" />}
       </footer>

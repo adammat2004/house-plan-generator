@@ -31,7 +31,7 @@ test("picks rooms and compares layouts on a phone, then sends one to a computer"
   // Rooms: the plan above the list, nothing wider than the screen, counters that work by touch.
   await page.getByTestId("start-rooms").tap();
   await openRoomPicker(page);
-  await expect(page.getByTestId("compact-stepper")).toContainText("Step 2 of 5");
+  await expect(page.getByTestId("step-requirements")).toHaveAttribute("aria-current", "step");
   const preview = (await page.locator(".rooms-preview").boundingBox())!;
   const list = (await page.getByTestId("room-picker").boundingBox())!;
   expect(preview.y + preview.height).toBeLessThanOrEqual(list.y + 1);
