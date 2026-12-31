@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { assessHouse } from "@/domain/design/analysis";
-import { levelOf, storeysWord } from "@/domain/plan/levels";
+import { isBasement, levelOf, storeysWord } from "@/domain/plan/levels";
 import { DEFAULT_APPEARANCE } from "@/domain/project/schema";
 import { editor, editorStores, useDocumentState, useSessionState } from "../../state/editor";
 import { usePhoneLayout } from "../../components/shell/phone";
@@ -10,6 +10,7 @@ import { committedOrStaged } from "../../state/stores";
 import { checkPart, commitPart, copyExtension, copyGround, pickElement, pickExtension, pickGround, pickOpening, pickWall, pickWing } from "../../components/workspace/outsideParts";
 import { drawStore, setSketch } from "../../components/workspace/drawOnHouse";
 import { placeAt, placeOver, placingStore } from "../../components/workspace/placing";
+import { undergroundView } from "./buildingModel";
 import { registerViewer } from "./registry";
 import { HouseViewer, type ViewerState } from "./viewer";
 
@@ -21,13 +22,16 @@ function viewerState(): ViewerState {
   const s = editorStores.session.getState();
   const v = s.view3d;
   const d = editorStores.documents.getState();
+  const plan = (s.mode === "exterior" ? d.preview?.document : null) ?? committedOrStaged(d);
+  // The basement by itself is lifted out of the ground, garden and all left off.
+  const underground = s.mode !== "exterior" && !!v.upTo && isBasement(plan, v.upTo);
   return {
     // An option on show is shown in 3D too. Drags on the plan aren't (3D catches up when they're committed);
     // in Exterior an extension being pulled or sized is, as it goes.
-    plan: (s.mode === "exterior" ? d.preview?.document : null) ?? committedOrStaged(d),
+    plan: underground ? undergroundView(plan) : plan,
     problem: s.mode === "exterior" ? (d.preview?.issue?.message ?? null) : null,
     upTo: v.upTo,
-    display: { roof: v.display.roof, cutaway: v.display.cutaway, dimensions: v.display.dimensions, landscape: v.display.landscape, furniture: v.display.furniture, site: editorStores.project.getState().site },
+    display: { roof: v.display.roof, cutaway: v.display.cutaway, dimensions: v.display.dimensions, landscape: v.display.landscape && !underground, furniture: v.display.furniture, site: editorStores.project.getState().site },
     appearance: editorStores.project.getState().appearance ?? DEFAULT_APPEARANCE,
     lighting: v.lighting,
     shadows: v.shadows,

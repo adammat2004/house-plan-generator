@@ -156,6 +156,8 @@ export interface HouseModel {
   externalWallIds?: ReadonlySet<Id>;
   /** The highest point of the house, roof included. */
   top?: number;
+  /** Where stairs go down through the ground to a basement. */
+  wells?: Rect[];
 }
 
 export interface FurniturePlacement {

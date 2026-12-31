@@ -538,6 +538,25 @@ function layPaving(group: THREE.Group, model: HouseModel, textures: TextureCache
   });
 }
 
+/** The ground: a disc, or a width by a depth, round a point, with the way down to a basement left open so the stairs aren't lawned over. */
+function groundShape(size: number | [number, number], cx: number, cy: number, wells: Rect[] = []): THREE.BufferGeometry {
+  if (!wells.length) return typeof size === "number" ? new THREE.CircleGeometry(size, 96) : new THREE.PlaneGeometry(...size);
+  const [w, d] = typeof size === "number" ? [size * 2, size * 2] : size;
+  const shape = new THREE.Shape();
+  if (typeof size === "number") shape.absarc(0, 0, size, 0, Math.PI * 2);
+  else shape.setFromPoints([new THREE.Vector2(-w / 2, -d / 2), new THREE.Vector2(w / 2, -d / 2), new THREE.Vector2(w / 2, d / 2), new THREE.Vector2(-w / 2, d / 2)]);
+  for (const r of wells) {
+    const [x0, x1, y0, y1] = [r.minX - cx, r.maxX - cx, r.minY - cy, r.maxY - cy];
+    shape.holes.push(new THREE.Path([new THREE.Vector2(x0, y0), new THREE.Vector2(x0, y1), new THREE.Vector2(x1, y1), new THREE.Vector2(x1, y0)]));
+  }
+  const geometry = new THREE.ShapeGeometry(shape, 48);
+  // Its pictures lie across the whole of it, as they do on a plain disc.
+  const at = geometry.getAttribute("position");
+  const uv = geometry.getAttribute("uv");
+  for (let i = 0; i < at.count; i++) uv.setXY(i, at.getX(i) / w + 0.5, at.getY(i) / d + 0.5);
+  return geometry;
+}
+
 /** The garden drawn plainly, for machines with no graphics card: flat colours, and rounded trees. */
 function simpleSite(group: THREE.Group, model: HouseModel, opts: BuildOptions, textures: TextureCache, std: (color: string, extra?: THREE.MeshStandardMaterialParameters) => THREE.MeshStandardMaterial) {
   if (model.outside) {
@@ -546,7 +565,7 @@ function simpleSite(group: THREE.Group, model: HouseModel, opts: BuildOptions, t
     const cy = (o.minY + o.maxY) / 2;
     const fade = textures.get("fade");
     const ground = new THREE.Mesh(
-      new THREE.CircleGeometry(GROUND_RADIUS, 96),
+      groundShape(GROUND_RADIUS, cx, cy, model.wells),
       std(opts.landscape ? GROUND[opts.ground] : "#e7e3db", fade ? { alphaMap: fade, transparent: true } : {}),
     );
     ground.rotation.x = -Math.PI / 2;
@@ -556,7 +575,7 @@ function simpleSite(group: THREE.Group, model: HouseModel, opts: BuildOptions, t
     ground.renderOrder = -1;
     group.add(ground);
     if (!model.site) {
-      const apron = new THREE.Mesh(new THREE.PlaneGeometry(o.maxX - o.minX + 2.4, o.maxY - o.minY + 2.4), std(SITE_THEME.paving));
+      const apron = new THREE.Mesh(groundShape([o.maxX - o.minX + 2.4, o.maxY - o.minY + 2.4], cx, cy, model.wells), std(SITE_THEME.paving));
       apron.rotation.x = -Math.PI / 2;
       apron.position.set(cx, -0.01, -cy);
       apron.receiveShadow = true;
@@ -630,7 +649,7 @@ function layOut(group: THREE.Group, model: HouseModel, opts: BuildOptions, textu
   for (const [kind, f] of Object.entries(cover ?? {})) if (kind !== opts.ground) f.material.dispose();
   const fields = model.site && fieldsRound(model.site);
   if (fields && cover && opts.ground === "lawn" && under.size) fielded(under.material, fields);
-  const ground = new THREE.Mesh(new THREE.CircleGeometry(FIELD_RADIUS, 96), under.material);
+  const ground = new THREE.Mesh(groundShape(FIELD_RADIUS, cx, cy, model.wells), under.material);
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(cx, -0.02, -cy);
   ground.updateMatrix();
@@ -640,7 +659,7 @@ function layOut(group: THREE.Group, model: HouseModel, opts: BuildOptions, textu
   ground.raycast = () => {};
   group.add(ground);
   if (!model.site) {
-    const apron = new THREE.Mesh(new THREE.PlaneGeometry(o.maxX - o.minX + 2.4, o.maxY - o.minY + 2.4), plain(SITE_THEME.paving));
+    const apron = new THREE.Mesh(groundShape([o.maxX - o.minX + 2.4, o.maxY - o.minY + 2.4], cx, cy, model.wells), plain(SITE_THEME.paving));
     apron.rotation.x = -Math.PI / 2;
     apron.position.set(cx, -0.01, -cy);
     apron.receiveShadow = true;

@@ -1,6 +1,6 @@
 # 0028: The chat can plan the house again
 
-Status: accepted
+Status: accepted. ADR 0035 changes what happens to the outside when rooms are added.
 
 ## Context
 

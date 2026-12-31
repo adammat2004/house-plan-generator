@@ -17,6 +17,7 @@ import { fitOn, runAll, wallsFacing } from "./exteriorTools";
 import { frontDoorCommands } from "./frontDoor";
 import { frontWindowCommands } from "./frontWindows";
 import { addGarageOn, darkRooms } from "./garage";
+import { sameFinishes, type SameWalls } from "./keepOutside";
 
 /**
  * What a person chose for their house, put onto a new layout of it: the
@@ -96,8 +97,11 @@ const windowsOn = (level: Level, side: EnvelopeSide): Window[] => {
   return Object.values(level.openings).filter((o): o is Window => o.kind === "window" && walls.has(o.wallId));
 };
 
-/** The outside of `from` put onto `to`, a new layout of the same house with no extensions yet. */
-export function carryExterior(from: PlanDocument, to: PlanDocument, idPrefix: string, roofForm?: "flat" | "hipped" | "gabled"): CarriedOver & { rooms: Array<{ from: Id; to: Id }> } {
+/**
+ * The outside of `from` put onto `to`, a new layout of the same house with no extensions yet. With `same`, the two
+ * have the same outside walls and `to` has its windows and doors back already, so the rest goes exactly where it was.
+ */
+export function carryExterior(from: PlanDocument, to: PlanDocument, idPrefix: string, roofForm?: "flat" | "hipped" | "gabled", same?: SameWalls | null): CarriedOver & { rooms: Array<{ from: Id; to: Id }> } {
   const kept: string[] = [];
   const lost: string[] = [];
   const rooms: Array<{ from: Id; to: Id }> = [];
@@ -138,6 +142,10 @@ export function carryExterior(from: PlanDocument, to: PlanDocument, idPrefix: st
   const finishOf = (level: Level, side: StreetSide, rear: EnvelopeSide) =>
     most((faceOf(level, compassSide(side, rear))?.walls ?? []).map((w) => ({ key: `${level.walls[w.id].finish}|${level.walls[w.id].finishColour}`, value: level.walls[w.id], weight: w.length })));
   doc.levels.forEach((_, i) => {
+    if (same) {
+      if (run(sameFinishes(from.levels[i], same[i]))) faced = true;
+      return;
+    }
     for (const side of SIDES) {
       const finish = finishOf(model(i), side, was);
       if (finish?.mixed && i < from.levels.length) mixedOn.add(side);
@@ -154,7 +162,7 @@ export function carryExterior(from: PlanDocument, to: PlanDocument, idPrefix: st
   // A row of matching windows across the front is a front someone chose (a matched photo); the new rooms get the same row.
   const front = compassSide("front", now);
   doc.levels.forEach((_, i) => {
-    if (i >= from.levels.length) return;
+    if (same || i >= from.levels.length) return;
     const old = windowsOn(from.levels[i], compassSide("front", was)).filter((w) => !w.bay);
     const row = old.length > 1 && old.every((w) => Math.abs(w.width - old[0].width) < 0.01 && w.sillHeight === old[0].sillHeight);
     if (!row || windowsOn(doc.levels[i], front).length >= old.length) return;
@@ -162,6 +170,7 @@ export function carryExterior(from: PlanDocument, to: PlanDocument, idPrefix: st
   });
   const styled = new Set<string>();
   doc.levels.forEach((_, i) => {
+    if (same) return;
     for (const side of SIDES) {
       const old = windowsOn(model(i), compassSide(side, was));
       const style = most(old.map((w) => ({ key: w.style ?? "", value: w.style, weight: 1 })))?.value;
@@ -204,7 +213,10 @@ export function carryExterior(from: PlanDocument, to: PlanDocument, idPrefix: st
       tally.set(element.kind, entry);
       const onTop = element.kind === "dormer";
       const target = onTop ? doc.levels.length - 1 : i;
-      const why = side
+      const wallId = same?.[i].get(element.wallId);
+      const why = wallId && standsAsItWas(element, wallId, doc.levels[i])
+        ? null
+        : side
         ? placeElement(level, element, compassSide(side, was), doc, target, compassSide(side, now), run, `${idPrefix}b${step++}-`)
         : "the extension it stood on has changed";
       if (why === null) entry.kept++;
@@ -231,6 +243,12 @@ export function carryExterior(from: PlanDocument, to: PlanDocument, idPrefix: st
     }
   });
   return { document: doc, kept, lost, rooms };
+
+  /** Puts an element back on the same stretch of the same wall; a balcony only where the door onto it is still there. */
+  function standsAsItWas(element: ExteriorElement, wallId: Id, level: Level): boolean {
+    if (element.kind === "balcony" && !Object.values(level.openings).some((o) => o.kind === "door" && o.wallId === wallId && o.offset < element.offset + element.width && o.offset + o.width > element.offset)) return false;
+    return run([{ type: "addElement", levelId: level.id, element: { ...element, wallId } as NewElement }]);
+  }
 
   function carryExtension(old: Level, x: ExtensionParts, side: StreetSide, target: PlanDocument, facing: EnvelopeSide, prefix: string): { document: PlanDocument; roomId: Id } | string {
     const room = old.rooms[x.extension.roomId];

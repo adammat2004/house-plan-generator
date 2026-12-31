@@ -57,10 +57,10 @@ describe("basements in the chat", () => {
   it("keep the basement and its rooms when the house is laid out again", () => {
     const { document, brief } = house("family-3");
     const dug = change(document, "add_basement", { rooms: ["pool", "gym"] }, brief);
-    const bigger = change(dug.document, "replan_house", { bedrooms: 5, storeys: 2 }, dug.brief);
+    const bigger = change(dug.document, "replan_house", { bedrooms: 5, storeys: 2, outsideMayChange: true }, dug.brief);
     expect(below(bigger.document)).toEqual(expect.arrayContaining(["pool", "gym"]));
     expect(bigger.document.levels).toHaveLength(2);
-    const without = change(dug.document, "replan_house", { bedrooms: 4, basement: false, rooms: { pool: 0 } }, dug.brief);
+    const without = change(dug.document, "replan_house", { bedrooms: 4, basement: false, rooms: { pool: 0 }, outsideMayChange: true }, dug.brief);
     expect(without.document.basement).toBeUndefined();
     expect(picksOfHouse(without.document).picks).toMatchObject({ gym: 1 });
   });

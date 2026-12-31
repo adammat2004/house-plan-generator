@@ -20,6 +20,7 @@ import { garageFronts } from "../exterior/grounds";
 import { carryGarden } from "./carryGarden";
 import { carryExterior, carryInterior } from "./carryOver";
 import { runAll } from "./exteriorTools";
+import { keepOpenings, sameOutside } from "./keepOutside";
 import { planGarages } from "./houseGarages";
 import { missingFurniture, seatOpenPlans } from "./seating";
 import { briefForChange, countRooms, picksOfHouse, type RoomCounts, type RoomsChange } from "./houseRooms";
@@ -50,6 +51,8 @@ export interface ReplanRequest {
   change: Omit<RoomsChange, "storeys"> & { storeys?: 1 | 2 | 3 };
   /** Asked for another arrangement of the same rooms. */
   different?: boolean;
+  /** The user asked for, or agreed to, a change to the size or shape of the house. */
+  outsideMayChange?: boolean;
   idPrefix: string;
 }
 
@@ -63,6 +66,8 @@ export type ReplanResult =
       /** Compromises the planner made. */
       notes: string[];
       made: RoomCounts & { storeys: number };
+      /** Set when the house kept its outside: the windows and doors that couldn't stay just as they were. */
+      openingsChanged?: string[];
     }
   | { ok: false; code: string; message: string };
 
@@ -111,11 +116,14 @@ export function replanHouse(request: ReplanRequest): ReplanResult {
   request = { ...request, sizing };
 
   const extensions = Object.keys(document.levels[0].extensions ?? {});
+  // Asking for rooms isn't asking for another house: the outside changes only when that's asked for.
+  const outsideStays = !request.outsideMayChange && change.shape === undefined && change.targetArea === undefined && storeys === document.levels.length;
   const bare = runAll(document, extensions.map((extensionId) => ({ type: "deleteExtension" as const, extensionId })), `${idPrefix}bare-`);
   const source = bare.ok ? bare.document : document;
-  let attempt = planFor(source, planned, request, change.shape);
+  let attempt = planFor(source, planned, request, change.shape, outsideStays);
+  if (outsideStays && !attempt.candidates.length) return outsideWouldChange();
   let added: RoomPick | null = null;
-  if (storeys > 1 && (!attempt.candidates.length || sprawls(attempt.candidates[0].document))) {
+  if (!outsideStays && storeys > 1 && (!attempt.candidates.length || sprawls(attempt.candidates[0].document))) {
     // An open plan alone can be too little to stand a floor of bedrooms on, or only as one long, thin house;
     // one more room downstairs often settles it.
     const alone = attempt.candidates[0]?.document;
@@ -136,7 +144,7 @@ export function replanHouse(request: ReplanRequest): ReplanResult {
   const fresh = request.different ? attempt.candidates.filter((c) => !repeats(c.document, previous)) : attempt.candidates;
   if (!fresh.length) return fail("no-change", "There's no different layout for these rooms. Change the rooms, the shape or the number of floors to get one.");
 
-  let best: { lost: number; result: Extract<ReplanResult, { ok: true }> } | null = null;
+  let best: { lost: number; cost: number; result: Extract<ReplanResult, { ok: true }> } | null = null;
   let problem = "";
   for (const [i, candidate] of fresh.slice(0, LAYOUTS).entries()) {
     const prefix = `${idPrefix}l${i}-`;
@@ -150,7 +158,16 @@ export function replanHouse(request: ReplanRequest): ReplanResult {
       }
       made = raised.document;
     }
-    const outside = carryExterior(document, seatOpenPlans(made, `${prefix}s`), `${prefix}o`, request.roofForm);
+    made = seatOpenPlans(made, `${prefix}s`);
+    const same = outsideStays ? sameOutside(source, made) : null;
+    if (outsideStays && !same) continue;
+    const openings = same && keepOpenings(source, made, same, `${prefix}w`);
+    const outside = carryExterior(document, openings?.document ?? made, `${prefix}o`, request.roofForm, same);
+    if (outsideStays && outside.lost.length) {
+      problem = `It would mean losing ${outside.lost.join(" and ")}.`;
+      continue;
+    }
+    if (openings?.note) notes.push(openings.note);
     // New garages go on last, so nothing carried over is fitted round them.
     const [parked] = attachGarages([{ document: outside.document, notes: [] as string[] }], garages.add, { idPrefix: `${prefix}new`, roof: request.roofForm ?? "flat" });
     if (!parked) {
@@ -180,18 +197,28 @@ export function replanHouse(request: ReplanRequest): ReplanResult {
     // Another layout may still take a new garage on the side the old one was.
     const moved = garages.add.flatMap((g, n) => (g.side && parked.sides[n] !== g.side ? [`the garage's place on the ${g.side} (it's on the ${parked.sides[n]} now)`] : []));
     const lost = [...house.unplanned.map((r) => `the ${r.name.toLowerCase()} (layouts can't include one)`), ...outside.lost, ...moved, ...garden.lost, ...inside.lost, ...missingFurniture(document, inside.document)];
-    if (best && best.lost <= lost.length) continue;
+    const cost = openings?.cost ?? 0;
+    if (best && (best.lost < lost.length || (best.lost === lost.length && best.cost <= cost))) continue;
     best = {
       lost: lost.length,
-      result: { ok: true, document: inside.document, brief: asBrief(added ? withPicks(wanted, { ...wanted.rooms, [added]: 1 }) : wanted), kept: [...outside.kept, ...garden.kept, ...inside.kept], lost, notes: [...new Set(notes)], made: { ...countRooms(inside.document), storeys: inside.document.levels.length } },
+      cost,
+      result: { ok: true, document: inside.document, brief: asBrief(added ? withPicks(wanted, { ...wanted.rooms, [added]: 1 }) : wanted), kept: [...outside.kept, ...garden.kept, ...inside.kept], lost, notes: [...new Set(notes)], made: { ...countRooms(inside.document), storeys: inside.document.levels.length }, ...(openings ? { openingsChanged: openings.changed } : {}) },
     };
-    if (!lost.length) break;
+    if (!lost.length && !cost) break;
   }
-  return best?.result ?? fail("does-not-fit", problem || "No layout of those rooms works.");
+  if (best) return best.result;
+  if (outsideStays) return outsideWouldChange(problem);
+  return fail("does-not-fit", problem || "No layout of those rooms works.");
+
+  function outsideWouldChange(why = ""): ReplanResult {
+    const [alone] = planFor(source, planned, request, undefined).candidates;
+    const size = alone && !sameOutside(source, alone.document) ? ` Laid out afresh it would be ${houseSize(alone.document)} outside, where it's ${houseSize(source)} now.` : "";
+    return fail("outside-would-change", `Nothing was changed: those rooms don't fit inside the house without changing its outside.${why ? ` ${why}` : ""}${size} Don't change the outside unasked. Tell the user, and ask whether to change the size of the house, or offer something that leaves it standing, such as giving a room it has a new use, an extension or another floor.`);
+  }
 }
 
 /** Layouts for a brief: in the house as drawn where the project keeps it, else sized from the rooms, in the house's own shape first. */
-function planFor(source: PlanDocument, brief: HouseBrief, request: ReplanRequest, asked: HouseShape | undefined): { candidates: PlanCandidate[]; notes: string[]; message: string } {
+function planFor(source: PlanDocument, brief: HouseBrief, request: ReplanRequest, asked: HouseShape | undefined, insideOnly = false): { candidates: PlanCandidate[]; notes: string[]; message: string } {
   const { sizing, idPrefix } = request;
   const env = analyzeEnvelope(source.levels[0]);
   const drawn = env.ok ? describeOutline(env.info).shape : null;
@@ -209,9 +236,9 @@ function planFor(source: PlanDocument, brief: HouseBrief, request: ReplanRequest
   };
   const notes: string[] = [];
   let message = "";
-  if (sizing?.footprint !== "auto" && !asked && !brief.targetArea) {
+  if (insideOnly || (sizing?.footprint !== "auto" && !asked && !brief.targetArea)) {
     const kept = plan("source", own, 0);
-    if (kept.candidates.length) return { candidates: kept.candidates, notes, message };
+    if (kept.candidates.length || insideOnly) return { candidates: kept.candidates, notes, message: kept.issues[0]?.message ?? message };
     notes.push("The house changed size, as these rooms don't fit the one that was drawn.");
   }
   const shapes: HouseShape[] = asked ? [asked] : own === "rectangle" ? ["rectangle", "any"] : [own, "rectangle"];

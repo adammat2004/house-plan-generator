@@ -504,7 +504,8 @@ function toned(floor: string, tone: FloorTone | undefined): string {
 /** Every room of the plan, dressed, up to a floor (all of them when absent). */
 export function buildInteriors(plan: PlanDocument, upTo?: Id | null): RoomInterior[] {
   const last = upTo ? plan.levels.findIndex((l) => l.id === upTo) : -1;
-  return plan.levels.slice(0, last < 0 ? undefined : last + 1).flatMap((level) => {
+  const above = plan.levels.slice(0, last < 0 ? undefined : last + 1);
+  return (plan.basement ? [plan.basement, ...above] : above).flatMap((level) => {
     let made = cache.get(level);
     if (!made) {
       const styles = itemRoomStyles(level);
