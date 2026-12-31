@@ -1139,9 +1139,10 @@ export function applyLighting(target: LightTarget, model: HouseModel | null, sta
   cam.far = r * 2.5;
   cam.updateProjectionMatrix();
 
-  // Once it's getting dark, rooms glow with a warm light each.
+  // Once it's getting dark, rooms glow with a warm light each. Every light is worked out again for every
+  // pixel, so without a graphics card they wait for night, when there's nothing else to see by.
   clearGroup(target.nightLights, textures);
-  if ((state.lighting === "night" || state.lighting === "evening") && model) {
+  if ((state.lighting === "night" || (state.lighting === "evening" && textures.detail)) && model) {
     for (const floor of model.floors) {
       if (floor.area < 3) continue;
       const lamp = new THREE.PointLight("#ffcf8a", textures.detail ? 7 : 4, 7, 1.6);
