@@ -4,6 +4,8 @@ import { groundRect, placeGround, plotRound, rectOverlap, restyleGround, styleSi
 import { shapeChanges } from "@/domain/exterior/windowShape";
 import type { ExteriorElement, Ground, NewGround, PlanDocument, PorchStyle, Window } from "@/domain/plan/types";
 import { buildElevations } from "@/editor/rendering/drawing/elevations";
+import { buildGarden } from "@/editor/rendering/scene/garden";
+import { intersection } from "@/domain/geometry/polygons";
 import { gardenMarks, plantedTrees } from "@/editor/rendering/scene/gardenDrawing";
 import { poolRing, type PoolShape } from "@/editor/rendering/scene/poolShape";
 import { archRise, buildHouseModel, windowOutline, type HouseModelOptions } from "@/editor/rendering/three/houseModel";
@@ -37,6 +39,19 @@ describe("the garden of a dream home", () => {
       const r = groundRect(g);
       expect(r.minX >= plot.minX - 1e-6 && r.maxX <= plot.maxX + 1e-6 && r.minY >= plot.minY - 1e-6 && r.maxY <= plot.maxY + 1e-6, g.kind).toBe(true);
     }
+  });
+
+  it("opens the hedge right through at the gates, and not at a tree", () => {
+    const gated = placed(house(), "gates");
+    const through = (doc: PlanDocument, id: string) => {
+      const r = groundRect(level(doc).grounds![id]);
+      const strip = { outer: [{ x: r.minX, y: r.minY - 2 }, { x: r.maxX, y: r.minY - 2 }, { x: r.maxX, y: r.maxY + 2 }, { x: r.minX, y: r.maxY + 2 }], holes: [] };
+      return buildGarden(level(doc))!.hedges.flatMap((h) => intersection(h, strip)).length;
+    };
+    expect(through(gated, "gates")).toBe(0);
+    const at = groundRect(level(gated).grounds!.gates);
+    const tree = put(gated, { id: "t", kind: "tree", position: { x: at.maxX + 3, y: at.maxY + 1.9 }, facing: "south", width: 3.6, depth: 3.6 } as NewGround);
+    expect(through(tree, "t")).toBeGreaterThan(0);
   });
 
   it("keeps a pool out of the house and out of a garden room", () => {

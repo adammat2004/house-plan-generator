@@ -285,7 +285,8 @@ function makeGarden(level: Level, site: Site | undefined): Garden | null {
 
   // Hedges round the plot, with a gap where the path and any drive go through.
   const inner: Rect = { minX: plot.minX + HEDGE, minY: plot.minY + HEDGE, maxX: plot.maxX - HEDGE, maxY: plot.maxY - HEDGE };
-  const hedges = difference(rectToPolygon(plot), [rectToPolygon(inner), ...gates, ...placed.map((g) => rectToPolygon(grown(groundRect(g), 0.2)))]);
+  // Gates and walls on the boundary go right through the hedge; a tree beside it doesn't.
+  const hedges = difference(rectToPolygon(plot), [rectToPolygon(inner), ...gates, ...placed.filter((g) => g.kind !== "tree").map((g) => rectToPolygon(grown(groundRect(g), GROUND_LAYER[g.kind] === "edge" ? HEDGE : 0.2)))]);
   const lawn = difference(rectToPolygon(inner), [housePoly, ...apron, ...terrace, ...path, ...items]);
 
   const lawnToEdge = given ? lawn : difference(rectToPolygon(plot), [housePoly, ...apron, ...terrace, ...path, ...items]);

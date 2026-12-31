@@ -505,18 +505,16 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
   }
 
   layPaving(group, model, textures, surfaced, std);
-  if (model.things?.length)
-    group.add(
-      ...gardenThings(model.things, {
-        std,
-        facing: (finish) => facing(finish, undefined),
-        timber,
-        stone: stoneSill,
-        keep: (key, make) => textures.keep(key, make),
-        planting: textures.detail ? textures.planting() : null,
-        moving: !!opts.moving,
-      }),
-    );
+  const things = gardenThings(model.things ?? [], {
+    std,
+    facing: (finish) => facing(finish, undefined),
+    timber,
+    stone: stoneSill,
+    keep: (key, make) => textures.keep(key, make),
+    planting: textures.detail && model.things?.length ? textures.planting() : null,
+    moving: !!opts.moving,
+  });
+  for (const thing of things) group.add(thing);
   if (textures.detail) {
     if (model.outside) layOut(group, model, opts, textures, surfaced);
   } else simpleSite(group, model, opts, textures, std);
