@@ -6,7 +6,8 @@ import { facingLabel } from "@/domain/commands";
 import { analyzeEnvelope, type EnvelopeSide } from "@/domain/geometry/envelope";
 import { describeOutline } from "@/domain/geometry/outlineDescription";
 import { ArrowRightIcon, WarningIcon } from "@/components/ui/icons";
-import { buildableLimits, facing, houseOnPlot, NORTH_STEP, parseSiteLength, siteFromLimits, siteIssues, turnNorth, type Setbacks, type Site } from "@/domain/project/site";
+import { houseSideFacing, houseSize, layOf } from "@/domain/exterior/plotLay";
+import { buildableLimits, facing, NORTH_STEP, parseSiteLength, siteFromLimits, siteIssues, turnNorth, type Setbacks, type Site } from "@/domain/project/site";
 import { editor, editorStores, useDocumentState, useProjectState, useSessionState } from "../../state/editor";
 import { toolController } from "../../tools/instance";
 import { usePhoneLayout } from "../shell/phone";
@@ -180,14 +181,17 @@ function PlotFields({ auto }: { auto: boolean }) {
     const g = GAPS.map(({ key }) => parseSiteLength(nextGaps[key], GAP.min, GAP.max));
     if (w === "invalid" || d === "invalid" || g.some((v) => v === "invalid" || v === undefined)) return;
     const [front, side, rear] = g as number[];
-    editor.setSite({ ...site, setbacks: { front, side, rear }, plot: w || d ? { ...(w ? { width: w } : {}), ...(d ? { depth: d } : {}) } : undefined });
+    // Measured afresh, the house goes back to the middle; which way it's turned stays.
+    const place = site.place && { ...site.place };
+    delete place?.left;
+    delete place?.front;
+    editor.setSite({ ...site, ...(place ? { place } : {}), setbacks: { front, side, rear }, plot: w || d ? { ...(w ? { width: w } : {}), ...(d ? { depth: d } : {}) } : undefined });
     // Keep the whole plot in view as it changes.
     requestAnimationFrame(() => toolController.fitPlan(true));
   };
 
-  const env = analyzeEnvelope(level);
-  const rear: EnvelopeSide = (env.ok && level.rearWallId && env.info.sideOfWall[level.rearWallId]) || "north";
-  const house = !auto && env.ok ? houseOnPlot(env.info.outsideRect, rear) : null;
+  const lay = layOf(level, site);
+  const house = !auto && lay ? houseSize(lay) : null;
   const limits = buildableLimits(site);
   const issues = siteIssues(site, house);
   const room = limits && (limits.maxWidth ?? limits.maxDepth) !== undefined ? [limits.maxWidth !== undefined ? `${limits.maxWidth} m wide` : null, limits.maxDepth !== undefined ? `${limits.maxDepth} m deep` : null].filter(Boolean).join(" × ") : null;
@@ -266,6 +270,8 @@ function NorthField() {
   const level = useDocumentState((s) => s.history.present.levels[0]);
   const env = analyzeEnvelope(level);
   const rear: EnvelopeSide = (env.ok && level.rearWallId && env.info.sideOfWall[level.rearWallId]) || "north";
+  const lay = layOf(level, site);
+  const garden = lay ? houseSideFacing(lay, lay.garden) : rear;
   const north = site.north;
   const set = (value: number | undefined) => editor.setSite({ ...site, north: value });
   const dial = useRef<SVGSVGElement>(null);
@@ -325,7 +331,7 @@ function NorthField() {
           ) : (
             <>
               <span data-testid="site-garden-faces">
-                The garden faces <strong>{facing(rear, north)}</strong>
+                The garden faces <strong>{facing(garden, north)}</strong>
               </span>
               <button type="button" className="link-btn" onClick={() => set(undefined)} data-testid="site-north-clear">
                 Clear
@@ -368,6 +374,7 @@ function HouseFacts() {
 
 /** Which side of the user's own house looks onto the garden (the street is opposite). */
 function GardenSide() {
+  const placed = useProjectState((s) => !!s.site?.place);
   const level = useDocumentState((s) => s.history.present.levels[0]);
   const env = analyzeEnvelope(level);
   if (!env.ok) return null;
@@ -399,7 +406,7 @@ function GardenSide() {
           House
         </span>
       </div>
-      <small className="field-hint">The street is on the other side. New layouts put the living rooms towards the garden.</small>
+      <small className="field-hint">{placed ? "New layouts put the living rooms on this side. The street and garden are where you put them, under Plot in Outside." : "The street is on the other side. New layouts put the living rooms towards the garden."}</small>
     </fieldset>
   );
 }

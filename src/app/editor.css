@@ -2949,6 +2949,132 @@
   padding: 0;
 }
 
+/* The house on its plot, from above: the street along the foot. */
+.plot-settings .field-label {
+  display: flex;
+  justify-content: space-between;
+}
+
+.plot-map {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+  touch-action: none;
+  user-select: none;
+}
+
+.plot-ground {
+  fill: var(--surface-3);
+}
+
+.plot-street {
+  fill: var(--surface);
+}
+
+.plot-map text {
+  font-family: var(--font-display);
+  font-weight: 600;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.plot-street-name,
+.plot-garden-name {
+  fill: var(--ink-2);
+}
+
+.plot-size {
+  fill: var(--ink);
+}
+
+.plot-thing {
+  fill: var(--line-strong);
+  pointer-events: none;
+}
+
+.plot-thing.is-paving {
+  opacity: 0.5;
+}
+
+.plot-house {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+  stroke-linejoin: round;
+  cursor: move;
+}
+
+.plot-front {
+  fill: var(--accent-ink);
+}
+
+.plot-line {
+  stroke: var(--ink-3);
+}
+
+.plot-grab {
+  fill: transparent;
+  stroke: transparent;
+}
+
+circle.plot-grab {
+  cursor: grab;
+}
+
+.plot-edge.is-upright {
+  cursor: ew-resize;
+}
+
+.plot-edge.is-level {
+  cursor: ns-resize;
+}
+
+.plot-edge:hover .plot-line {
+  stroke: var(--accent);
+}
+
+.plot-knob {
+  fill: var(--surface);
+  stroke: var(--ink-2);
+}
+
+.plot-arm {
+  stroke: var(--accent);
+  pointer-events: none;
+}
+
+.plot-turner {
+  fill: var(--accent);
+  stroke: var(--surface);
+  pointer-events: none;
+}
+
+.plot-turn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.plot-turn input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+
+.plot-gaps {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+
+.plot-problem {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  font-size: var(--fs-small);
+}
+
 /* The bar under the house: everything that can be added, then the box to ask in. */
 .outside-dock {
   bottom: var(--space-5);

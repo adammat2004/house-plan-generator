@@ -47,6 +47,10 @@ export const tracedSiteSchema = z.object({
 });
 export type TracedSite = z.infer<typeof tracedSiteSchema>;
 
+/** The plot's four sides as seen from the street. */
+export const PLOT_SIDES = ["front", "left", "right", "rear"] as const;
+export type PlotSide = (typeof PLOT_SIDES)[number];
+
 /**
  * The house's site, kept light: the plot's width (along the street) and
  * depth (from the street to the back), the gaps to leave at the front, each
@@ -60,6 +64,22 @@ export type TracedSite = z.infer<typeof tracedSiteSchema>;
  */
 export const siteSchema = z.object({
   plot: z.object({ width: z.number().min(4).max(400).optional(), depth: z.number().min(4).max(400).optional() }).optional(),
+  /**
+   * How the house lies on its plot, once someone has turned it or moved the
+   * street, the garden or a boundary. The plan itself never turns: the plot is
+   * drawn turned round it. Absent, the street is square in front of the house.
+   */
+  place: z
+    .object({
+      /** How far the house is turned on the plot, degrees clockwise from facing the street. */
+      turn: z.number().min(0).lt(360).optional(),
+      /** Which side of the plot the garden is on, as seen from the street. The back unless said. */
+      garden: z.enum(PLOT_SIDES).optional(),
+      /** The house's distance from the plot's left edge (seen from the street) and from the street, m, where it has been moved. Below nothing where it reaches past the edge. */
+      left: z.number().min(-200).max(400).optional(),
+      front: z.number().min(-200).max(400).optional(),
+    })
+    .optional(),
   setbacks: z.object({ front: z.number().min(0).max(100), side: z.number().min(0).max(50), rear: z.number().min(0).max(100) }),
   /** Degrees clockwise from straight up the plan to north. */
   north: z.number().min(0).lt(360).optional(),
@@ -69,6 +89,7 @@ export const siteSchema = z.object({
 
 export type Site = z.infer<typeof siteSchema>;
 export type Setbacks = Site["setbacks"];
+export type Place = NonNullable<Site["place"]>;
 
 /** Typical of a suburban plot in Ireland or the UK: a front garden, a gap each side, a long back garden. */
 export const DEFAULT_SETBACKS: Setbacks = { front: 6, side: 1, rear: 11 };
@@ -110,7 +131,20 @@ export function generationPlot(project: { site?: Site; sizing?: { plot?: PlotLim
     const clamp = (v: number | undefined) => Math.min(LIMIT.max, Math.max(LIMIT.min, round(v ?? 0)));
     return { maxWidth: clamp(limits?.maxWidth), maxDepth: clamp(limits?.maxDepth) };
   }
-  return project.site ? buildableLimits(project.site) : project.sizing?.plot;
+  return project.site ? limitsForTurn(buildableLimits(project.site), project.site.place?.turn ?? 0) : project.sizing?.plot;
+}
+
+/** The room on the plot as a house turned on it measures it: its own width and depth. */
+function limitsForTurn(limits: PlotLimits | undefined, turn: number): PlotLimits | undefined {
+  if (!limits || !turn) return limits;
+  const quarter = Math.round(turn / 90);
+  const [w, d] = quarter % 2 ? [limits.maxDepth, limits.maxWidth] : [limits.maxWidth, limits.maxDepth];
+  // Askew, a house of the plot's shape has to be smaller to keep its corners in.
+  const askew = (Math.abs(turn - quarter * 90) * Math.PI) / 180;
+  const [c, s] = [Math.cos(askew), Math.sin(askew)];
+  const k = askew && w && d ? Math.min(w / (w * c + d * s), d / (w * s + d * c)) : 1;
+  const fit = (v: number) => Math.max(LIMIT.min, Math.floor(v * k * 100) / 100);
+  return { ...(w ? { maxWidth: fit(w) } : {}), ...(d ? { maxDepth: fit(d) } : {}) };
 }
 
 /** A site to start from, which leaves exactly the room the old house limits did. */

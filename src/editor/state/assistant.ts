@@ -169,7 +169,7 @@ export function createAssistant(
         const context = base && marked ? { ...base, marked } : base;
         // Only the plot's size and gaps, never the traced boundary: that says where the user lives.
         const site = stores.project.getState().site;
-        const plot = site ? { setbacks: site.setbacks, ...(site.plot ? { plot: site.plot } : {}) } : null;
+        const plot = site ? { setbacks: site.setbacks, ...(site.plot ? { plot: site.plot } : {}), ...(site.place ? { place: site.place } : {}) } : null;
         let response: Response;
         try {
           response = await fetch(endpoint, {

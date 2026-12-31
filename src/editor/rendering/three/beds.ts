@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { OPPOSITE_SIDE } from "@/domain/geometry/outline";
 import { difference, distanceToPolygonBoundary, intersection, pointInPolygon, polygonArea, rectToPolygon, type MultiPolygon, type PolygonWithHoles } from "@/domain/geometry/polygons";
 import type { Rect } from "@/domain/geometry/vector";
+import { plotEdge, shapeOnPlan, toPlan, toPlot } from "@/domain/exterior/plotLay";
 import type { Garden } from "../scene/garden";
 import { random } from "./materialTextures";
 
@@ -20,7 +21,11 @@ const grown = (r: Rect, by: number): Rect => ({ minX: r.minX - by, maxX: r.maxX 
 
 /** Where the beds are. `built` is what stands in the garden that it doesn't know of: extensions, porches. */
 export function gardenBeds(site: Garden, built: readonly Rect[]): MultiPolygon {
-  const { plot, rear, lawn } = site;
+  const { rear, lawn, lay } = site;
+  // The border goes by the plot, which may lie turned; the bed in front goes by the house.
+  const { plot } = lay;
+  const street = OPPOSITE_SIDE[lay.rear];
+  const garden = plotEdge(lay.garden, lay.rear);
   const front = OPPOSITE_SIDE[rear];
   const beds: PolygonWithHoles[] = [];
   const upright = rear === "north" || rear === "south";
@@ -40,19 +45,19 @@ export function gardenBeds(site: Garden, built: readonly Rect[]): MultiPolygon {
     const b = corners[(i + 1) % 4];
     const length = Math.hypot(b.x - a.x, b.y - a.y);
     const [dx, dy] = [(b.x - a.x) / length, (b.y - a.y) / length];
-    const open = sides[i] === front;
+    const open = sides[i] === street;
     for (let s = open ? -1 : BORDER + 0.7; s < length - (open ? -1 : BORDER + 0.7); s += 0.35) {
       const inset = open ? -1 : wander(s + i * 5);
-      ring.push({ x: a.x + dx * s - dy * inset, y: a.y + dy * s + dx * inset });
+      ring.push(toPlan(lay, { x: a.x + dx * s - dy * inset, y: a.y + dy * s + dx * inset }));
     }
   });
   // Only on the garden's half: the front stays open lawn.
   const half: Rect = { ...plot };
-  if (rear === "north") half.minY = middle.y;
-  else if (rear === "south") half.maxY = middle.y;
-  else if (rear === "east") half.minX = middle.x;
+  if (garden === "north") half.minY = middle.y;
+  else if (garden === "south") half.maxY = middle.y;
+  else if (garden === "east") half.minX = middle.x;
   else half.maxX = middle.x;
-  for (const piece of difference(rectToPolygon(half), [{ outer: ring, holes: [] }])) beds.push(piece);
+  for (const piece of difference(shapeOnPlan(lay, half), [{ outer: ring, holes: [] }])) beds.push(piece);
 
   // Along the front of the house, just past the gravel.
   const out = front === "north" || front === "east" ? 1 : -1;
@@ -102,8 +107,11 @@ export function plantBeds(beds: MultiPolygon, site: Garden): BedSpot[] {
   const area = beds.reduce((sum, b) => sum + polygonArea(b), 0);
   // Sparser on a big plot, so its beds cost no more than a small one's.
   const step = Math.max(0.3, Math.sqrt(area / SPOT_LIMIT));
-  const { plot } = site;
-  const hedge = (x: number, y: number) => Math.min(x - plot.minX, plot.maxX - x, y - plot.minY, plot.maxY - y);
+  const { plot } = site.lay;
+  const hedge = (px: number, py: number) => {
+    const { x, y } = toPlot(site.lay, { x: px, y: py });
+    return Math.min(x - plot.minX, plot.maxX - x, y - plot.minY, plot.maxY - y);
+  };
   const roomFor = (x: number, y: number, r: number) => spots.every((s) => s.kind !== "shrub" || Math.hypot(s.x - x, s.y - y) > (s.size + r) * 0.8);
   const each = (gap: number, visit: (x: number, y: number, edge: number, atHedge: boolean) => void) => {
     for (const bed of beds) {

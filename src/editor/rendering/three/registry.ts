@@ -77,6 +77,16 @@ export function turn3d(way: 1 | -1) {
   current?.turn(way);
 }
 
+/** Turns the outside view with the plot, once the house has been turned clockwise on it. */
+export function spin3d(degrees: number) {
+  current?.spin(degrees);
+}
+
+/** Looks down on the whole plot. */
+export function showPlot3d() {
+  current?.showPlot();
+}
+
 /** Goes round to the first of these walls, unless the view shows one already. */
 export function faceWalls3d(walls: readonly string[]) {
   current?.faceWalls(walls);
