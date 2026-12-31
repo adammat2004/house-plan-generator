@@ -3,7 +3,8 @@ import type { AgentChange, AgentFailure, AgentStreamEvent, AgentUnsupported } fr
 import type { AgentContext, AgentPhoto } from "@/domain/agent/request";
 import type { Id, PlanDocument } from "@/domain/plan/types";
 import { validateDocument } from "@/domain/commands";
-import type { Appearance } from "@/domain/project/schema";
+import type { IdeaHouse } from "@/domain/agent/ideas";
+import { DEFAULT_APPEARANCE, type Appearance } from "@/domain/project/schema";
 import { levelOf } from "@/domain/plan/levels";
 import { generationPlot } from "@/domain/project/site";
 import { tracedSite } from "@/domain/site/fit";
@@ -112,6 +113,12 @@ export function createAssistant(
     return { footprint: auto ? ("auto" as const) : ("source" as const), ...(plot ? { plot } : {}), ...(fit ? { fit } : {}) };
   };
 
+  /** The plot's size and gaps, never the traced boundary: that says where the user lives. */
+  const plotNow = () => {
+    const site = stores.project.getState().site;
+    return site ? { setbacks: site.setbacks, ...(site.plot ? { plot: site.plot } : {}) } : null;
+  };
+
   /** What became of a turn's change, when the house doesn't have it: the user undid it, or it was never applied. */
   const outcomeOf = (turn: AssistantTurn): { outcome?: "undone" | "not-applied" } => {
     if (turn.error) return { outcome: "not-applied" };
@@ -160,6 +167,13 @@ export function createAssistant(
       }
     },
 
+    /** Everything about a plan that the assistant's tools work from, as a turn would send it. */
+    houseOf(document: PlanDocument): Omit<IdeaHouse, "focus"> {
+      const { appearance, brief } = stores.project.getState();
+      const site = plotNow();
+      return { document, brief, appearance: appearance ?? DEFAULT_APPEARANCE, sizing: sizingNow(), ...(site ? { site } : {}) };
+    },
+
     /** Sends one request to the assistant and applies what it changes as one undo step. */
     async ask(text: string, options: { photo?: AgentPhoto; marked?: AgentContext["marked"] } = {}): Promise<void> {
       const { photo, marked } = options;
@@ -186,9 +200,7 @@ export function createAssistant(
         const selected = session.selection?.kind === "room" ? session.selection.id : null;
         const base = contextOf?.() ?? undefined;
         const context = base && marked ? { ...base, marked } : base;
-        // Only the plot's size and gaps, never the traced boundary: that says where the user lives.
-        const site = stores.project.getState().site;
-        const plot = site ? { setbacks: site.setbacks, ...(site.plot ? { plot: site.plot } : {}) } : null;
+        const plot = plotNow();
         let response: Response;
         try {
           response = await fetch(endpoint, {
@@ -240,7 +252,7 @@ export function createAssistant(
         if (planChanged) {
           const applied = editor.replaceDesign(result.document, result.brief);
           if (!applied.ok) return patchTurn(id, () => ({ ...done, changes: [], error: applied.issues[0]?.message ?? "That change couldn't be applied." }));
-        }
+        } else if (result.brief) editor.setBrief(result.brief);
         const lookPatch: Partial<AssistantTurn> = {};
         if (result.appearance) {
           const lookBefore = look();

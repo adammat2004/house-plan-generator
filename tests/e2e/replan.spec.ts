@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { sameOutside } from "@/domain/agent/keepOutside";
 import { roomAtPoint } from "@/domain/design/analysis";
 import { backDirection, halfExtents } from "@/domain/furniture/geometry";
 import { furnitureIssues } from "@/domain/furniture/issues";
@@ -23,6 +24,7 @@ const roomsTold = (message: string) => [...message.matchAll(/"id":"([^"]+)","nam
 const SCRIPT: Record<string, (message: string) => Step> = {
   "add a porch": () => ({ name: "add_porch", input: {} }),
   "make it five bedrooms over two floors": () => ({ name: "replan_house", input: { bedrooms: 5, storeys: 2 } }),
+  "add another bedroom": () => ({ name: "replan_house", input: { bedrooms: 4 } }),
   "make the floor plan more open plan": (message) => {
     const of = (name: RegExp) => roomsTold(message).find((r) => name.test(r.name))!.id;
     return { name: "merge_rooms", input: { roomA: of(/^Kitchen/), roomB: of(/^Living/) } };
@@ -88,6 +90,19 @@ test("the chat lays the house out again, keeps the outside, and one undo takes i
 
   await page.getByTestId("assistant-undo").last().click();
   expect(await house()).toEqual(before);
+});
+
+test("adding a bedroom leaves the outside of the house as it was", async ({ page }) => {
+  await openGeneratedHouse(page);
+  await ask(page, "add a porch");
+  const before = (await getDoc(page)) as unknown as PlanDocument;
+  await ask(page, "add another bedroom");
+  await expect(page.getByTestId("assistant-changes").last()).toContainText("4 bedrooms");
+  await expect(page.getByTestId("assistant-changes").last()).toContainText("The front door is where it was, and opens into the utility room now.");
+  const after = (await getDoc(page)) as unknown as PlanDocument;
+  expect(sameOutside(before, after)).not.toBeNull();
+  const porch = (doc: PlanDocument) => Object.values(doc.levels[0].elements ?? {}).map((e) => [e.kind, e.offset]);
+  expect(porch(after)).toEqual(porch(before));
 });
 
 test("opening the kitchen up to the living room leaves a kitchen that works", async ({ page }) => {
