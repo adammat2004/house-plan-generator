@@ -5465,6 +5465,10 @@ button.action-row:hover:not(:disabled),
     row-gap: var(--space-2);
     transform: none;
   }
+
+  .studio-facts {
+    gap: var(--space-2);
+  }
 }
 
 .read-only-note {
@@ -5617,6 +5621,8 @@ button.action-row:hover:not(:disabled),
   }
 
   .studio-facts .chips,
+  .studio-facts > .chip,
+  .studio-storeys,
   .studio-shape,
   .studio-fact.is-plain {
     display: none;
