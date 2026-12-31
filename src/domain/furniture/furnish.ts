@@ -347,7 +347,9 @@ export function furnishRoom(level: Level, roomId: Id, idPrefix: string, options:
   const ctx = roomContext(level, roomId, options.keepExisting ? new Set() : new Set(existing), options.keepOut);
   if (!ctx) return null;
   const layout = new Layout(ctx, options.seed ?? 0, options.kitchenNear);
-  RECIPES[room.type]?.(layout);
+  // A bathroom called a shower room has no bath in it.
+  if (room.type === "bathroom" && /shower/i.test(room.name)) bathroom(layout, "ensuite");
+  else RECIPES[room.type]?.(layout);
   return {
     items: layout.placed.map((p, i) => toFurniture(p, `${idPrefix}-f${i + 1}`)),
     remove: options.keepExisting ? [] : existing,

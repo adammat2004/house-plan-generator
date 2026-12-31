@@ -2,6 +2,7 @@ import { deriveLevelGeometry, deriveRoomRegions, deriveWallMass, openingPlacemen
 import type { Ring } from "@/domain/geometry/polygons";
 import { planFurnitureFill } from "@/editor/rendering/scene/style";
 import { furnitureSymbol } from "@/editor/rendering/scene/furnitureSymbols";
+import type { Rect } from "@/domain/geometry/vector";
 import type { Level, RoomType } from "@/domain/plan/types";
 
 /** A plain SVG of a level for reviewing planner output: rooms tinted by type, walls, doors (red) and windows (blue). */
@@ -39,7 +40,7 @@ const SCALE = 40;
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-export function planSvg(level: Level, frame: Level = level, furniture = false): string {
+export function planSvg(level: Level, frame: Level = level, furniture = false, stairs: readonly Rect[] = []): string {
   const mass = deriveWallMass(level);
   // Drawn to the bounds of `frame` (the ground floor), so floors of different sizes line up.
   const bounds = deriveWallMass(frame);
@@ -59,6 +60,7 @@ export function planSvg(level: Level, frame: Level = level, furniture = false): 
   for (const { room, region } of rooms) {
     for (const p of region?.clear ?? []) parts.push(`<polygon points="${points(p.outer)}" fill="${FILL[room.type]}"/>`);
   }
+  for (const r of stairs) parts.push(`<rect x="${tx(r.minX)}" y="${ty(r.maxY)}" width="${((r.maxX - r.minX) * SCALE).toFixed(1)}" height="${((r.maxY - r.minY) * SCALE).toFixed(1)}" fill="#fff" stroke="#b0a" stroke-width="2" stroke-dasharray="4 3"/>`);
   if (furniture) {
     const fill = planFurnitureFill();
     for (const item of Object.values(level.furniture))
