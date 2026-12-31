@@ -28,16 +28,17 @@ const input = z.strictObject({
   targetAreaM2: z.number().min(BRIEF_LIMITS.minTargetArea).max(BRIEF_LIMITS.maxTargetArea).optional().describe("Floor area of the whole house across all floors, only when the user gives one."),
   roomSizes: z.object({ living: z.enum(ROOM_SIZES).optional(), kitchen: z.enum(ROOM_SIZES).optional(), bedrooms: z.enum(ROOM_SIZES).optional() }).optional(),
   preferences: z.array(z.enum(PREFERENCE_IDS)).optional(),
+  outsideMayChange: z.boolean().optional().describe("True only when the user asked for a bigger, smaller or differently shaped house, or said yes when you asked. Adding rooms isn't asking for that."),
   differentLayout: z.boolean().optional().describe("True when the user wants the same rooms arranged another way."),
 });
 
 const replanTool: AgentTool<typeof input> = {
   name: "replan_house",
   description:
-    "Lay the whole house out again from a new list of rooms: a total number of bedrooms or bathrooms, one floor or two, open plan or separate rooms, an added study or utility room, another shape or size. Give only what should change; the other rooms stay on the list. The house's look stays, and wall finishes, window styles, porches, chimneys, dormers, balconies, bays, extensions, garages, patios, driveways, paint and room names go onto the new layout where they fit. Every room, window and piece of furniture is laid out afresh and gets a new id, so changes to single rooms are lost: for one room use the room tools, and for a floor on top of a house that should otherwise stay as it is use add_floor. The result says what was made, what couldn't be kept and the new ids.",
+    "Lay the whole house out again from a new list of rooms: a total number of bedrooms or bathrooms, one floor or two, open plan or separate rooms, an added study or utility room, another shape or size. Give only what should change; the other rooms stay on the list. The new rooms go inside the walls the house has: its outline, windows, outside doors and everything on the outside stay, and when the rooms don't fit it fails with outside-would-change and changes nothing. The outside is made anew only with outsideMayChange, a shape, a target area or another number of floors. Then the house's look stays, and wall finishes, window styles, porches, chimneys, dormers, balconies, bays, extensions, garages, patios, driveways, paint and room names go onto the new layout where they fit. Every room and piece of furniture is laid out afresh and gets a new id, so changes to single rooms are lost: for one room use the room tools, and for a floor on top of a house that should otherwise stay as it is use add_floor. The result says what was made, what couldn't be kept and the new ids.",
   input,
-  run({ document, brief, appearance, sizing, site, idPrefix }, { targetAreaM2, storeys, differentLayout, ...change }): ToolOutcome {
-    const asked = Object.values(change).some((v) => v !== undefined) || targetAreaM2 !== undefined || storeys !== undefined;
+  run({ document, brief, appearance, sizing, site, idPrefix }, { targetAreaM2, storeys, differentLayout, outsideMayChange, ...change }): ToolOutcome {
+    const asked = Object.values(change).some((v) => v !== undefined) || targetAreaM2 !== undefined || storeys !== undefined || outsideMayChange;
     if (!asked && !differentLayout) return { ok: false, code: "invalid", message: "Say what should change about the house." };
     const result = replanHouse({
       document,
@@ -47,11 +48,12 @@ const replanTool: AgentTool<typeof input> = {
       roofForm: appearance.roofForm,
       change: { ...change, ...(targetAreaM2 ? { targetArea: targetAreaM2 } : {}), ...(storeys ? { storeys: storeys as 1 | 2 | 3 } : {}) },
       different: differentLayout,
+      outsideMayChange,
       idPrefix,
     });
     if (!result.ok) return result;
     const before = countRooms(document);
-    const { made, kept, lost } = result;
+    const { made, kept, lost, openingsChanged } = result;
     const size = houseSize(result.document);
     // The size and the areas are both of the house itself.
     const apart = Object.keys(result.document.levels[0].extensions ?? {}).length ? " without what's built on" : "";
@@ -61,10 +63,11 @@ const replanTool: AgentTool<typeof input> = {
     const summary = [
       `Laid the house out again: ${rooms(made)} on ${FLOORS[made.storeys]}${size ? `, ${size} outside${apart}` : ""} (it had ${rooms(before)} on ${FLOORS[document.levels.length] ?? `${document.levels.length} floors`}).${short}`,
       ...(footprint ? [footprint] : []),
+      ...(openingsChanged ? [openingsChanged.length ? `The outside of the house stays as it was, apart from ${roomList(openingsChanged)}.` : "The outside of the house stays as it was."] : []),
       ...(kept.length ? [`Kept ${roomList(kept)}.`] : []),
       ...(lost.length ? [`Couldn't keep ${roomList(lost)}.`] : []),
       "The furniture is laid out afresh.",
-      ...result.notes.filter((n) => n.includes("is added downstairs")),
+      ...result.notes.filter((n) => n.includes("is added downstairs") || n.startsWith("The front door")),
     ].join(" ");
     return {
       ok: true,
