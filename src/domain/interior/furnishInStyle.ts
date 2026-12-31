@@ -68,7 +68,7 @@ export function furnishInStyleCommands(document: PlanDocument, options: FurnishI
       commands.push({ type: "updateRoom", roomId: room.id, changes: { interiorStyle: style } });
     }
     if (remove.length || add.length) {
-      commands.push(document.levels.length > 1 ? { type: "replaceFurniture", levelId: level.id, remove, add } : { type: "replaceFurniture", remove, add });
+      commands.push(floorsOf(document).length > 1 ? { type: "replaceFurniture", levelId: level.id, remove, add } : { type: "replaceFurniture", remove, add });
       placed += add.length;
     }
   }

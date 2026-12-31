@@ -15,6 +15,7 @@ import {
   type HouseBrief,
 } from "../brief/schema";
 import { ROOM_TYPES } from "../plan/schema";
+import { floorsListed } from "../plan/levels";
 import type { Id, Level, PlanDocument } from "../plan/types";
 import { assessPlan, roomConnections, touchesRear } from "./analysis";
 import { ROOM_GOALS } from "./intent";
@@ -95,7 +96,7 @@ export const aiReplySchema = z.object({
 export type AiReply = z.infer<typeof aiReplySchema>;
 
 /** A plan's floors, or the one floor given. */
-const floorsOf = (source: Level | PlanDocument | null): Level[] => (!source ? [] : "levels" in source ? source.levels : [source]);
+const floorsOf = (source: Level | PlanDocument | null): Level[] => (!source ? [] : "levels" in source ? floorsListed(source) : [source]);
 
 /** Summarises the plan for a model: rooms by name and use, size, garden side, doors, and the floor in a house of several. */
 export function designContext(source: Level | PlanDocument | null, brief: HouseBrief, selectedRoomId: Id | null): DesignContext {

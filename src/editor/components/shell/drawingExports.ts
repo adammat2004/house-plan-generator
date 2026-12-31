@@ -1,4 +1,5 @@
-import { assessHouse } from "@/domain/design/analysis";
+import { floorsListed } from "@/domain/plan/levels";
+import { assessHouse, houseArea } from "@/domain/design/analysis";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
 import { effectiveRoofPitch } from "@/domain/project/exterior";
 import { DEFAULT_APPEARANCE } from "@/domain/project/schema";
@@ -79,9 +80,10 @@ export async function exportPdf() {
       const blob = await renderStillBlob(plan, { kind: "exterior" }, { width: 2000, height: 1125, appearance, quality: 0.9 }).catch(() => null);
       const facts = [
         `${house.bedrooms} bed · ${house.bathrooms} bath`,
-        areaLabel(house.totalArea, 0),
+        areaLabel(houseArea(house), 0),
         ...(house.outside ? [sizeText(house.outside.width, house.outside.depth, 1)] : []),
         plan.levels.length > 1 ? `${plan.levels.length} storeys` : "1 storey",
+        ...(plan.basement ? ["basement"] : []),
       ];
       const box = DRAWING_AREA;
       if (blob) {
@@ -116,10 +118,10 @@ export async function exportPdf() {
   }
 
   // 3. Each floor in black and white, to scale.
-  for (const level of plan.levels) {
+  for (const level of floorsListed(plan)) {
     let scale = "";
     sheets.push({
-      title: plan.levels.length > 1 ? `${level.name} plan` : "Floor plan",
+      title: floorsListed(plan).length > 1 ? `${level.name} plan` : "Floor plan",
       get scale() {
         return scale;
       },

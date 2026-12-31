@@ -369,7 +369,7 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
       const { color, roughness } = FURNITURE[tone];
       // Woods, fabrics and bedding follow the interior style, the room's own where it has one.
       const map = tone === "wood" ? textures.keep("inside:wood", woodTexture) : null;
-      furniture.set(key, tone === "glass" ? clearGlass : std(own?.colour ?? modelFurnitureColour(style, tone) ?? color, { roughness: own?.roughness ?? roughness, ...(tone === "steel" ? { metalness: 0.6 } : {}), ...(map ? { map } : {}) }));
+      furniture.set(key, tone === "glass" ? clearGlass : std(own?.colour ?? modelFurnitureColour(style, tone) ?? color, { roughness: own?.roughness ?? roughness, ...(tone === "steel" ? { metalness: 0.6 } : tone === "pool" ? { transparent: true, opacity: 0.72 } : {}), ...(map ? { map } : {}) }));
     }
     return furniture.get(key)!;
   };

@@ -10,6 +10,7 @@ import { DEFAULT_INTERIOR_STYLE } from "@/domain/design/renderRequest";
 import { generationPlot } from "@/domain/project/site";
 import { planLayouts } from "@/domain/design/stripPlanner";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
+import { floorsListed } from "@/domain/plan/levels";
 import type { Level, PlanDocument } from "@/domain/plan/types";
 import { DEFAULT_APPEARANCE } from "@/domain/project/schema";
 import { PROJECT_TEMPLATES } from "@/domain/project/templates";
@@ -461,8 +462,8 @@ function RoomsPreview({ preview, highlight, history }: { preview: Preview; highl
 
   const plans = (
     <div className="studio-zoom" style={{ transform: `scale(${zoom})` }}>
-      {plan && plan.levels.length > 1
-        ? plan.levels.map((l) => (
+      {plan && floorsListed(plan).length > 1
+        ? floorsListed(plan).map((l) => (
             <figure key={l.id} className="rooms-floor">
               <PlanThumbnail level={l} plan={plan} palette="schematic" className="rooms-plan" pad={0.8} detail highlight={highlight}>
                 <PlacementMarkers plan={plan} level={l} brief={brief} picks={picks} />

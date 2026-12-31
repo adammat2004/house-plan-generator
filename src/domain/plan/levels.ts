@@ -32,6 +32,9 @@ export const groundLevel = (doc: PlanDocument): Level => doc.levels[0];
 /** Every floor with the basement first, for code that means the whole house inside: rooms, areas, furniture. */
 export const floorsOf = (doc: PlanDocument): Level[] => (doc.basement ? [doc.basement, ...doc.levels] : doc.levels);
 
+/** Every floor in the order a person reads a house in: from the ground up, and then what's under it. */
+export const floorsListed = (doc: PlanDocument): Level[] => (doc.basement ? [...doc.levels, doc.basement] : doc.levels);
+
 /** The floor at a place in floor order, the basement at -1. */
 export const floorAt = (doc: PlanDocument, index: number): Level | undefined => (index === BASEMENT ? doc.basement : doc.levels[index]);
 

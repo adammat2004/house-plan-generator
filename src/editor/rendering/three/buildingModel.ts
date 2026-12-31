@@ -33,6 +33,8 @@ export interface BuildingModelOptions extends HouseModelOptions {
 
 const RAIL_HEIGHT = 0.9;
 const RAIL = 0.05;
+/** How thick a flight of stairs is under its steps, m. */
+const WAIST = 0.15;
 const TINY = 1e-6;
 
 const lone = new WeakMap<Level, PlanDocument>();
@@ -201,7 +203,7 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
     const z = level.elevation;
     const isTop = i === top;
     const cut = base.cutaway && isTop;
-    const m = buildHouseModel(level, { ...base, cutaway: cut, roof: false, dimensions: false, landscape: base.landscape && i === 0, roomLabels: base.roomLabels && isTop, skipElements: true });
+    const m = buildHouseModel(level, { ...base, cutaway: cut, roof: false, dimensions: false, landscape: base.landscape && i === 0, roomLabels: base.roomLabels && isTop, skipElements: true, overRooms: i > lowest });
     if (i === 0) ground = m;
     for (const b of m.boxes) boxes.push(z ? { ...b, z0: b.z0 + z, ...(b.kind === "door" && b.wallId && m.externalWallIds?.has(b.wallId) ? { glazed: true } : {}) } : b);
     // A basement's walls face the soil, not the garden.
@@ -244,7 +246,9 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
       const rise = floorToFloor(doc, i) / s.plan.risers;
       for (const t of s.plan.treads) {
         const h = Math.min(t.step * rise, cap);
-        if (h > TINY) boxes.push(rectBox("stair", t.rect, z, h));
+        // Over a flight coming up from below the steps are a slope open underneath, or they'd fill the way up it.
+        const thick = s.role === "through" ? Math.min(h, rise + WAIST) : h;
+        if (h > TINY) boxes.push(rectBox("stair", t.rect, z + h - thick, thick));
       }
     }
   }
@@ -282,6 +286,7 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
   }
 
   const g = ground!;
+  const wells = doc.basement ? openings(0) : (g.wells ?? []);
   if (base.dimensions && g.outside) {
     const env = analyzeEnvelope(doc.levels[0]);
     const o = g.outside;
@@ -294,5 +299,5 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
     }
   }
   const flatTop = base.roof && !base.cutaway && !pitched && top === n - 1 ? ROOF_SLAB + PARAPET : 0;
-  return { boxes, floors, ...(doc.basement ? { wells: openings(0) } : {}), outside: g.outside, outline: g.outline, slabs: [], wallHeight: height, labels, externalWallIds, site: g.site, paving: g.paving, ceilings, furniture, ...(roofs.length ? { roofs } : {}), ...(elementRoofs.length ? { elementRoofs } : {}), top: Math.max(elementTop, height + flatTop, roofTop(roofs), ...extensionParts(doc.levels[0]).map((x) => x.height)) };
+  return { boxes, floors, ...(wells.length ? { wells } : {}), outside: g.outside, outline: g.outline, slabs: [], wallHeight: height, labels, externalWallIds, site: g.site, paving: g.paving, ceilings, furniture, ...(roofs.length ? { roofs } : {}), ...(elementRoofs.length ? { elementRoofs } : {}), top: Math.max(elementTop, height + flatTop, roofTop(roofs), ...extensionParts(doc.levels[0]).map((x) => x.height)) };
 }

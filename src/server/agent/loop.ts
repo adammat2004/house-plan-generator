@@ -5,6 +5,7 @@ import type { HouseSizing } from "@/domain/agent/replanHouse";
 import { planSummary } from "@/domain/agent/summary";
 import type { AgentContext, AgentPhoto, AgentRequest } from "@/domain/agent/request";
 import type { AgentChange, AgentEvent, AgentFailure, AgentTurnResult, AgentUnsupported } from "@/domain/agent/types";
+import { floorsOf, levelById } from "@/domain/plan/levels";
 import type { Id, PlanDocument } from "@/domain/plan/types";
 import { plainText } from "./plainText";
 import { DEFAULT_APPEARANCE, type Appearance } from "@/domain/project/schema";
@@ -233,8 +234,8 @@ export async function runAgentTurn(input: AgentTurnInput): Promise<AgentTurnResu
 
 /** A message when the change would alter a pinned room, as applying a planner option is refused. */
 function pinnedBreak(before: PlanDocument, after: PlanDocument): string | null {
-  for (const level of before.levels) {
-    const next = after.levels.find((l) => l.id === level.id);
+  for (const level of floorsOf(before)) {
+    const next = levelById(after, level.id);
     const [pinned] = next && next !== level ? pinnedRoomChanges(level, next, { furniture: true }) : [];
     if (pinned) return pinnedMessage(pinned.name);
   }

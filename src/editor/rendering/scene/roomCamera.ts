@@ -49,6 +49,22 @@ const FEATURE: Partial<Record<FurnitureKind, number>> = {
   tv_unit: 1,
   wardrobe: 1,
   car: 2,
+  dining_set_10: 3,
+  fireplace: 4,
+  grand_piano: 4,
+  freestanding_bath: 4,
+  double_basin: 2,
+  hot_tub: 4,
+  sauna: 3,
+  treadmill: 3,
+  exercise_bike: 2,
+  weight_bench: 2,
+  dumbbell_rack: 2,
+  cinema_screen: 14,
+  pool_table: 5,
+  table_tennis: 4,
+  bar_counter: 4,
+  wine_rack: 4,
 };
 
 const inside = (clear: MultiPolygon, p: Point2) => clear.some((poly) => pointInPolygon(poly, p));
@@ -265,7 +281,7 @@ function furnishedPose(level: Level, roomId: Id, ctx: NonNullable<ReturnType<typ
           const seen = corners(r).filter((p) => aside(p) < half * 0.94).length / 4;
           const front = Math.max(0, dir.x * back.x + dir.y * back.y);
           // The bed or the sofa is what the picture is of; seen from behind it's nothing to look at.
-          if (SEATED.has(item.kind) || item.kind === "kitchen_run") total += weight * (0.4 + 1.6 * seen) * Math.min(1, front * 1.6);
+          if (SEATED.has(item.kind) || item.kind === "kitchen_run" || item.kind === "cinema_screen") total += weight * (0.4 + 1.6 * seen) * Math.min(1, front * 1.6);
           else total += weight * seen * (0.35 + 0.65 * front);
           // Something tall or right at one's feet fills the picture.
           if (d < (item.height > 1.2 ? 1.6 : 0.9)) total -= 3;
@@ -277,10 +293,38 @@ function furnishedPose(level: Level, roomId: Id, ctx: NonNullable<ReturnType<typ
   }
   if (!best) return null;
   return {
-    eye: { ...best.eye, z: EYE_HEIGHT },
+    // Standing, over the backs of the rows in a cinema.
+    eye: { ...best.eye, z: items.some((i) => i.item.kind === "cinema_screen") ? 1.85 : EYE_HEIGHT },
     target: { x: best.eye.x + best.dir.x * 3, y: best.eye.y + best.dir.y * 3, z: 0.95 },
     vfov: (2 * Math.atan(Math.tan(half) / aspect) * 180) / Math.PI,
   };
+}
+
+/** Across a pool to its far corner, from standing height beside it, so the water fills the foreground. */
+function poolPose(level: Level, roomId: Id, ctx: NonNullable<ReturnType<typeof roomContext>>, aspect: number): CameraPose | null {
+  const items = furnitureInRoom(level, roomId);
+  const pool = items.find((i) => i.kind === "swimming_pool");
+  if (!pool) return null;
+  const rects = items.map(furnitureRect);
+  const p = furnitureRect(pool);
+  const middle = { x: (p.minX + p.maxX) / 2, y: (p.minY + p.maxY) / 2 };
+  const { bounds: b } = ctx;
+  let best: Point2 | null = null;
+  let top = -Infinity;
+  for (let x = b.minX + 0.35; x <= b.maxX - 0.349; x += 0.25) {
+    for (let y = b.minY + 0.35; y <= b.maxY - 0.349; y += 0.25) {
+      if (!standable(ctx.clear, rects, { x, y })) continue;
+      const [dx, dy] = [x - middle.x, y - middle.y];
+      const d = Math.hypot(dx, dy);
+      const beside = items.filter((i) => i !== pool).some((i) => Math.hypot(i.position.x - x, i.position.y - y) < 1.3);
+      // Well back from it, more along its length than across, with nothing right beside the camera.
+      const along = pool.rotation % 180 === 0 ? Math.abs(dx) : Math.abs(dy);
+      const total = d + along * 0.4 - (beside ? 2 : 0) - (Math.min(Math.abs(dx), Math.abs(dy)) < 0.8 ? 1 : 0);
+      if (total > top + 1e-9) [top, best] = [total, { x, y }];
+    }
+  }
+  if (!best) return null;
+  return { eye: { ...best, z: 1.65 }, target: { ...middle, z: 0.35 }, vfov: (2 * Math.atan(Math.tan((SMALL_LENS * Math.PI) / 360) / aspect) * 180) / Math.PI };
 }
 
 /** A view of one room from inside it, or null if the room isn't on the plan; `stairs` are its floor's, from `flightsOf`. */
@@ -291,6 +335,8 @@ export function roomCameraPose(level: Level, roomId: Id, aspect: number, stairs:
   const clear = region.clear;
   const flights = stairs.filter((f) => inside(ctx.clear, f.step));
   const narrow = Math.min(ctx.bounds.maxX - ctx.bounds.minX, ctx.bounds.maxY - ctx.bounds.minY) < SMALL;
+  const swim = poolPose(level, roomId, ctx, aspect);
+  if (swim) return swim;
   // An L-shaped hall is narrow whatever it measures corner to corner.
   if ((narrow || flights.length || level.rooms[roomId]?.type === "hall") && !furnitureInRoom(level, roomId).some((i) => SEATED.has(i.kind))) {
     const pose = smallRoomPose(level, roomId, ctx, aspect, flights);

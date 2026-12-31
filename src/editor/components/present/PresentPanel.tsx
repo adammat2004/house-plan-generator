@@ -1,6 +1,6 @@
 "use client";
 
-import { floorIndex, floorLabel, floorsOf } from "@/domain/plan/levels";
+import { floorIndex, floorLabel, floorsOf, isBasement } from "@/domain/plan/levels";
 import { FLOOR_MATERIALS } from "@/domain/plan/schema";
 import type { FloorMaterial, Level, Room } from "@/domain/plan/types";
 import { Button, IconButton, NumberField, SegmentedControl, Tabs, Toggle } from "@/components/ui/controls";
@@ -194,7 +194,11 @@ function ShowTab() {
             label="Floors shown"
             value={upTo}
             options={[...all.map((l) => ({ value: l.id, label: floorLabel(plan, floorIndex(plan, l.id)!) })), { value: "all", label: "All" }]}
-            onChange={(value) => set3d({ upTo: value === "all" ? null : value })}
+            onChange={(value) => {
+              // Going under the ground or back up is a different thing to look at, so the camera finds it afresh.
+              const moves = [value, upTo].some((id) => isBasement(plan, id)) && value !== upTo;
+              set3d({ upTo: value === "all" ? null : value, ...(moves ? { camera: v.camera === "aerial" ? "aerial" : "orbit", interiorRoomId: null, cameraKey: v.cameraKey + 1 } : {}) });
+            }}
             testIdPrefix="show-floors"
           />
           <p className="field-hint">Choose a floor to leave off the ones above it, and look in from above.</p>

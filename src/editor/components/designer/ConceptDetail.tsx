@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { PLAN_FEATURE_LABEL, type PlanFeature } from "@/domain/design/analysis";
+import { houseArea, PLAN_FEATURE_LABEL, type PlanFeature } from "@/domain/design/analysis";
 import { formatArea } from "@/domain/geometry/numeric";
 import { ROOM_TYPE_LABEL } from "@/domain/plan/rooms";
 import {
@@ -150,9 +150,15 @@ export function ConceptDetail({ concept }: { concept: Concept }) {
                   <dd>{areaLabel(other, 1)}</dd>
                 </div>
               )}
+              {a.basement && (
+                <div>
+                  <dt>Basement</dt>
+                  <dd>{areaLabel(a.basement.area, 1)}</dd>
+                </div>
+              )}
               <div className="is-total">
                 <dt>Total floor area</dt>
-                <dd data-testid="detail-total-area">{areaText(a.totalArea, 1)}</dd>
+                <dd data-testid="detail-total-area">{areaText(houseArea(a), 1)}</dd>
               </div>
             </dl>
           </>
@@ -162,7 +168,7 @@ export function ConceptDetail({ concept }: { concept: Concept }) {
           <RoomGallery planId={concept.meta.id} level={concept.plan} />
           <h3 className="detail-heading">All rooms</h3>
           <ul className="room-list">
-            {a.rooms.map((r) => (
+            {[...a.rooms, ...(a.basement?.rooms ?? [])].map((r) => (
               <li key={r.id}>
                 <span className="room-list-icon">{r.type === "bedroom" || r.type === "primary_bedroom" ? <BedIcon width={16} height={16} /> : r.type === "bathroom" || r.type === "ensuite" || r.type === "wc" ? <BathIcon width={16} height={16} /> : <AreaIcon width={16} height={16} />}</span>
                 <span>
@@ -193,7 +199,7 @@ export function ConceptDetail({ concept }: { concept: Concept }) {
             )}
             <div>
               <dt>Floor area (inside walls{a.storeys ? ", every floor" : ""})</dt>
-              <dd>{areaText(a.totalArea, 1)}</dd>
+              <dd>{areaText(houseArea(a), 1)}</dd>
             </div>
             <div>
               <dt>Living spaces</dt>

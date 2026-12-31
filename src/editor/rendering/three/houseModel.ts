@@ -4,7 +4,7 @@ import { itemRoomStyles } from "@/domain/interior/itemStyles";
 import { deriveLevelGeometry, deriveRoomRegions, roomFaceIndices } from "@/domain/geometry/derive";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
 import { slabPartition } from "@/domain/geometry/outline";
-import type { PolygonWithHoles, Ring } from "@/domain/geometry/polygons";
+import { difference, rectToPolygon, type PolygonWithHoles, type Ring } from "@/domain/geometry/polygons";
 import type { Rect } from "@/domain/geometry/vector";
 import { pointAtParam, type WallAxis } from "@/domain/geometry/walls";
 import { extensionParts, extensionWallIds, houseOutline, type ExtensionParts } from "@/domain/exterior/extensions";
@@ -15,6 +15,7 @@ import type { Site } from "@/domain/project/site";
 import { buildGarden, pavingOf, type Garden, type Paving } from "../scene/garden";
 import { groundsGeometry } from "./groundsModel";
 import { furnitureBoxes, type FurnitureTone } from "./furnitureModel";
+import { basin, canSink, poolHole } from "./sunkenPool";
 import { ridgeAxis, rearSideOf } from "@/domain/exterior/facing";
 import { pitchRadians, roofTop, type RoofForm, type RoofPiece } from "./roofModel";
 import { floorRoof, PARAPET, ROOF_SLAB, type RoofSection } from "./roofSections";
@@ -156,7 +157,7 @@ export interface HouseModel {
   externalWallIds?: ReadonlySet<Id>;
   /** The highest point of the house, roof included. */
   top?: number;
-  /** Where stairs go down through the ground to a basement. */
+  /** Holes in the ground under the house: a pool let into it, or stairs down to a basement. */
   wells?: Rect[];
 }
 
@@ -189,6 +190,8 @@ export interface HouseModelOptions {
   gableFacing?: "front" | "sides";
   /** Leave porches, chimneys and dormers off: the building model adds them once the whole roof is known. */
   skipElements?: boolean;
+  /** There are rooms under this floor, so a pool on it stands on the floor rather than being let into it. */
+  overRooms?: boolean;
 }
 
 export const CUTAWAY_HEIGHT = 1.2;
@@ -253,12 +256,17 @@ function build(level: Level, options: HouseModelOptions): HouseModel {
   }
 
   const furniture: FurniturePlacement[] = [];
+  const pools = options.furniture && !options.overRooms ? Object.values(level.furniture).filter(canSink) : [];
+  const wells = pools.map(poolHole);
+  if (wells.length) for (const f of floors) f.polygons = f.polygons.flatMap((p) => difference(p, wells.map(rectToPolygon)));
   if (options.furniture) {
     const cap = options.cutaway ? CUTAWAY_HEIGHT : Infinity;
     const ownStyles = itemRoomStyles(level);
     for (const item of Object.values(level.furniture)) {
       const style = ownStyles.get(item.id);
-      boxes.push(...furnitureBoxes(item, cap).map((b) => (style ? { ...b, style } : b)));
+      // Only the edge and handrails of a pool let into the floor are above it.
+      const own = pools.includes(item) ? [...furnitureBoxes(item, cap).filter((b) => b.tone !== "pool"), ...basin(item)] : furnitureBoxes(item, cap);
+      boxes.push(...own.map((b) => (style ? { ...b, style } : b)));
       furniture.push({ item, z: 0, cap, ...(style ? { style } : {}) });
     }
   }
@@ -307,7 +315,7 @@ function build(level: Level, options: HouseModelOptions): HouseModel {
   boxes.push(...garages.boxes);
   if (garages.roofs.length) elementRoofs = [...(elementRoofs ?? []), ...garages.roofs];
   const externalWallIds = new Set([...geometry.axes.values()].filter((a) => a.wall.role === "external").map((a) => a.wall.id));
-  return { boxes, floors, outside, outline, slabs, wallHeight, labels, ...(extensions.length ? { ceilings: [...slabs.map((rect) => ({ rect, z: wallHeight })), ...extensions.map((x) => ({ rect: x.rect, z: x.height }))] } : {}), externalWallIds, site: options.landscape && outside ? buildGarden(level, options.site) : null, paving: pavingOf(level), furniture, ...(roofs ? { roofs } : {}), ...(elementRoofs ? { elementRoofs } : {}), top };
+  return { boxes, floors, outside, outline, slabs, wallHeight, labels, ...(extensions.length ? { ceilings: [...slabs.map((rect) => ({ rect, z: wallHeight })), ...extensions.map((x) => ({ rect: x.rect, z: x.height }))] } : {}), externalWallIds, site: options.landscape && outside ? buildGarden(level, options.site) : null, paving: pavingOf(level), furniture, ...(roofs ? { roofs } : {}), ...(elementRoofs ? { elementRoofs } : {}), ...(wells.length ? { wells } : {}), top };
 }
 
 /** The highest point of a set of element boxes and roofs. */

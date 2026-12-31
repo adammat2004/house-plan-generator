@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { assessHouse, assessPlan, roomBounds } from "@/domain/design/analysis";
+import { assessHouse, houseArea, assessPlan, roomBounds } from "@/domain/design/analysis";
 import { assessHouseSense } from "@/domain/design/houseSense";
 import { floorFor } from "@/domain/design/program";
 import { DEFAULT_INTERIOR_STYLE } from "@/domain/design/renderRequest";
@@ -59,10 +59,11 @@ function Review() {
   const concept = concepts.find((c) => c.meta.id === planId);
   const name = concept ? (concept.letter ? `${concept.letter} · ${concept.title}` : concept.title) : (label ?? "Your plan");
   const facts = [
-    areaText(a.totalArea, 0),
+    areaText(houseArea(a), 0),
     `${a.bedrooms} bed`,
     `${a.bathrooms} bath`,
     ...(a.storeys && a.storeys > 1 ? [storeysWord(a.storeys)] : []),
+    ...(a.basement ? ["basement"] : []),
     ...(a.outside ? [sizeText(a.outside.width, a.outside.depth, 1)] : []),
   ].join(" · ");
 
@@ -124,7 +125,7 @@ function Review() {
           ))}
           <p className="schedule-total">
             <span>Total floor area</span>
-            <strong data-testid="review-total-area">{areaText(a.totalArea, 1)}</strong>
+            <strong data-testid="review-total-area">{areaText(houseArea(a), 1)}</strong>
           </p>
         </div>
 
