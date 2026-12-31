@@ -105,7 +105,9 @@ async function sprite(url, { width, depth, height, pxPerM, marginM }) {
   ctx.drawImage(colour, 0, 0);
   const data = out.toDataURL("image/png");
   r.dispose();
+  r.forceContextLoss();
   m.dispose();
+  m.forceContextLoss();
   return data;
 }
 
@@ -130,8 +132,31 @@ async function preview(url, { width, depth, height }) {
   r.render(scene, camera);
   const data = r.domElement.toDataURL("image/png");
   r.dispose();
+  r.forceContextLoss();
   return data;
 }
 
-window.bake = async (url, dims) => ({ sprite: await sprite(url, dims), preview: await preview(url, dims) });
+/** The same view with nothing round it, filling the frame, for the app's picker. */
+async function thumb(url, { width, depth, height }) {
+  const px = 440;
+  const py = 330;
+  const r = renderer(px, py, true);
+  const scene = lightScene(r, { x: width, z: depth });
+  scene.add(await load(url));
+  const camera = new THREE.PerspectiveCamera(24, px / py, 0.02, 100);
+  // A rug or a picture is looked at more squarely than a piece of furniture.
+  const [flat, thin] = [height < Math.min(width, depth) * 0.1, depth < Math.min(width, height) * 0.15];
+  const from = (flat ? new THREE.Vector3(-0.3, 1.1, 0.75) : thin ? new THREE.Vector3(-0.3, 0.12, 1) : new THREE.Vector3(-0.5, 0.42, 0.85)).normalize();
+  const reach = new THREE.Vector3(width, height, depth).length() / 2 / Math.sin((12 * Math.PI) / 180);
+  const middle = new THREE.Vector3(0, height / 2, 0);
+  camera.position.copy(middle).addScaledVector(from, reach * 1.02);
+  camera.lookAt(middle);
+  r.render(scene, camera);
+  const data = r.domElement.toDataURL("image/png");
+  r.dispose();
+  r.forceContextLoss();
+  return data;
+}
+
+window.bake = async (url, dims) => ({ sprite: await sprite(url, dims), preview: dims.preview ? await preview(url, dims) : null, thumb: await thumb(url, dims) });
 window.bakeReady = true;

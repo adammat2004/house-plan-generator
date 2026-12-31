@@ -14,6 +14,12 @@ export type FurnitureTone = "fabric" | "cushion" | "wood" | "white" | "dark" | "
 
 type Piece = [x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, tone: FurnitureTone];
 
+/** A top on four legs. */
+function table(x: number, y: number, h: number): Piece[] {
+  const leg = Math.min(0.04, x / 3, y / 3);
+  return [[-x, x, -y, y, h - 0.04, h, "wood"], ...([-1, 1] as const).flatMap((a) => ([-1, 1] as const).map((b): Piece => [a > 0 ? x - leg : -x, a > 0 ? x : -x + leg, b > 0 ? y - leg : -y, b > 0 ? y : -y + leg, 0, h - 0.04, "wood"]))];
+}
+
 function pieces(item: Furniture): Piece[] {
   const x = item.width / 2;
   const y = item.depth / 2;
@@ -71,14 +77,112 @@ function pieces(item: Furniture): Piece[] {
         }
       return out;
     }
+    case "daybed":
+      return [
+        [-x, x, -y, y, 0, h * 0.55, "fabric"],
+        [-x, x, y - 0.12, y, h * 0.55, h, "wood"],
+      ];
+    case "ottoman":
+    case "basket":
+      return [[-x, x, -y, y, 0, h, "fabric"]];
+    case "side_table":
+    case "console_table":
+    case "dining_table":
+    case "bench":
+      return table(x, y, h);
+    case "dining_chair":
+    case "bar_stool": {
+      const seat = item.kind === "bar_stool" ? h * 0.92 : h * 0.54;
+      return [...table(x, y, seat), ...(item.kind === "dining_chair" ? [[-x, x, y - 0.04, y, seat, h, "wood"] as Piece] : [])];
+    }
+    case "dining_set_round": {
+      const r = Math.min(x, y) - 0.35;
+      return [
+        [-r, r, -r, r, h - 0.04, h, "wood"],
+        [-0.06, 0.06, -0.06, 0.06, 0, h - 0.04, "wood"],
+        ...([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).flatMap(([a, b]): Piece[] => {
+          const [cx, cy] = [a * (r + 0.12), b * (r + 0.12)];
+          return [[cx - 0.2, cx + 0.2, cy - 0.2, cy + 0.2, 0.42, 0.46, "wood"], [cx - 0.17, cx + 0.17, cy - 0.17, cy + 0.17, 0, 0.42, "dark"]];
+        }),
+      ];
+    }
+    case "bunk_bed":
+      return [
+        [-x, x, -y, y, 0.2, 0.42, "linen"],
+        [-x, x, -y, y, h - 0.45, h - 0.23, "linen"],
+        ...([-1, 1] as const).flatMap((a) => ([-1, 1] as const).map((b): Piece => [a > 0 ? x - 0.06 : -x, a > 0 ? x : -x + 0.06, b > 0 ? y - 0.06 : -y, b > 0 ? y : -y + 0.06, 0, h, "wood"])),
+      ];
+    case "cot":
+      return [
+        [-x + 0.03, x - 0.03, -y + 0.03, y - 0.03, 0.3, 0.42, "linen"],
+        [-x, -x + 0.03, -y, y, 0.1, h, "wood"],
+        [x - 0.03, x, -y, y, 0.1, h, "wood"],
+        [-x, x, -y, -y + 0.03, 0.1, h, "wood"],
+        [-x, x, y - 0.03, y, 0.1, h, "wood"],
+      ];
+    case "dressing_table":
+      return [...table(x, y, h * 0.55), [-x * 0.4, x * 0.4, y - 0.04, y - 0.01, h * 0.58, h, "glass"]];
+    case "cooker":
+      return [
+        [-x, x, -y, y, 0, h - 0.02, "white"],
+        [-x, x, -y, y, h - 0.02, h, "dark"],
+      ];
+    case "floor_lamp":
+    case "table_lamp":
+      return [
+        [-x * 0.6, x * 0.6, -y * 0.6, y * 0.6, 0, h * 0.05, "dark"],
+        [-0.012, 0.012, -0.012, 0.012, 0, h * 0.75, "dark"],
+        [-x * 0.8, x * 0.8, -y * 0.8, y * 0.8, h * 0.72, h, "linen"],
+      ];
+    case "pendant_light":
+      return [
+        [-0.006, 0.006, -0.006, 0.006, h * 0.3, h, "dark"],
+        [-x * 0.8, x * 0.8, -y * 0.8, y * 0.8, 0, h * 0.3, "linen"],
+      ];
+    case "ceiling_fan":
+      return [
+        [-0.1, 0.1, -0.1, 0.1, 0, h, "white"],
+        [-x, x, -0.07, 0.07, 0.1, 0.12, "wood"],
+        [-0.07, 0.07, -y, y, 0.1, 0.12, "wood"],
+      ];
+    case "coat_stand":
+      return [
+        [-0.02, 0.02, -0.02, 0.02, 0, h, "wood"],
+        [-x, x, -0.015, 0.015, h * 0.88, h * 0.9, "wood"],
+        [-x * 0.8, x * 0.8, -y * 0.8, y * 0.8, 0, 0.03, "wood"],
+      ];
+    case "mirror":
+      return [[-x, x, -y, y, 0, h, "wood"], [-x + 0.03, x - 0.03, -y - 0.002, -y + 0.004, 0.03, h - 0.03, "glass"]];
+    case "wall_art":
+      return [[-x, x, -y, y, 0, h, "wood"], [-x + 0.03, x - 0.03, -y - 0.002, -y + 0.004, 0.03, h - 0.03, "linen"]];
+    case "wall_shelf":
+      return [[-x, x, -y, y, 0, 0.03, "wood"]];
+    case "tabletop_plant":
+      return [
+        [-x * 0.6, x * 0.6, -y * 0.6, y * 0.6, 0, h * 0.4, "white"],
+        [-x, x, -y, y, h * 0.4, h, "leaf"],
+      ];
+    case "rug":
+      return [[-x, x, -y, y, 0, h, "fabric"]];
+    case "books":
+    case "ornament":
+    case "vase":
+    case "wall_light":
+    case "wall_clock":
+      return [[-x, x, -y, y, 0, h, "linen"]];
+    case "cabinet":
+    case "piano":
+    case "room_divider":
+    case "floor_clock":
     case "bookcase":
     case "wardrobe":
     case "sideboard":
     case "chest_of_drawers":
       return [[-x, x, -y, y, 0, h, "wood"]];
     case "dining_set_4":
+    case "dining_set_8":
     case "dining_set_6": {
-      const perSide = item.kind === "dining_set_6" ? 3 : 2;
+      const perSide = { dining_set_4: 2, dining_set_6: 3, dining_set_8: 4 }[item.kind];
       const tableD = Math.max(item.depth - 0.9, 0.6) / 2;
       const tableW = (item.width - 0.1) / 2;
       const out: Piece[] = [[-tableW, tableW, -tableD, tableD, h - 0.04, h, "wood"]];
@@ -234,12 +338,12 @@ export function ownShade(item: Pick<Furniture, "kind" | "colour" | "top">, tone:
 }
 
 /** Boxes for one piece; in a cutaway nothing rises above the cut. */
-export function furnitureBoxes(item: Furniture, cap = Infinity): Box[] {
+export function furnitureBoxes(item: Furniture, cap = Infinity, foot = 0): Box[] {
   const angle = (item.rotation * Math.PI) / 180;
   const out: Box[] = [];
-  for (const [x0, x1, y0, y1, z0, z1raw, tone] of pieces(item)) {
-    const z1 = Math.min(z1raw, cap);
-    if (z1 - z0 < 0.005 || x1 - x0 < 0.005 || y1 - y0 < 0.005) continue;
+  for (const [x0, x1, y0, y1, z0raw, z1raw, tone] of pieces(item)) {
+    const [z0, z1] = [z0raw + foot, Math.min(z1raw + foot, cap)];
+    if (z1 - z0 < 0.004 || x1 - x0 < 0.005 || y1 - y0 < 0.005) continue;
     out.push({
       kind: "furniture",
       tone,

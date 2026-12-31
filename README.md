@@ -142,6 +142,7 @@ Furniture:
   - **⌘D** duplicates it.
   - **Delete** removes it.
   - The inspector sets its exact width, depth and height, and shows the gaps to the walls around it.
+- Each piece comes in several designs. It follows its room's style until you pick one, under the catalog or in the piece's own card. Rugs lie under furniture, lamps and vases stand on it and move with it, and pictures, mirrors and lights hang on walls or from the ceiling.
 - Furniture never blocks an edit. A piece that ends up in a wall, a door swing or another piece is outlined in red, and the inspector says why.
 - Structure shows furniture faded. In 3D it can be hidden with **Show furniture**.
 
@@ -244,6 +245,7 @@ tests/
 docs/adr/0001-plan-document-and-geometry.md  Units, references, topology, derived data
 docs/adr/0002-project-variants-and-design-intent.md  Rooms, brief, variants, intent → planner
 docs/adr/0003-furniture.md                 Furniture schema, commands, layouts, snapping
+docs/adr/0038-furniture-designs.md         Furniture designs by style, and pieces off the floor
 docs/adr/0004-claude-request-reader.md     Claude reading requests and brief notes into intent
 docs/adr/0005-rooms-first-and-photo-renders.md  Houses sized from rooms; 3D stills; Gemini photo renders
 docs/adr/0006-rooms-step.md                The Rooms step

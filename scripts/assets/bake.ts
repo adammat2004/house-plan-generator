@@ -18,7 +18,7 @@ const THREE = join(process.cwd(), "node_modules/three");
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".glb": "model/gltf-binary" };
 
 export interface Baker {
-  bake(glb: Uint8Array, dims: { width: number; depth: number; height: number }): Promise<{ sprite: Buffer; preview: Buffer; size: [number, number] }>;
+  bake(glb: Uint8Array, dims: { width: number; depth: number; height: number }, preview?: boolean): Promise<{ sprite: Buffer; preview: Buffer; /** The piece on nothing, cropped, for a picker. */ thumb: Buffer; size: [number, number] }>;
   close(): Promise<void>;
 }
 
@@ -44,20 +44,21 @@ export async function createBaker(): Promise<Baker> {
   });
 
   return {
-    async bake(glb, dims) {
+    async bake(glb, dims, preview = true) {
       const url = `/model/${next++}.glb`;
       models.set(url, glb);
       try {
-        const { sprite, preview } = await page.evaluate(
-          async ([u, d]) => (window as unknown as { bake: (u: string, d: unknown) => Promise<{ sprite: string; preview: string }> }).bake(u, d),
-          [`${ORIGIN}${url}`, { ...dims, pxPerM: SPRITE.pxPerM, marginM: SPRITE.marginM }] as const,
+        const pictures = await page.evaluate(
+          async ([u, d]) => (window as unknown as { bake: (u: string, d: unknown) => Promise<{ sprite: string; preview: string | null; thumb: string }> }).bake(u, d),
+          [`${ORIGIN}${url}`, { ...dims, preview, pxPerM: SPRITE.pxPerM, marginM: SPRITE.marginM }] as const,
         );
         const png = (data: string) => Buffer.from(data.slice(data.indexOf(",") + 1), "base64");
-        const spritePng = png(sprite);
+        const spritePng = png(pictures.sprite);
         const meta = await sharp(spritePng).metadata();
         return {
           sprite: await sharp(spritePng).webp({ quality: 86, alphaQuality: 90, effort: 5 }).toBuffer(),
-          preview: await sharp(png(preview)).webp({ quality: 82 }).toBuffer(),
+          preview: pictures.preview ? await sharp(png(pictures.preview)).webp({ quality: 82 }).toBuffer() : Buffer.alloc(0),
+          thumb: await sharp(png(pictures.thumb)).trim().resize(200, 150, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } }).webp({ quality: 80, alphaQuality: 85 }).toBuffer(),
           size: [meta.width ?? 0, meta.height ?? 0],
         };
       } finally {

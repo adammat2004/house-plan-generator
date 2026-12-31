@@ -81,6 +81,9 @@ export const INTERIOR_STYLE_LABEL: Record<InteriorStyle, string> = {
   industrial: "Industrial",
   farmhouse: "Farmhouse",
   coastal: "Coastal",
+  cosy: "Cosy",
+  mid_century: "Mid-century",
+  traditional: "Classic",
 };
 
 /** The house's architectural style in exterior photo renders. */

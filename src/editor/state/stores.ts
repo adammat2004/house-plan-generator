@@ -347,7 +347,7 @@ export interface Settings {
   door: { width: number; height: number };
   window: { width: number; height: number; sillHeight: number };
   /** What the Furniture tool places, and which way free-standing pieces face. */
-  furniture: { kind: FurnitureKind; rotation: FurnitureRotation };
+  furniture: { kind: FurnitureKind; rotation: FurnitureRotation; /** The design picked; absent follows the room's style. */ design?: string };
   /** What the Stairs tool places. */
   stairs: { shape: StairShape; turn: "left" | "right"; rotation: FurnitureRotation; width: number; going: number };
 }
@@ -1389,8 +1389,8 @@ export function createEditorActions({ documents, session, project }: EditorStore
     },
 
     /** Picks what the Furniture tool places and switches to it. */
-    chooseFurniture(kind: FurnitureKind) {
-      session.setState((s) => ({ settings: { ...s.settings, furniture: { ...s.settings.furniture, kind } } }));
+    chooseFurniture(kind: FurnitureKind, design?: string) {
+      session.setState((s) => ({ settings: { ...s.settings, furniture: { rotation: s.settings.furniture.rotation, kind, ...(design ? { design } : {}) } } }));
       this.setTool("furniture");
     },
 

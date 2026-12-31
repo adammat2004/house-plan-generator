@@ -55,7 +55,7 @@ export function furnishInStyleCommands(document: PlanDocument, options: FurnishI
         if (wanted) skipped.push(room.id);
         continue;
       }
-      const result = furnishRoom(level, room.id, `${idPrefix}-${room.id}`, { keepOut, seed });
+      const result = furnishRoom(level, room.id, `${idPrefix}-${room.id}`, { keepOut, seed, dress: style });
       if (!result) {
         skipped.push(room.id);
         continue;

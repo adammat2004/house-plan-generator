@@ -1,7 +1,7 @@
 import { roomRegion } from "@/domain/design/analysis";
-import { FURNITURE_CATALOG } from "@/domain/furniture/catalog";
+import { FURNITURE_CATALOG, takesRoom } from "@/domain/furniture/catalog";
 import { backDirection, furnitureRect, rectOverlapArea } from "@/domain/furniture/geometry";
-import { furnitureInRoom, roomContext, type RoomEdge } from "@/domain/furniture/layout";
+import { furnitureInRoom as allInRoom, roomContext, type RoomEdge } from "@/domain/furniture/layout";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
 import { levelStairs } from "@/domain/geometry/stairs";
 import { pointInPolygon, type MultiPolygon } from "@/domain/geometry/polygons";
@@ -27,6 +27,9 @@ export interface CameraPose {
   /** Vertical field of view, degrees. */
   vfov: number;
 }
+
+/** What stands in a room: nothing else is in the way of a camera, or worth turning it for. */
+const furnitureInRoom = (level: Level, roomId: Id) => allInRoom(level, roomId).filter((f) => takesRoom(f.kind));
 
 const EYE_HEIGHT = 1.45;
 const TARGET_HEIGHT = 1.1;

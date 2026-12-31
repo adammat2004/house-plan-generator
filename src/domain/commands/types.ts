@@ -133,6 +133,10 @@ export interface RoomChanges {
 }
 
 export type FurnitureChanges = Partial<Pick<Furniture, "position" | "rotation" | "width" | "depth" | "height">> & {
+  /** null puts it back to the usual one for the room's style. */
+  design?: string | null;
+  /** For a piece on a wall: how high its foot is; null for the usual height. */
+  elevation?: number | null;
   /** `null` goes back to the style's colour. */
   colour?: FurnitureColour | null;
   /** `null` goes back to the usual worktop. */

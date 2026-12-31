@@ -143,6 +143,73 @@ function symbolParts(kind: FurnitureKind, w: number, d: number): Local[] {
       return [rect(-x, -y, x, y, "wood", 0.05), rect(-x + 0.06, -y + 0.06, x - 0.06, y - 0.06, "none", 0.03)];
     case "tv_unit":
       return [rect(-x, -y, x, y, "wood"), rect(-x * 0.75, y - 0.14, x * 0.75, y - 0.07, "dark")];
+    case "dining_set_8":
+      return dining(w, d, 4);
+    case "dining_set_round": {
+      const r = Math.min(x, y) - 0.38;
+      return [
+        ...[[1, 0], [-1, 0], [0, 1], [0, -1]].map(([a, b]) => rect(a * (r + 0.14) - 0.2, b * (r + 0.14) - 0.2, a * (r + 0.14) + 0.2, b * (r + 0.14) + 0.2, "fabric", 0.08)),
+        ellipse(0, 0, r, r, "wood", 32),
+      ];
+    }
+    case "daybed":
+      return [rect(-x, -y, x, y, "wood", 0.03), rect(-x + 0.05, -y + 0.03, x - 0.05, y - 0.1, "fabric", 0.05), rect(-x + 0.08, -y + 0.1, -x + 0.45, y - 0.15, "cushion", 0.06)];
+    case "ottoman":
+      return [rect(-x, -y, x, y, "fabric", 0.1), rect(-x + 0.05, -y + 0.05, x - 0.05, y - 0.05, "cushion", 0.08)];
+    case "side_table":
+      return [ellipse(0, 0, x, y, "wood", 24), ellipse(0, 0, x * 0.85, y * 0.85, "none", 24)];
+    case "console_table":
+    case "dining_table":
+    case "dressing_table":
+    case "bench":
+      return [rect(-x, -y, x, y, "wood", 0.03), rect(-x + 0.04, -y + 0.04, x - 0.04, y - 0.04, "none", 0.02)];
+    case "cabinet":
+      return [rect(-x, -y, x, y, "wood"), line([0, -y], [0, y]), line([-x, -y + 0.05], [x, -y + 0.05])];
+    case "piano":
+      return [rect(-x, -y, x, y, "wood"), rect(-x + 0.06, -y + 0.02, x - 0.06, -y + 0.17, "white"), line([-x, -y + 0.22], [x, -y + 0.22])];
+    case "dining_chair":
+      return [rect(-x, -y, x, y, "fabric", 0.06), rect(-x + 0.02, y - 0.07, x - 0.02, y, "wood", 0.02)];
+    case "bar_stool":
+      return [ellipse(0, 0, x, y, "fabric", 20), ellipse(0, 0, x * 0.75, y * 0.75, "none", 20)];
+    case "cooker":
+      return [rect(-x, -y, x, y, "dark", 0.02), line([-x, -y + 0.05], [x, -y + 0.05]), ...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => ellipse(a * x * 0.45, b * y * 0.42 + 0.02, 0.08, 0.08, "metal", 14))];
+    case "bunk_bed":
+      return [...bed(w, d, 1), rect(-x, -y + 0.25, -x + 0.09, -y + 0.75, "wood")];
+    case "cot":
+      return [rect(-x, -y, x, y, "wood", 0.03), rect(-x + 0.05, -y + 0.05, x - 0.05, y - 0.05, "linen", 0.03)];
+    case "coat_stand":
+      return [ellipse(0, 0, x * 0.75, y * 0.75, "none", 20), line([-x, 0], [x, 0]), line([0, -y], [0, y]), ellipse(0, 0, 0.04, 0.04, "wood", 10)];
+    case "room_divider":
+      return [line([-x, -y], [-x / 3, y], [x / 3, -y], [x, y])];
+    case "floor_clock":
+      return [rect(-x, -y, x, y, "wood"), ellipse(0, 0, y * 0.7, y * 0.7, "linen", 16), line([0, 0], [0, y * 0.5])];
+    case "basket":
+    case "vase":
+      return [ellipse(0, 0, x, y, "linen", 20), ellipse(0, 0, x * 0.65, y * 0.65, "none", 16)];
+    case "floor_lamp":
+    case "table_lamp":
+      return [ellipse(0, 0, x, y, "linen", 20), ellipse(0, 0, x * 0.2, y * 0.2, "dark", 10)];
+    case "pendant_light":
+      return [ellipse(0, 0, x, y, "none", 24), line([-x, 0], [x, 0]), line([0, -y], [0, y])];
+    case "ceiling_fan":
+      return [ellipse(0, 0, x, y, "none", 32), rect(-x, -0.06, x, 0.06, "none"), rect(-0.06, -y, 0.06, y, "none"), ellipse(0, 0, 0.1, 0.1, "none", 14)];
+    case "wall_light":
+      return [ellipse(0, 0, x, y, "linen", 14)];
+    case "rug":
+      return [rect(-x, -y, x, y, "linen"), rect(-x + 0.1, -y + 0.1, x - 0.1, y - 0.1, "none")];
+    case "mirror":
+      return [rect(-x, -y, x, y, "metal")];
+    case "wall_art":
+    case "wall_clock":
+      return [rect(-x, -y, x, y, "dark")];
+    case "wall_shelf":
+      return [rect(-x, -y, x, y, "wood")];
+    case "books":
+      return [rect(-x, -y, x, y, "cushion"), line([-x / 3, -y], [-x / 3, y]), line([x / 3, -y], [x / 3, y])];
+    case "ornament":
+      return [ellipse(0, 0, x, y, "metal", 14)];
+    case "tabletop_plant":
+      return [ellipse(0, 0, x, y, "leaf", 12), ellipse(0, 0, x * 0.5, y * 0.5, "leaf", 10)];
     case "bookcase":
     case "shelving": {
       const parts = [rect(-x, -y, x, y, "wood")];

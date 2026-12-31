@@ -15,6 +15,7 @@ import { blendViewports, fitRect, panBy, pixelsToMetres, screenToWorld, zoomAt, 
 import type { Rect } from "@/domain/geometry/vector";
 import { hitOpeningEdge, hitRefine, hitStairs, hitWall, hitWallEnd, roomAt } from "./hitTest";
 import { FURNITURE_CATALOG } from "@/domain/furniture/catalog";
+import { designById, sizeIn } from "@/domain/furniture/designs";
 import { furnitureRect } from "@/domain/furniture/geometry";
 import { roomEdgeHandles } from "@/domain/design/analysis";
 import { hitFurniture, poseIsClear, snapFurniture, type FurniturePose } from "./furnitureSnap";
@@ -436,7 +437,8 @@ export function createToolController(stores: EditorStores, actions: EditorAction
       if (!item) return;
       // The opposite corner stays put; sizes land on 10 mm (or the grid, when snapping), never under 200 mm.
       const step = grid ? Math.min(grid, 0.05) : 0.01;
-      const min = 0.2;
+      // Small things, a vase or a picture, can be smaller than that already.
+      const min = Math.min(0.2, item.width, item.depth);
       const along = (v: number, a: number) => Math.sign(v - a || 1) * Math.max(min, snapTo(Math.abs(v - a), step));
       const dx = along(world.x, gesture.anchor.x);
       const dy = along(world.y, gesture.anchor.y);
@@ -717,16 +719,16 @@ export function createToolController(stores: EditorStores, actions: EditorAction
   /** The piece the tool would place with its centre at the pointer, settled against a wall when close. */
   function furnitureAt(world: Point2) {
     const { level, radius, grid, session: s } = context();
-    const { kind, rotation } = s.settings.furniture;
-    const spec = FURNITURE_CATALOG[kind];
-    return snapFurniture(level, { kind, position: world, rotation, width: spec.width, depth: spec.depth }, { radius, grid: altHeld ? null : grid });
+    const { kind, rotation, design } = s.settings.furniture;
+    const placed = snapFurniture(level, { kind, position: world, rotation, ...sizeIn(kind, designById(design)) }, { radius, grid: altHeld ? null : grid });
+    return { ...placed, pose: { height: FURNITURE_CATALOG[kind].height, ...placed.pose, ...(design ? { design } : {}) } };
   }
 
   function furnitureMove(world: Point2) {
     const { level } = context();
     const placed = furnitureAt(world);
     session.setState({
-      furnitureDraft: { item: { ...placed.pose, height: FURNITURE_CATALOG[placed.pose.kind].height }, clear: poseIsClear(level, placed.pose) },
+      furnitureDraft: { item: placed.pose, clear: poseIsClear(level, placed.pose) },
       snap: placed.snap,
     });
   }
@@ -739,7 +741,7 @@ export function createToolController(stores: EditorStores, actions: EditorAction
       return;
     }
     const id = `${newIdPrefix()}-furniture`;
-    const result = actions.dispatch({ type: "addFurniture", item: { ...pose, id, height: FURNITURE_CATALOG[pose.kind].height } });
+    const result = actions.dispatch({ type: "addFurniture", item: { ...pose, id } });
     if (result.ok) actions.select({ kind: "furniture", id });
   }
 

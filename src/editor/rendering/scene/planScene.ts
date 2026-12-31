@@ -7,7 +7,8 @@ import { intersection, type MultiPolygon, type Ring } from "@/domain/geometry/po
 import type { Rect } from "@/domain/geometry/vector";
 import { pointAtParam, type WallAxis } from "@/domain/geometry/walls";
 import { roomAtPoint, roomBounds } from "@/domain/design/analysis";
-import { furnitureRect } from "@/domain/furniture/geometry";
+import { furnitureRect, rectOverlapArea } from "@/domain/furniture/geometry";
+import { byMount } from "@/domain/furniture/mounts";
 import { furnitureIssues, type FurnitureProblem } from "@/domain/furniture/issues";
 import type { ElementKind, FloorMaterial, Furniture, FurnitureKind, Id, Level, Opening, Point2, RoomType } from "@/domain/plan/types";
 import { furnitureRug, furnitureSymbol, type SymbolPart } from "./furnitureSymbols";
@@ -139,7 +140,7 @@ export function buildPlanScene(level: Level): PlanScene {
   }
 
   const problems = furnitureIssues(level);
-  const furniture: FurniturePrimitive[] = Object.values(level.furniture).map((item) => ({
+  const furniture: FurniturePrimitive[] = Object.values(level.furniture).sort(byMount).map((item) => ({
     id: item.id,
     kind: item.kind,
     item,
@@ -147,8 +148,11 @@ export function buildPlanScene(level: Level): PlanScene {
     problem: problems.get(item.id) ?? null,
   }));
   const rugs: MultiPolygon = [];
+  // A room with a rug of its own doesn't have another drawn under it.
+  const own = Object.values(level.furniture).filter((f) => f.kind === "rug").map(furnitureRect);
   for (const item of Object.values(level.furniture)) {
-    const ring = furnitureRug(item);
+    const usual = furnitureRug(item);
+    const ring = usual && own.some((r) => rectOverlapArea(r, { minX: Math.min(...usual.map((p) => p.x)), maxX: Math.max(...usual.map((p) => p.x)), minY: Math.min(...usual.map((p) => p.y)), maxY: Math.max(...usual.map((p) => p.y)) }) > 0.05) ? null : usual;
     const room = ring && rooms.find((r) => r.id === roomAtPoint(level, item.position));
     if (ring && room) for (const floor of room.clear) rugs.push(...intersection({ outer: ring, holes: [] }, floor));
   }
