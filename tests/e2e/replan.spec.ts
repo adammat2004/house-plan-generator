@@ -95,6 +95,7 @@ test("the chat lays the house out again, keeps the outside, and one undo takes i
 test("adding a bedroom leaves the outside of the house as it was", async ({ page }) => {
   await openGeneratedHouse(page);
   await ask(page, "add a porch");
+  await page.getByTestId("assistant-accept").click();
   const before = (await getDoc(page)) as unknown as PlanDocument;
   await ask(page, "add another bedroom");
   await expect(page.getByTestId("assistant-changes").last()).toContainText("4 bedrooms");
