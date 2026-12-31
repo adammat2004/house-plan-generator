@@ -24,7 +24,9 @@ import { buildDimensions, buildFacePills, buildPlanScene, elementOutlines, openi
 import { buildStairScene, labelsClear, type StairPrimitive } from "../scene/stairScene";
 import { GardenLayer } from "./GardenLayer";
 import { buildGarden } from "../scene/garden";
-import { buildableRect, sitePlot, type Site } from "@/domain/project/site";
+import { buildableRect, type PlotSide, type Site } from "@/domain/project/site";
+import { layOf, plotEdge, toPlan } from "@/domain/exterior/plotLay";
+import { SIDE_NORMAL } from "@/domain/geometry/outline";
 import { registerStage } from "./stageRegistry";
 import { spriteFor, useFurnitureSprites } from "./sprites";
 import { FINISH_TONE, floorTinted, roomFinish } from "../scene/finishes";
@@ -652,21 +654,42 @@ function SchematicLabels({ scene, viewport, flagged }: { scene: PlanScene; viewp
  * Which way the house faces: GARDEN beside the rear wall and STREET on the
  * opposite side. Plain annotations, like a drawing's, not part of the plan.
  */
-function SideMarkers({ level, viewport, house }: { level: Level; viewport: Viewport; house: PlanScene["outsideRect"] }) {
+function SideMarkers({ level, viewport, house, site }: { level: Level; viewport: Viewport; house: PlanScene["outsideRect"]; site: Site | undefined }) {
   const S = useContext(SurroundContext);
-  if (!level.rearWallId || !house) return null;
-  const axis = deriveLevelGeometry(level).axes.get(level.rearWallId);
-  if (!axis) return null;
-  // Exterior is to the right of the counterclockwise envelope walls.
-  const out = { x: -axis.normal.x, y: -axis.normal.y };
+  const lay = site?.place ? layOf(level, site) : null;
+  if (!house || (!lay && !level.rearWallId)) return null;
   // Past the size pills on the outside faces: at least 52px out at any zoom.
   const gap = Math.max(0.9, 52 / viewport.scale);
+  const cx = (house.minX + house.maxX) / 2;
+  const cy = (house.minY + house.maxY) / 2;
+  if (lay) {
+    // Wherever they've been put round the house, along the plot's edges.
+    const beside = (side: PlotSide, text: string) => {
+      const edge = SIDE_NORMAL[plotEdge(side, lay.rear)];
+      const [a, b] = [toPlan(lay, { x: cx, y: cy }), toPlan(lay, { x: cx + edge.x, y: cy + edge.y })];
+      const way = { x: b.x - a.x, y: b.y - a.y };
+      const far = Math.abs(way.x) * ((house.maxX - house.minX) / 2) + Math.abs(way.y) * ((house.maxY - house.minY) / 2) + gap;
+      const p = worldToScreen(viewport, { x: cx + way.x * far, y: cy + way.y * far });
+      let angle = (Math.atan2(way.x, way.y) * 180) / Math.PI;
+      if (angle > 90) angle -= 180;
+      if (angle <= -90) angle += 180;
+      return <Text key={text} x={p.x} y={p.y} width={140} offsetX={70} offsetY={7} align="center" rotation={angle} text={text} fontSize={12} fontStyle="600" letterSpacing={1.6} fontFamily={T.fontFamily} fill={S.annotation} />;
+    };
+    return (
+      <Group listening={false}>
+        {beside(lay.garden, "GARDEN")}
+        {beside("front", "STREET")}
+      </Group>
+    );
+  }
+  // Exterior is to the right of the counterclockwise envelope walls.
+  const axis = level.rearWallId && deriveLevelGeometry(level).axes.get(level.rearWallId);
+  if (!axis) return null;
+  const out = { x: -axis.normal.x, y: -axis.normal.y };
   const garden = worldToScreen(viewport, {
     x: (axis.start.x + axis.end.x) / 2 + out.x * (axis.wall.thickness / 2 + gap),
     y: (axis.start.y + axis.end.y) / 2 + out.y * (axis.wall.thickness / 2 + gap),
   });
-  const cx = (house.minX + house.maxX) / 2;
-  const cy = (house.minY + house.maxY) / 2;
   const reach = Math.abs(out.x) * (house.maxX - house.minX) / 2 + Math.abs(out.y) * (house.maxY - house.minY) / 2;
   const street = worldToScreen(viewport, { x: cx - out.x * (reach + gap), y: cy - out.y * (reach + gap) });
   const s = worldToScreen(viewport, axis.start);
@@ -689,20 +712,21 @@ function SideMarkers({ level, viewport, house }: { level: Level; viewport: Viewp
 function SiteOverlay({ level, site, viewport }: { level: Level; site: Site | undefined; viewport: Viewport }) {
   const env = analyzeEnvelope(level);
   if (!env.ok || !site) return null;
-  const rear = (level.rearWallId && env.info.sideOfWall[level.rearWallId]) || "north";
-  const plot = sitePlot(env.info.outsideRect, rear, site);
-  if (!plot) return null;
+  const lay = layOf(level, site);
+  if (!lay?.given) return null;
+  const { plot, rear } = lay;
+  const on = (x: number, y: number) => toPlan(lay, { x, y });
   const b = buildableRect(plot, rear, site.setbacks);
   const corners = [
     { x: b.minX, y: b.minY },
     { x: b.maxX, y: b.minY },
     { x: b.maxX, y: b.maxY },
     { x: b.minX, y: b.maxY },
-  ].map((p) => worldToScreen(viewport, p));
+  ].map((p) => worldToScreen(viewport, toPlan(lay, p)));
   const dims: DimensionPrimitive[] = [
     // Along the south edge and up the east edge, outside the plot.
-    { key: "plot-width", a: { x: plot.minX, y: plot.minY }, b: { x: plot.maxX, y: plot.minY }, offsetPx: -18, text: lengthText(plot.maxX - plot.minX, 1), tone: "overall" },
-    { key: "plot-depth", a: { x: plot.maxX, y: plot.minY }, b: { x: plot.maxX, y: plot.maxY }, offsetPx: -18, text: lengthText(plot.maxY - plot.minY, 1), tone: "overall" },
+    { key: "plot-width", a: on(plot.minX, plot.minY), b: on(plot.maxX, plot.minY), offsetPx: -18, text: lengthText(plot.maxX - plot.minX, 1), tone: "overall" },
+    { key: "plot-depth", a: on(plot.maxX, plot.minY), b: on(plot.maxX, plot.maxY), offsetPx: -18, text: lengthText(plot.maxY - plot.minY, 1), tone: "overall" },
   ];
   return (
     <Group listening={false}>
@@ -1104,7 +1128,7 @@ export function PlanStage({ width, height, look, onStage }: { width: number; hei
           )}
           {draftOpening?.arc && <Line points={flat(draftOpening.arc)} stroke={openingDraft?.valid ? T.valid : T.error} strokeWidth={1} dash={[4, 3]} strokeScaleEnabled={false} />}
         </Group>
-        <SideMarkers level={level} viewport={viewport} house={scene.outsideRect} />
+        <SideMarkers level={level} viewport={viewport} house={scene.outsideRect} site={site} />
         {mapping && <SiteOverlay level={doc.levels[0]} site={site} viewport={viewport} />}
         {site?.north !== undefined && groundScene.outsideRect && <Compass north={site.north} house={groundScene.outsideRect} viewport={viewport} />}
         {schematic ? (

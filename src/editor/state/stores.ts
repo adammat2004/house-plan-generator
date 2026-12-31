@@ -735,6 +735,8 @@ export function createEditorActions({ documents, session, project }: EditorStore
   interface LookStep {
     look: Appearance;
     plan: PlanDocument;
+    /** For a change to how the house lies on its plot: the site before it. */
+    plot?: { site: Site | undefined };
   }
   /** The looks to go back to, and the ones taken back. */
   const lookUndo: LookStep[] = [];
@@ -766,6 +768,12 @@ export function createEditorActions({ documents, session, project }: EditorStore
     countLooks();
     return true;
   }
+  /** The step that goes the other way from this one, which is about to be put back. */
+  const stepBack = (step: LookStep): LookStep => ({ look: lookNow(), plan: step.plan, ...(step.plot ? { plot: { site: project.getState().site } } : {}) });
+  const putStep = (step: LookStep) => {
+    if (step.plot) project.setState((p) => ({ site: step.plot!.site, revision: p.revision + 1 }));
+    else putLook(step.look);
+  };
   /** Puts a look back without an undo step of its own (Undo and Redo of a restored version). */
   function putLook(look: Appearance) {
     project.setState((p) => ({ appearance: look, revision: p.revision + 1 }));
@@ -1334,6 +1342,18 @@ export function createEditorActions({ documents, session, project }: EditorStore
       project.setState((p) => ({ site, revision: p.revision + 1 }));
     },
 
+    /** The house turned on its plot, or its street, garden or boundaries moved: one step that `undoOutside` takes back. */
+    setPlace(site: Site) {
+      const before = project.getState().site;
+      if (readOnly() || JSON.stringify(before) === JSON.stringify(site)) return;
+      pitchMoved = 0;
+      lookUndo.push({ look: lookNow(), plan: documents.getState().history.present, plot: { site: before } });
+      if (lookUndo.length > 30) lookUndo.shift();
+      lookRedo.length = 0;
+      this.setSite(site);
+      countLooks();
+    },
+
     setAppearance(patch: Partial<Appearance>) {
       project.setState((p) => ({ appearance: { ...DEFAULT_APPEARANCE, ...p.appearance, ...patch }, revision: p.revision + 1 }));
     },
@@ -1366,8 +1386,8 @@ export function createEditorActions({ documents, session, project }: EditorStore
       const step = lookUndo.pop();
       if (!step) return false;
       pitchMoved = 0;
-      lookRedo.push({ look: lookNow(), plan: step.plan });
-      putLook(step.look);
+      lookRedo.push(stepBack(step));
+      putStep(step);
       countLooks();
       return true;
     },
@@ -1376,8 +1396,8 @@ export function createEditorActions({ documents, session, project }: EditorStore
     redoLook(): boolean {
       const step = lookRedo.pop();
       if (!step) return false;
-      lookUndo.push({ look: lookNow(), plan: step.plan });
-      putLook(step.look);
+      lookUndo.push(stepBack(step));
+      putStep(step);
       countLooks();
       return true;
     },
