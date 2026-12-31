@@ -182,7 +182,7 @@ export function interpretationFromReply(reply: AiReply, source: Level | PlanDocu
     push({ roomSizes: { ...next.roomSizes, [group]: size } }, `${SIZED_ROOM_LABEL[group]} set to ${size}`);
   }
   if (b.houseShape) push({ houseShape: b.houseShape }, houseShapeStep(b.houseShape));
-  if (b.storeys === 1 || b.storeys === 2) push({ storeys: b.storeys }, storeysStep(b.storeys));
-  else if (b.storeys !== null && b.storeys > 2) unclear.push(`a house of ${b.storeys} storeys (layouts have one or two for now)`);
+  if (b.storeys === 1 || b.storeys === 2 || b.storeys === 3) push({ storeys: b.storeys }, storeysStep(b.storeys));
+  else if (b.storeys !== null && b.storeys > 3) unclear.push(`a house of ${b.storeys} storeys (layouts have three at most)`);
   return { steps, unclear: [...new Set(unclear)], reply: reply.reply.trim() };
 }

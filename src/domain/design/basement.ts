@@ -1,3 +1,5 @@
+import { BASEMENT_PICKS } from "../brief/rooms";
+import type { HouseBrief } from "../brief/schema";
 import { applyCommand } from "../commands/apply";
 import { BASEMENT_HEIGHT } from "../commands/handlers/levels";
 import type { PlanCommand, PlanIssue } from "../commands/types";
@@ -33,6 +35,11 @@ import { stairSpots } from "./stairSpots";
 /** What a basement can be asked for. */
 export const BASEMENT_ROOMS = ["pool", "gym", "cinema", "games", "spa", "wine_cellar", "library", "playroom", "bathroom", "storage"] as const;
 export type BasementRoom = (typeof BASEMENT_ROOMS)[number];
+
+/** The leisure rooms a brief picked, as rooms for its basement: with none picked, the usual ones. */
+export function basementRoomsOf(brief: HouseBrief): BasementRoom[] {
+  return BASEMENT_PICKS.filter((id) => brief.rooms?.[id]).map((id) => (id === "games_room" ? "games" : (id as BasementRoom)));
+}
 
 export const BASEMENT_ROOM_NAME: Record<BasementRoom, string> = {
   pool: "Swimming Pool",
@@ -439,7 +446,7 @@ export function basementText(b: Pick<FilledBasement, "rooms" | "stairsIn" | "und
   if (!b.filled) return "It's one open floor: no place was found for stairs down from the hall, so add them where you want them.";
   const list = b.rooms.length > 1 ? `${b.rooms.slice(0, -1).join(", ")} and ${b.rooms[b.rooms.length - 1]}` : b.rooms[0];
   return [
-    `${list}.`,
+    `The basement has ${list}.`,
     b.stairsIn ? `The stairs go down from ${b.stairsIn}.` : "The stairs carry on down to it.",
     ...(b.underGarden ? [`It runs ${b.underGarden} m on under the garden to make space.`] : []),
     displacedText(b.displaced),

@@ -89,7 +89,7 @@ export function pickRoomName(pick: RoomPick, n: number, picks: RoomPicks): strin
     case "master_bedroom":
       return "Master Bedroom";
     case "ensuite":
-      return "Ensuite";
+      return n === 1 ? "Ensuite" : `Ensuite ${n}`;
     case "double_bedroom":
       return `Bedroom ${n + 1}`;
     case "single_bedroom":
@@ -98,6 +98,26 @@ export function pickRoomName(pick: RoomPick, n: number, picks: RoomPicks): strin
       return n === 1 ? "Bathroom" : `Bathroom ${n}`;
     case "wc":
       return n === 1 ? "WC" : "WC 2";
+    case "dressing_room":
+      return n === 1 ? "Dressing Room" : `Dressing Room ${n}`;
+    case "pantry":
+      return "Pantry";
+    case "library":
+      return "Library";
+    case "playroom":
+      return "Playroom";
+    case "gym":
+      return "Gym";
+    case "pool":
+      return "Swimming Pool";
+    case "spa":
+      return "Spa";
+    case "cinema":
+      return "Cinema";
+    case "games_room":
+      return "Games Room";
+    case "wine_cellar":
+      return "Wine Cellar";
   }
 }
 
@@ -145,6 +165,7 @@ function programFromPicks(brief: HouseBrief, picks: RoomPicks, relax: Relaxation
   for (let i = 0; i < livingRooms; i++) add(i === 0 ? "living" : "snug", name("living_room", i + 1), { scale: scale.living });
   if (count("utility")) add("utility", name("utility"));
   for (let i = 0; i < count("office"); i++) add("office", name("office", i + 1));
+  for (const pick of ["library", "playroom", "gym", "games_room", "cinema", "spa", "wine_cellar", "pantry", "pool"] as const) if (count(pick)) add(pick === "games_room" ? "games" : pick, name(pick));
   if (count("garage")) add("garage", name("garage"));
   if (count("double_garage")) add("double_garage", name("double_garage"));
 

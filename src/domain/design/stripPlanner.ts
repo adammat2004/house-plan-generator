@@ -1,3 +1,5 @@
+import { addFilledBasement, BASEMENT_ROOM_NAME, basementRoomsOf, basementText } from "./basement";
+import { aboveGround, isGrand, planGrandLayouts } from "./grandPlanner";
 import { applyCommand } from "../commands/apply";
 import type { PlanCommand } from "../commands/types";
 import { createPlanDocument } from "../commands/factory";
@@ -127,7 +129,39 @@ function planWithGarages(request: PlanningRequest): PlanningResult {
   return planGenerated(request);
 }
 
+/** A brief with a basement is planned above ground, and the basement goes under each layout. */
 function planGenerated(request: PlanningRequest): PlanningResult {
+  const intent = request.intent as Extract<PlanningRequest["intent"], { action: "generate_layouts" }>;
+  const { brief } = intent;
+  if (!brief.basement) return planAboveGround(request);
+  const rooms = basementRoomsOf(brief);
+  const result = planAboveGround({ ...request, intent: { ...intent, brief: { ...brief, rooms: brief.rooms && aboveGround(brief), basement: undefined } } });
+  return {
+    ...result,
+    candidates: result.candidates.map((c, i) => {
+      const added = addFilledBasement(c.document, `${request.idPrefix}-b${i + 1}`, rooms.length ? { rooms } : {});
+      if (!added.ok) return { ...c, notes: [...c.notes, "There's no room for stairs down to a basement in this layout, so it has none."] };
+      return { ...c, document: added.document, notes: [...c.notes, basementText(added), ...(added.missing.length ? [`The basement has no space for: ${added.missing.map((r) => BASEMENT_ROOM_NAME[r].toLowerCase()).join(", ")}.`] : [])] };
+    }),
+  };
+}
+
+/** Mansions have a planner of their own (`grandPlanner`); where it finds nothing, the everyday ones still try, and the other way round. */
+function planAboveGround(request: PlanningRequest): PlanningResult {
+  const intent = request.intent as Extract<PlanningRequest["intent"], { action: "generate_layouts" }>;
+  const grand = isGrand(intent.brief);
+  if (grand) {
+    const result = planGrandLayouts(request);
+    // The everyday planners stop at two storeys.
+    if (result.candidates.length || intent.brief.storeys === 3) return result;
+  }
+  const result = planEveryday(request);
+  if (result.candidates.length || grand) return result;
+  const large = planGrandLayouts(request);
+  return large.candidates.length ? large : result;
+}
+
+function planEveryday(request: PlanningRequest): PlanningResult {
   const intent = request.intent as Extract<PlanningRequest["intent"], { action: "generate_layouts" }>;
   // Two storeys have their own planner; a brief without storeys plans exactly as before.
   if (intent.brief.storeys === 2) return planStoreyLayouts(request);

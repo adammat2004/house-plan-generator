@@ -1,5 +1,6 @@
 import { targetAreaFit } from "../design/program";
-import { briefFromFields } from "./fromPrompt";
+import { briefFromFields, type EXTRA_ROOMS } from "./fromPrompt";
+import type { RoomPicks } from "./rooms";
 import { BRIEF_LIMITS, DEFAULT_BRIEF, type BriefSpace, type HouseBrief, type HouseShape, type PreferenceId } from "./schema";
 
 /**
@@ -44,6 +45,23 @@ const SPACES: Array<[BriefSpace, RegExp, string]> = [
   ["garage", /\bgarage\b/i, "a garage"],
 ];
 
+/** Rooms beyond the usual ones, by the words for them. */
+const EXTRAS: Array<[(typeof EXTRA_ROOMS)[number], RegExp, string]> = [
+  // A pool table is a games room, and a pool in the garden isn't a room.
+  ["pool", /\b(?:indoor|basement|swimming|lap|heated)[\s-]+(?:swimming[\s-]+)?pool\b(?! table)|\bpool room\b|\bpool\b(?! table)(?=[^.]*\b(?:basement|inside|indoors?)\b)/i, "an indoor pool"],
+  ["gym", /\b(gym|gymnasium|fitness room|workout room)\b/i, "a gym"],
+  ["spa", /\b(spa|sauna|steam room)\b/i, "a spa"],
+  ["cinema", /\b(cinema|home theat(?:re|er)|movie room|media room|screening room)\b/i, "a cinema"],
+  ["games_room", /\b(games? room|pool table|billiards?|snooker|home bar)\b/i, "a games room"],
+  ["wine_cellar", /\bwine (?:cellar|room|store)\b/i, "a wine cellar"],
+  ["library", /\blibrary\b/i, "a library"],
+  ["playroom", /\bplay\s?room\b/i, "a playroom"],
+  ["pantry", /\b(pantry|larder)\b/i, "a pantry"],
+  ["dressing_room", /\b(dressing room|walk[\s-]?in (?:wardrobe|closet))s?\b/i, "a dressing room"],
+];
+
+const OUTDOOR_POOL = /\b(?:outdoor|outside|garden|infinity)[\s-]+(?:swimming[\s-]+)?pool\b|\bpool (?:in|at|outside) the (?:garden|back|rear|yard)\b/i;
+
 export interface WordsBrief {
   brief: HouseBrief;
   /** What was picked out, in words: "6 bedrooms", "two storeys". */
@@ -57,17 +75,30 @@ export function briefFromWords(description: string): WordsBrief | null {
   const understood: string[] = [];
   const several = (n: number, thing: string) => `${n} ${thing}${n === 1 ? "" : "s"}`;
 
+  const mansion = /\b(mansion|manor|estate house|mega[\s-]?mansion)\b/i.test(text);
   const beds = bedroomsInWords(text);
-  const bedrooms = Math.min(beds ?? DEFAULT_BRIEF.bedrooms, BRIEF_LIMITS.maxBedrooms);
+  const bedrooms = Math.min(beds ?? (mansion ? 6 : DEFAULT_BRIEF.bedrooms), BRIEF_LIMITS.maxBedrooms);
   if (beds !== null) understood.push(several(bedrooms, "bedroom"));
 
   const baths = count(text, "bath(?:room)?s?", COUNTS);
-  const bathrooms = Math.min(baths ?? (bedrooms <= 1 ? 1 : bedrooms <= 4 ? 2 : 3), BRIEF_LIMITS.maxBathrooms);
+  const bathrooms = Math.min(baths ?? (bedrooms <= 1 ? 1 : bedrooms <= 4 ? 2 : mansion ? bedrooms + 1 : 3), BRIEF_LIMITS.maxBathrooms);
   if (baths !== null) understood.push(several(bathrooms, "bathroom"));
 
   const floors = storeysInWords(text);
-  const storeys = floors === null ? undefined : floors >= 2 ? 2 : 1;
-  if (storeys) understood.push(storeys === 2 ? "two storeys" : "one storey");
+  const storeys = floors === null ? (mansion ? 2 : undefined) : floors >= 3 ? 3 : floors === 2 ? 2 : 1;
+  if (mansion) understood.unshift("a mansion");
+  if (floors !== null) understood.push(["", "one storey", "two storeys", "three storeys"][storeys!]);
+
+  const basement = /\b(basement|lower ground floor|below ground|underground)\b/i.test(text);
+  if (basement) understood.push("a basement");
+  const extras: RoomPicks = {};
+  for (const [room, words, label] of EXTRAS) {
+    if (!words.test(text) || (room === "pool" && OUTDOOR_POOL.test(text))) continue;
+    extras[room] = room === "dressing_room" ? Math.max(1, count(text, "dressing rooms?", COUNTS) ?? 1) : 1;
+    understood.push(label);
+  }
+  const each = /\b(?:all|each|every)\b[^.]*\ben-?suites?\b|\ben-?suites?\b[^.]*\b(?:all|each|every)\b/i.test(text);
+  if (each) understood.push("an ensuite for every bedroom");
 
   const letter = /\b([LTU])[\s-]?shaped?\b/i.exec(text)?.[1].toUpperCase() as "L" | "T" | "U" | undefined;
   const houseShape: HouseShape = letter ?? (/\brectang(?:le|ular)\b/i.test(text) ? "rectangle" : "any");
@@ -88,7 +119,7 @@ export function briefFromWords(description: string): WordsBrief | null {
   if (targetArea) understood.push(`about ${targetArea} m²`);
 
   if (!understood.length) return null;
-  const brief = briefFromFields({ bedrooms, bathrooms, spaces, preferences, houseShape, storeys, targetArea });
+  const brief = briefFromFields({ bedrooms, bathrooms: each ? Math.min(BRIEF_LIMITS.maxBathrooms, Math.max(bathrooms, bedrooms + 1)) : bathrooms, spaces: mansion ? [...new Set<BriefSpace>([...spaces, "office", "utility"])] : spaces, preferences: mansion && !preferences.length ? ["open_plan"] : preferences, houseShape, storeys, targetArea, extras, ...(each ? { ensuites: bedrooms } : {}), ...(basement ? { basement } : {}) });
   const fit = targetAreaFit(brief);
   if (targetArea && fit && !fit.met) understood[understood.length - 1] += " (as near as the rooms allow)";
   return { brief, understood };
