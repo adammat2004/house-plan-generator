@@ -81,7 +81,7 @@ const ringKey = (ring: readonly Point2[]) => ring.map((p) => `${p.x},${p.y}`).jo
 
 function clearRegion(face: Face, clips: WallFootprint[]): ClearResult {
   const key = `${[face.polygon.outer, ...face.polygon.holes].map(ringKey).join("|")}#${clips
-    .map((c) => `${c.rect.minX},${c.rect.minY},${c.rect.maxX},${c.rect.maxY}`)
+    .map((c) => (c.angled ? ringKey(c.polygon.outer) : `${c.rect.minX},${c.rect.minY},${c.rect.maxX},${c.rect.maxY}`))
     .join(";")}`;
   const hit = clearCache.get(key);
   if (hit) return hit;

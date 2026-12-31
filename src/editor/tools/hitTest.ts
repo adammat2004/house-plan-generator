@@ -46,7 +46,10 @@ export function hitWall(geometry: LevelGeometry, p: Point2, tolerance: number, f
     if (filter && !filter(fp.wallId)) continue;
     const r = fp.rect;
     if (p.x < r.minX - tolerance || p.x > r.maxX + tolerance || p.y < r.minY - tolerance || p.y > r.maxY + tolerance) continue;
-    const d = distanceToAxis(geometry.axes.get(fp.wallId)!, p);
+    const axis = geometry.axes.get(fp.wallId)!;
+    const d = distanceToAxis(axis, p);
+    // The box round a wall at an angle takes in much more than the wall.
+    if (axis.orientation === "oblique" && d > axis.wall.thickness / 2 + tolerance) continue;
     if (!best || d < best.d) best = { id: fp.wallId, d };
   }
   return best?.id ?? null;

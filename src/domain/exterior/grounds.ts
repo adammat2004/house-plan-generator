@@ -290,10 +290,11 @@ function placePatio(level: Level, around: Around, ask: GroundAsk, width: number)
   const edges = around.env.edges.filter((e) => e.facing === side);
   const doors = edges.flatMap((edge) => Object.values(level.openings).filter((o) => o.wallId === edge.wallId && o.kind === "door" && !o.garage).map((o) => ({ edge, ...doorSpan(level, edge, o, frame), width: o.width })));
   const longest = [...edges].sort((a, b) => b.outside.length - a.outside.length)[0];
-  // A side of the house always has a wall facing it.
   const door = doors.sort((a, b) => b.width - a.width)[0];
-  const face = frame.span(edgeRect(door?.edge ?? longest));
   const whole = frame.span(around.env.outsideRect);
+  // A drawn house can come to a point on a side, with no wall facing it: the patio goes beyond the point.
+  const facing = door?.edge ?? longest;
+  const face = facing ? frame.span(edgeRect(facing)) : whole;
   const run = ask.at ? whole : face;
   const u =
     ask.at === "left" ? run.u0 : ask.at === "right" ? run.u1 - width : door && !ask.at ? clamp((door.u0 + door.u1) / 2 - width / 2, { min: face.u0, max: Math.max(face.u0, face.u1 - width) }) : (run.u0 + run.u1 - width) / 2;
@@ -454,7 +455,7 @@ const USUAL: Record<Thing, { sides: readonly StreetSide[]; out: number; at: Alon
 
 /** Which way a new one faces on a side of the house. */
 export function facingOn(kind: GroundKind, side: EnvelopeSide, rear: EnvelopeSide): EnvelopeSide {
-  if (kind === "patio" || kind === "garden_wall") return side;
+  if (kind === "patio" || GROUND_LAYER[kind] === "edge") return side;
   if (kind === "driveway" || kind === "garage") return OPPOSITE_SIDE[rear];
   const { looks } = USUAL[kind];
   return looks === "street" ? OPPOSITE_SIDE[rear] : looks === "in" ? OPPOSITE_SIDE[side] : side;
@@ -510,7 +511,8 @@ function placeThing(level: Level, kind: Thing, around: Around, ask: GroundAsk): 
     const side = compassSide(street, around.rear);
     const frame = sideFrame(side);
     const [h, p] = [frame.span(around.env.outsideRect), frame.span(around.plot)];
-    const facing = usual.looks === "out" ? side : usual.looks === "in" ? OPPOSITE_SIDE[side] : front;
+    // Walls and gates run along the boundary they're on.
+    const facing = edge || usual.looks === "out" ? side : usual.looks === "in" ? OPPOSITE_SIDE[side] : front;
     // A side of the house that isn't the one it looks out from turns it a quarter.
     const [across, out] = upright(facing) === upright(side) ? [width, depth] : [depth, width];
     const at = ask.at ?? usual.at;
@@ -527,7 +529,7 @@ function placeThing(level: Level, kind: Thing, around: Around, ask: GroundAsk): 
           // On a boundary that runs askew, as near it as it goes.
           let v1 = p.v1;
           while (askew && v1 > h.v1 + out && !onPlot(around.round, frame.rect(u0, u1, v1 - out, v1))) v1 -= 0.25;
-          return make(groundOver(frame.rect(u0, u1, v1 - out, v1), kind === "garden_wall" ? side : facing));
+          return make(groundOver(frame.rect(u0, u1, v1 - out, v1), facing));
         }
       continue;
     }

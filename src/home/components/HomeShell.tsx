@@ -35,8 +35,8 @@ export function HomeShell({ children }: { children: ReactNode }) {
         Skip to content
       </a>
       <div className="home-main">
-        {/* The new-project page has its own breadcrumb and close button instead. */}
-        {!pathname.startsWith("/new") && <HomeHeader />}
+        {/* The new-project and drawing pages have their own way out instead. */}
+        {!pathname.startsWith("/new") && !pathname.startsWith("/draw") && <HomeHeader />}
         <main id="content" className="home-content" tabIndex={-1}>
           {children}
         </main>

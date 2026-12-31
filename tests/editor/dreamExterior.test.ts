@@ -7,6 +7,7 @@ import { buildElevations } from "@/editor/rendering/drawing/elevations";
 import { buildGarden } from "@/editor/rendering/scene/garden";
 import { intersection } from "@/domain/geometry/polygons";
 import { toPlot } from "@/domain/exterior/plotLay";
+import { shellOf } from "@/domain/project/fromOutline";
 import { siteFromLimits, type Site } from "@/domain/project/site";
 import { gardenMarks, plantedTrees } from "@/editor/rendering/scene/gardenDrawing";
 import { poolRing, type PoolShape } from "@/editor/rendering/scene/poolShape";
@@ -71,6 +72,40 @@ describe("the garden of a dream home", () => {
       expect(gates.y, `${turn}`).toBeLessThan(round.lay.house.minY);
       expect(pool.y, `${turn}`).toBeGreaterThan(round.lay.about.y);
       if (turn % 90 === 0) expect(level(doc).grounds!.gates.facing).toBe(round.street);
+    }
+  });
+
+  it("runs walls and gates along whichever side of the plot is asked for", () => {
+    const doc = house();
+    const { plot } = plotRound(level(doc), undefined)!;
+    for (const kind of ["garden_wall", "gates"] as const)
+      for (const side of ["front", "back", "left", "right"] as const) {
+        const spot = placeGround(level(doc), kind, { side });
+        if (typeof spot === "string") throw new Error(spot);
+        const r = groundRect(level(put(doc, { ...spot, id: "g" })).grounds!.g);
+        const [x, y] = [r.maxX - r.minX, r.maxY - r.minY];
+        const beside = side === "left" || side === "right";
+        expect(beside ? y > x : x > y, `${kind} ${side}`).toBe(true);
+        expect(Math.min(r.minX - plot.minX, plot.maxX - r.maxX, r.minY - plot.minY, plot.maxY - r.maxY), `${kind} ${side}`).toBeCloseTo(0, 1);
+      }
+  });
+
+  it("places everything round a drawn house with slanted walls, on any side", () => {
+    const shapes = { triangle: [[0, 0], [16, 0], [8, 13]], diamond: [[8, 0], [16, 8], [8, 16], [0, 8]], chamfered: [[0, 0], [12, 0], [16, 4], [16, 10], [0, 10]] };
+    for (const [name, corners] of Object.entries(shapes)) {
+      const made = shellOf({ outline: corners.map(([x, y]) => ({ x, y })), garden: "north" }, { id: "drawn" });
+      if (!made.ok) throw new Error(made.message);
+      for (const kind of GROUND_KINDS)
+        for (const side of [undefined, "front", "back", "left", "right"] as const) {
+          const spot = placeGround(level(made.plan), kind, side ? { side } : {});
+          if (typeof spot === "string") {
+            // Everything has a place somewhere, even if not on the side asked for.
+            expect(side, `${name} ${kind}: ${spot}`).toBeDefined();
+            continue;
+          }
+          const doc = put(made.plan, { ...spot, id: "g" });
+          expect(buildHouseModel(level(doc), OPTIONS).boxes.length, `${name} ${kind}`).toBeGreaterThan(0);
+        }
     }
   });
 
