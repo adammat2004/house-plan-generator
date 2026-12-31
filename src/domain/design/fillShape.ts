@@ -208,6 +208,22 @@ function emitWithWayIn(shell: PlanDocument, plan: LayoutPlan, opts: Options & { 
   return built.ok ? built : null;
 }
 
+/**
+ * The master bedroom is the biggest one: slanting a wall can take more from
+ * it than from the others. It keeps its place when an ensuite is built onto it.
+ */
+function biggestIsMaster(doc: PlanDocument): PlanDocument {
+  const level = doc.levels[0];
+  const rooms = Object.values(level.rooms);
+  const master = rooms.find((r) => r.type === "primary_bedroom");
+  if (!master || rooms.some((r) => /ensuite/i.test(r.name))) return doc;
+  const size = (id: string) => roomRegion(level, id)?.clearArea ?? 0;
+  const [biggest] = rooms.filter((r) => r.type === "bedroom").sort((a, b) => size(b.id) - size(a.id));
+  if (!biggest || size(biggest.id) < size(master.id) * 1.1) return doc;
+  const swapped = { [master.id]: { ...biggest, id: master.id, seed: master.seed }, [biggest.id]: { ...master, id: biggest.id, seed: biggest.seed } };
+  return { ...doc, levels: [{ ...level, rooms: { ...level.rooms, ...swapped } }, ...doc.levels.slice(1)] };
+}
+
 const listOf = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0]);
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -255,6 +271,7 @@ function fillFloorOf(request: PlanningRequest, programs: readonly Program[], pre
       const shell = shellFrom(request.source, env.info, id);
       const emitted = shell && emitWithWayIn(shell, plan, { ...opts, prefix: id });
       if (!emitted || cramped(emitted.document)) continue;
+      emitted.document = biggestIsMaster(emitted.document);
       if (repeats(emitted.document, found.map((c) => c.document))) continue;
       built++;
       const asked = new Set(step.program.spaces.map((s) => s.name));

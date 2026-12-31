@@ -56,11 +56,8 @@ test.describe("Home screen and project library", () => {
   });
 
   test("renames, duplicates and deletes projects from the card menu", async ({ page }) => {
-    await page.getByTestId("start-scratch").click();
-    await expect(page.getByTestId("method-scratch")).toHaveAttribute("aria-checked", "true");
-    await page.getByTestId("new-project-submit").click();
-    await expect(page.getByTestId("plan-canvas")).toBeVisible();
-    await expect(page.getByTestId("tool-wall")).toHaveAttribute("aria-pressed", "true");
+    await page.getByTestId("start-dimensions").click();
+    await createHouse(page);
     await page.getByTestId("home-link").click();
 
     const cards = page.getByTestId("project-card");

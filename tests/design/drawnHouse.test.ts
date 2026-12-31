@@ -4,6 +4,7 @@ import { applyCommand } from "@/domain/commands";
 import { validateDocument } from "@/domain/commands/validate";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
 import { STARTING_SHAPES } from "@/domain/geometry/outlineDrawing";
+import { roomRegion } from "@/domain/design/analysis";
 import { deriveLevelGeometry } from "@/domain/geometry/derive";
 import { layoutsInside, outlineFromText, outlineToText, projectFromOutline, roomsForArea, shellOf } from "@/domain/project/fromOutline";
 import { loadProjectDocument } from "@/domain/project/schema";
@@ -47,6 +48,20 @@ describe("filling a drawn house with rooms", () => {
     const [level] = shell.plan.levels;
     const wall = level.walls[level.rearWallId!];
     expect(level.vertices[wall.startVertexId].y).toBe(level.vertices[wall.endVertexId].y);
+  });
+
+  it("makes the biggest bedroom the master when no ensuite holds it in place", () => {
+    const shell = shellOf({ outline: outlineFromText("0,0_13,0_16,8_9,13_0,11")!, garden: "north" }, { id: "drawn" });
+    if (!shell.ok) throw new Error(shell.message);
+    const { candidates } = layoutsInside(shell.plan, brief(170), { count: 4, idPrefix: "f" });
+    expect(candidates.length).toBeGreaterThan(0);
+    for (const { document } of candidates) {
+      const [level] = document.levels;
+      const rooms = Object.values(level.rooms);
+      if (rooms.some((r) => r.name === "Ensuite")) continue;
+      const size = (type: string) => Math.max(0, ...rooms.filter((r) => r.type === type).map((r) => roomRegion(level, r.id)!.clearArea));
+      expect(size("primary_bedroom") * 1.1).toBeGreaterThanOrEqual(size("bedroom"));
+    }
   });
 
   it("says why an outline can't be a house", () => {

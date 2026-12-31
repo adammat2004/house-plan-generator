@@ -150,7 +150,7 @@ export function HomeHero() {
         </Link>
         <button type="button" className="start-way" onClick={() => void open("rooms")} disabled={!!busy} aria-busy={busy === "rooms"} data-testid="start-rooms">
           <strong>Start from the rooms</strong>
-          <span>Draw the floor plan first</span>
+          <span>Count them, then pick a layout</span>
         </button>
       </div>
     </section>
