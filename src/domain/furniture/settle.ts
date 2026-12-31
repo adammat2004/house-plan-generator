@@ -8,6 +8,7 @@ import { FURNITURE_CATALOG } from "./catalog";
 import { canFurnish, furnishRoom, toFurniture } from "./furnish";
 import { backDirection, furnitureRect, halfExtents, rectOverlapArea } from "./geometry";
 import { furnitureIssues } from "./issues";
+import { GRAND_FROM } from "./leisure";
 import { best, freeSpots, furnitureInRoom, occupy, roomContext, wallSpots, type Placement, type RoomContext } from "./layout";
 import { spotFor } from "./spot";
 
@@ -99,6 +100,8 @@ const areaOf = (f: { width: number; depth: number }) => f.width * f.depth;
 /** Whether a piece that belongs against a wall has one at its back; free-standing kinds always do. */
 function backed(ctx: RoomContext, f: Furniture): boolean {
   if (FURNITURE_CATALOG[f.kind].placement === "free") return true;
+  // In a big room the seating stands round the fire or the TV, not against the walls.
+  if (ctx.area >= GRAND_FROM && /sofa/.test(f.kind)) return true;
   const back = backDirection(f.rotation);
   const half = halfExtents(f);
   const line = back.x ? f.position.x + back.x * half.x : f.position.y + back.y * half.y;

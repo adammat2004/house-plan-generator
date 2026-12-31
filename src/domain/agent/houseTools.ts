@@ -19,11 +19,12 @@ const FLOORS = ["", "one floor", "two floors", "three floors"];
 const input = z.strictObject({
   bedrooms: z.number().int().min(0).max(BRIEF_LIMITS.maxBedrooms).optional().describe("Total bedrooms in the whole house."),
   bathrooms: z.number().int().min(0).max(BRIEF_LIMITS.maxBathrooms).optional().describe("Total bathrooms, counting ensuites and WCs."),
-  storeys: z.number().int().min(1).max(3).optional().describe("How many floors the whole house has."),
+  storeys: z.number().int().min(1).max(3).optional().describe("How many floors the whole house has, a basement not counted."),
+  basement: z.boolean().optional().describe("Whether it has a basement. The pool, gym, spa, cinema, games room and wine cellar go in it when it does. Leave out to keep things as they are."),
   rooms: z
-    .partialRecord(z.enum(ROOM_PICKS), z.number().int().min(0).max(8))
+    .partialRecord(z.enum(ROOM_PICKS), z.number().int().min(0).max(12))
     .optional()
-    .describe("How many of each kind of room, only for the kinds that should change: 1 to have one, 0 to take it out. open_plan is a kitchen, dining and living space in one. garage holds one car and double_garage two; asking for one replaces the other, and garage 0 takes either off."),
+    .describe("How many of each kind of room, only for the kinds that should change: 1 to have one, 0 to take it out. ensuite and dressing_room are counted for the whole house, at most one per double bedroom. open_plan is a kitchen, dining and living space in one. garage holds one car and double_garage two; asking for one replaces the other, and garage 0 takes either off."),
   shape: z.enum(HOUSE_SHAPES).optional().describe("Only when the user asks for a shape."),
   targetAreaM2: z.number().min(BRIEF_LIMITS.minTargetArea).max(BRIEF_LIMITS.maxTargetArea).optional().describe("Floor area of the whole house across all floors, only when the user gives one."),
   roomSizes: z.object({ living: z.enum(ROOM_SIZES).optional(), kitchen: z.enum(ROOM_SIZES).optional(), bedrooms: z.enum(ROOM_SIZES).optional() }).optional(),

@@ -22,7 +22,7 @@ describe("the basics of a description, read without the AI", () => {
 
   it("says when there was nothing about the rooms, and keeps to what can be planned", () => {
     expect(briefFromWords("White render and slate, with a porch")).toBeNull();
-    expect(briefFromWords("a 20 bedroom mansion on 4 floors")!.brief).toMatchObject({ bedrooms: 8, storeys: 2 });
+    expect(briefFromWords("a 20 bedroom mansion on 4 floors")!.brief).toMatchObject({ bedrooms: 12, storeys: 3 });
   });
 });
 

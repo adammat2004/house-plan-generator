@@ -1,4 +1,4 @@
-import { OPEN_KITCHEN, type RoomPicks, cleanPicks, pickedBathrooms, pickedBedrooms, reconcilePicks } from "../brief/rooms";
+import { OPEN_KITCHEN, type RoomPicks, cleanPicks, pickedBathrooms, pickedBedrooms, pickedSpaces, reconcilePicks } from "../brief/rooms";
 import { BRIEF_LIMITS, normaliseBrief, withPicks, type HouseBrief, type HouseShape, type PreferenceId } from "../brief/schema";
 import { roomRegion } from "../design/analysis";
 import { extensionParts } from "../exterior/extensions";
@@ -23,7 +23,7 @@ export const isBathroom = (type: RoomType) => type === "bathroom" || type === "e
 /** The rooms that stand in extensions, which go back on with them. */
 export const extensionRooms = (document: PlanDocument): ReadonlySet<Id> => new Set(extensionParts(document.levels[0]).map((x) => x.extension.roomId));
 
-const roomsOf = (document: PlanDocument) => document.levels.flatMap((level) => Object.values(level.rooms).map((room) => ({ level, room })));
+const roomsOf = (document: PlanDocument, levels = document.levels) => levels.flatMap((level) => Object.values(level.rooms).map((room) => ({ level, room })));
 
 export interface RoomCounts {
   bedrooms: number;
@@ -40,7 +40,7 @@ export function countRooms(document: PlanDocument): RoomCounts {
 
 export interface HouseRooms {
   picks: RoomPicks;
-  /** Rooms someone made that the planners have no word for (a gym, a plant room). */
+  /** Rooms someone made that the planners have no word for (a plant room). */
   unplanned: Room[];
 }
 
@@ -53,7 +53,12 @@ export function picksOfHouse(document: PlanDocument): HouseRooms {
   const beds = all.filter((r) => isBedroom(r.room.type)).map((r) => roomRegion(r.level, r.room.id)?.clearArea ?? SINGLE_BELOW);
   const others = Math.max(0, beds.length - primary);
   const singles = Math.min(others, all.filter((r) => r.room.type === "bedroom" && (roomRegion(r.level, r.room.id)?.clearArea ?? SINGLE_BELOW) < SINGLE_BELOW).length);
-  const ensuite = primary && count("ensuite") ? 1 : 0;
+  // Every bedroom but a single can have an ensuite and a dressing room; more of them than that are bathrooms and stores.
+  const suites = primary ? primary + others - singles : 0;
+  const ensuite = Math.min(suites, count("ensuite"));
+  // The basement's own shower and plant rooms come with it; what it was dug for is asked for.
+  const below = document.basement ? roomsOf(document, [document.basement]) : [];
+  const leisure = (type: RoomType) => count(type) + below.filter((r) => r.room.type === type).length;
   const living = count("living");
   const shared = all.filter((r) => r.room.type === "kitchen_dining");
   // A kitchen and dining room is also the living space when it's called one, or when there's no other.
@@ -74,6 +79,16 @@ export function picksOfHouse(document: PlanDocument): HouseRooms {
       office: count("office"),
       utility: count("utility"),
       garage: count("garage"),
+      dressing_room: Math.min(suites, count("dressing")),
+      pantry: count("pantry"),
+      library: leisure("library"),
+      playroom: leisure("playroom"),
+      gym: leisure("gym"),
+      pool: leisure("pool"),
+      spa: leisure("spa"),
+      cinema: leisure("cinema"),
+      games_room: leisure("games"),
+      wine_cellar: leisure("wine_cellar"),
     }),
     unplanned: all.filter((r) => UNPLANNED.has(r.room.type) && !PLANNERS_OWN.test(r.room.name)).map((r) => r.room),
   };
@@ -86,7 +101,9 @@ export interface RoomsChange {
   bathrooms?: number;
   /** How many of each kind of room, for the kinds that should change. */
   rooms?: RoomPicks;
-  storeys?: 1 | 2;
+  storeys?: 1 | 2 | 3;
+  /** Whether it has a basement, for the leisure rooms to go in. */
+  basement?: boolean;
   shape?: HouseShape;
   targetArea?: number;
   roomSizes?: HouseBrief["roomSizes"];
@@ -119,22 +136,27 @@ export function setPicks(now: RoomPicks, set: RoomPicks): RoomPicks {
 
 /** The brief for the house as it is with a change made to its rooms. */
 export function briefForChange(brief: HouseBrief, house: RoomPicks, change: RoomsChange): HouseBrief {
-  let picks = change.rooms ? setPicks(house, change.rooms) : house;
+  // More ensuites than the house has bedrooms for now need the new bedrooms there first.
+  const suites = change.rooms?.ensuite || change.rooms?.dressing_room;
+  const roomy = suites && change.bedrooms ? reconcilePicks(house, { bedrooms: Math.min(BRIEF_LIMITS.maxBedrooms, change.bedrooms), bathrooms: pickedBathrooms(house), spaces: pickedSpaces(house) }) : house;
+  let picks = change.rooms ? setPicks(roomy, change.rooms) : house;
   const spaces = withPicks(brief, picks).requiredSpaces;
   picks = reconcilePicks(picks, {
     bedrooms: Math.min(BRIEF_LIMITS.maxBedrooms, change.bedrooms ?? pickedBedrooms(picks)),
     bathrooms: Math.min(BRIEF_LIMITS.maxBathrooms, change.bathrooms ?? pickedBathrooms(picks)),
     spaces,
   });
-  const { storeys: _storeys, targetArea, ...rest } = brief;
+  const { storeys: _storeys, basement: had, targetArea, ...rest } = brief;
   void _storeys;
+  const basement = change.basement ?? had;
   // A size the old rooms were planned to says nothing about the new ones.
   const area = change.targetArea ?? (change.bedrooms === undefined && change.bathrooms === undefined && !change.rooms && !change.storeys ? targetArea : undefined);
   return normaliseBrief(
     withPicks(
       {
         ...rest,
-        ...(change.storeys === 2 ? { storeys: 2 as const } : {}),
+        ...(change.storeys && change.storeys > 1 ? { storeys: change.storeys } : {}),
+        ...(basement ? { basement } : {}),
         ...(area ? { targetArea: area } : {}),
         ...(change.shape ? { houseShape: change.shape } : {}),
         ...(change.roomSizes ? { roomSizes: { ...brief.roomSizes, ...change.roomSizes } } : {}),

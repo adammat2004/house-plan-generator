@@ -41,7 +41,7 @@ function checkZoneLayout(doc: PlanDocument, label: string, direct = false) {
 
 describe("zone layouts", () => {
   it("lead with a sensible zone layout for every preset sized from the rooms", () => {
-    for (const p of BRIEF_PRESETS) {
+    for (const p of BRIEF_PRESETS.filter((x) => !x.storeys)) {
       const result = auto(preset(p.id));
       expect(result.issues, p.id).toEqual([]);
       const first = result.candidates[0];

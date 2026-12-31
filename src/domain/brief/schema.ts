@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { cleanPicks, pickedBathrooms, pickedBedrooms, pickedSpaces, reconcilePicks, ROOM_PICKS, type RoomPick, type RoomPicks } from "./rooms";
+import { cleanPicks, pickedBathrooms, pickedBedrooms, pickedSpaces, reconcilePicks, ROOM_PICKS, type BriefPreset, type RoomPick, type RoomPicks } from "./rooms";
 
 /**
  * The user's structured design brief. Free text supplements these fields;
@@ -185,4 +185,9 @@ export function withPicks(brief: HouseBrief, picks: RoomPicks): HouseBrief {
     requiredSpaces: BRIEF_SPACES.filter((s) => spaces.includes(s)),
     rooms,
   };
+}
+
+/** The brief a preset starts, its floors and basement included. */
+export function presetBrief(preset: Pick<BriefPreset, "picks" | "storeys" | "basement">, base: HouseBrief = DEFAULT_BRIEF): HouseBrief {
+  return { ...withPicks(base, preset.picks), ...(preset.storeys ? { storeys: preset.storeys } : {}), ...(preset.basement ? { basement: true } : {}) };
 }

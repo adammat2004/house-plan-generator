@@ -156,7 +156,8 @@ function planAboveGround(request: PlanningRequest): PlanningResult {
     if (result.candidates.length || intent.brief.storeys === 3) return result;
   }
   const result = planEveryday(request);
-  if (result.candidates.length || grand) return result;
+  // A shape someone asked for matters more than having a layout: the caller can offer another shape.
+  if (result.candidates.length || grand || ["L", "T", "U"].includes(intent.brief.houseShape ?? "")) return result;
   const large = planGrandLayouts(request);
   return large.candidates.length ? large : result;
 }

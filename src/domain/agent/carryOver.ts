@@ -1,3 +1,4 @@
+import { floorsOf } from "../plan/levels";
 import type { PlanCommand } from "../commands";
 import { floorFor } from "../design/program";
 import { ELEMENT_LABEL, ELEMENT_LIMITS, WINDOW_STYLE_LABEL } from "../exterior/catalog";
@@ -332,7 +333,7 @@ function placeElement(old: Level, element: ExteriorElement, oldSide: EnvelopeSid
 }
 
 /** Names the planners and tools give rooms; anything else is a name someone chose. */
-const USUAL_NAME = /^(kitchen( \/ living)?( \/ dining)?|dining( room)?|living( room)?|snug|utility( room)?|office|study|garage|master bedroom|primary bedroom|bedroom|bathroom|ensuite|wc|hall|entrance hall|landing|corridor|garden room|extension|store|storage|wardrobe|room)( \d+)?$/i;
+const USUAL_NAME = /^(kitchen( \/ living)?( \/ dining)?|dining( room)?|living( room)?|snug|utility( room)?|office|study|garage|master bedroom|primary bedroom|bedroom|bathroom|ensuite|wc|hall|entrance hall|landing|corridor|garden room|extension|store|storage|wardrobe|room|dressing room|pantry|library|playroom|gym|swimming pool|pool|spa|cinema|games room|wine cellar|shower room|plant room|basement hall)( \d+)?$/i;
 
 const KIN: RoomType[][] = [
   ["bedroom", "primary_bedroom"],
@@ -343,7 +344,7 @@ const related = (a: RoomType, b: RoomType) => a === b || KIN.some((g) => g.inclu
 
 /** Paint, floors, styles, names and furniture colours put onto the new layout's rooms, each room's onto the one that took its place. */
 export function carryInterior(from: PlanDocument, to: PlanDocument, idPrefix: string, known: ReadonlyArray<{ from: Id; to: Id }> = []): CarriedOver {
-  const list = (doc: PlanDocument) => doc.levels.flatMap((level) => Object.values(level.rooms).map((room) => ({ level, room })));
+  const list = (doc: PlanDocument) => floorsOf(doc).flatMap((level) => Object.values(level.rooms).map((room) => ({ level, room })));
   const [olds, news] = [list(from), list(to)];
   const pairs = new Map<Id, Id>(known.map((k) => [k.from, k.to]));
   const used = new Set(pairs.values());
@@ -378,7 +379,7 @@ export function carryInterior(from: PlanDocument, to: PlanDocument, idPrefix: st
       lost.push(named ? `"${room.name}"` : `the look of the ${room.name.toLowerCase()} (there's no room like it now)`);
       continue;
     }
-    const home = doc.levels.find((l) => l.rooms[target])!;
+    const home = floorsOf(doc).find((l) => l.rooms[target])!;
     const commands: PlanCommand[] = [
       { type: "updateRoom", roomId: target, changes: { ...changes, ...(named ? { name: room.name } : {}) } },
       ...furnitureInRoom(home, target).flatMap((f): PlanCommand[] => {

@@ -1,5 +1,5 @@
 import { BRIEF_PRESETS, pickedBathrooms, pickedBedrooms } from "../brief/rooms";
-import { DEFAULT_BRIEF, withPicks, type HouseBrief, type HouseShape } from "../brief/schema";
+import { DEFAULT_BRIEF, presetBrief, withPicks, type HouseBrief, type HouseShape } from "../brief/schema";
 import { createPlanDocument } from "../commands/factory";
 import { assessHouse } from "../design/analysis";
 import { planLayouts } from "../design/stripPlanner";
@@ -22,7 +22,7 @@ export interface CatalogueEntry {
   description: string;
   brief: HouseBrief;
   shape: Exclude<HouseShape, "any">;
-  storeys: 1 | 2;
+  storeys: 1 | 2 | 3;
   style: ExteriorStyle;
   bedrooms: number;
   bathrooms: number;
@@ -41,8 +41,28 @@ const NAMES = [
   "Riverbank", "Sallygap", "Tullagh", "Uplands", "Veronica", "Westwood", "Yarrow", "Ballyvale",
 ];
 
-/** Every house in the catalogue, in a fixed order. */
-export const CATALOGUE: readonly CatalogueEntry[] = BRIEF_PRESETS.flatMap((preset, p) =>
+/** Mansions have their own names, and their own floors and basement rather than every combination. */
+const MANSIONS: Array<{ name: string; storeys: 2 | 3; style: ExteriorStyle }> = [
+  { name: "Kingsmere House", storeys: 2, style: "contemporary" },
+  { name: "Blackrock Hall", storeys: 3, style: "mediterranean" },
+];
+
+const mansions = (): CatalogueEntry[] => {
+  const preset = BRIEF_PRESETS.find((p) => p.id === "mansion")!;
+  return MANSIONS.map(({ name, storeys, style }) => ({
+    id: `mansion-${storeys}`,
+    name,
+    description: `${preset.label}: ${preset.description}, on ${storeys === 3 ? "three" : "two"} storeys.`,
+    brief: { ...presetBrief(preset, { ...DEFAULT_BRIEF, houseShape: "rectangle" }), storeys },
+    shape: "rectangle",
+    storeys,
+    style,
+    bedrooms: pickedBedrooms(preset.picks),
+    bathrooms: pickedBathrooms(preset.picks),
+  }));
+};
+
+const everyday: readonly CatalogueEntry[] = BRIEF_PRESETS.filter((p) => !p.storeys).flatMap((preset, p) =>
   SHAPES.flatMap((shape, s) =>
     ([1, 2] as const).flatMap((storeys) => {
       // A one-bedroom annexe doesn't go upstairs.
@@ -65,6 +85,9 @@ export const CATALOGUE: readonly CatalogueEntry[] = BRIEF_PRESETS.flatMap((prese
     }),
   ),
 );
+
+/** Every house in the catalogue, in a fixed order. */
+export const CATALOGUE: readonly CatalogueEntry[] = [...everyday, ...mansions()];
 
 /** The look a catalogue house is shown and remixed in: gables suit the farmhouse and cottage styles, hips the rest. */
 export function catalogueAppearance(entry: CatalogueEntry): Appearance {

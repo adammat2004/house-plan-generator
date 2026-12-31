@@ -203,6 +203,11 @@ exports[`layout ids > stay the same for every benchmark scenario 1`] = `
     "storeys-a.x42r.ws1.bs6s8s4@2s:8.5x11.5",
     "storeys-a.x34r.us2s10.bs6s8s4@2s:9x11",
   ],
+  "mansion": [
+    "grand-2.a4.4.0.36@21.7x10.7",
+    "grand-2.s4.4.0.5@18.2x12.7",
+    "grand-2.a4.4.0.36@19.7x11.7",
+  ],
   "starter": [
     "zones-l.ebs32o0@9.5x9.5",
     "zones-r.d20-44o0@14x6.5",

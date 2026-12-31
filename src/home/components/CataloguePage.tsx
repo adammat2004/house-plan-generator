@@ -20,7 +20,7 @@ import { PageTitle } from "./pages";
  */
 
 type Beds = "any" | "1" | "2" | "3" | "4";
-type Storeys = "any" | "1" | "2";
+type Storeys = "any" | "1" | "2" | "3";
 type Shape = "any" | CatalogueEntry["shape"];
 
 export function CataloguePage() {
@@ -60,6 +60,7 @@ export function CataloguePage() {
             { value: "any", label: "Any storeys" },
             { value: "1", label: "1" },
             { value: "2", label: "2" },
+            { value: "3", label: "3" },
           ]}
           onChange={setStoreys}
           testIdPrefix="catalogue-storeys"

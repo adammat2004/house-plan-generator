@@ -64,7 +64,7 @@ const AREA: Record<Exclude<RoomPick, "garage" | "double_garage">, number> = {
 /** Hall, gallery and walls on top of the rooms. */
 const GROSS = 1.24;
 /** From this much house on, a brief is laid out as a mansion. */
-export const GRAND_AREA = 230;
+export const GRAND_AREA = 340;
 
 const picksOf = (brief: HouseBrief): RoomPicks => brief.rooms ?? {};
 
@@ -355,17 +355,21 @@ export function planGrandLayouts(request: PlanningRequest): PlanningResult {
     if (!options.length) for (const { prog, apart, sizes } of programmes) for (const { width, depth } of sizes) options.push(...optionsIn(width, depth, prog, run, storeys, apart, bar));
   }
   options.sort((a, b) => a.cost - b.cost);
+  const shaped = auto && ["L", "T", "U"].includes(brief.houseShape ?? "");
   const wanted = intent.count > 1 ? Math.min(8, intent.count + 4) : 3;
   const candidates: Array<PlanCandidate & { cost: number }> = [];
   // A few of each size at most, so what's offered differs in more than where a wall stands.
   const taken = new Map<string, number>();
+  const done = new Set<Option>();
   let tries = 0;
-  for (const option of options) {
-    if (candidates.length >= wanted || tries >= 24) break;
+  // One of each size, and more only where sizes run out.
+  for (const [most, option] of [auto ? 1 : 3, 2].flatMap((m) => options.map((o) => [m, o] as const))) {
+    if (candidates.length >= (most === 2 ? intent.count : wanted) || tries >= 24) break;
     const size = `${option.width}x${option.depth}`;
     const variant = `${option.id}@${size}`;
-    if ((taken.get(size) ?? 0) >= (auto ? 1 : 3) || excluded.has(variant) || excluded.has(option.id)) continue;
+    if ((taken.get(size) ?? 0) >= most || done.has(option) || excluded.has(variant) || excluded.has(option.id)) continue;
     tries++;
+    done.add(option);
     const prefix = `${request.idPrefix}-g${tries}`;
     let shell: PlanDocument;
     const [w, d] = [roundToPrecision(option.width + thickness), roundToPrecision(option.depth + thickness)];
@@ -384,7 +388,7 @@ export function planGrandLayouts(request: PlanningRequest): PlanningResult {
     candidates.push({
       document,
       summary: `A ${w} × ${d} m ${WORDS[storeys]} mansion of about ${total} m². The front door opens into an entrance hall with ${storeys > 1 ? "the stairs in it, and " : ""}a gallery to every room.`,
-      notes: option.notes,
+      notes: shaped ? [...option.notes, `Houses this big are planned as rectangles, so this one isn't ${brief.houseShape}-shaped.`] : option.notes,
       seed: candidates.length,
       arrangement: option.id,
       variant,
