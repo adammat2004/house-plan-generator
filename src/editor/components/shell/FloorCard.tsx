@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/controls";
 import { PlusIcon } from "@/components/ui/icons";
+import { toolController } from "../../tools/instance";
 import { BASEMENT_ROOM_NAME, BASEMENT_ROOMS, type BasementRoom } from "@/domain/design/basement";
 import { moveStairsToHall, stairsOutOfHall } from "@/domain/design/moveStairs";
 import { LIMITS } from "@/domain/plan/defaults";
@@ -65,7 +66,9 @@ function AddBasement() {
           variant="primary"
           disabled={!rooms.length}
           onClick={() => {
-            if (editor.addBasement(rooms).ok) setRooms(null);
+            if (!editor.addBasement(rooms).ok) return;
+            setRooms(null);
+            toolController.fitPlan(true);
           }}
           data-testid="basement-add"
         >

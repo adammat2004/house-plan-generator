@@ -1026,11 +1026,15 @@ export function createToolController(stores: EditorStores, actions: EditorAction
 
     /** Shows the whole plan. `glide` animates it (the Fit button and F); fits the editor makes itself are instant. */
     fitPlan(glide = false) {
-      // The ground floor holds every floor above it.
-      const level = groundLevel(documents.getState().history.present);
+      // The ground floor holds every floor above it; a basement can run on under the garden.
+      const plan = documents.getState().history.present;
+      const level = groundLevel(plan);
       const env = analyzeEnvelope(level);
       if (!env.ok) return;
-      const r = env.info.outsideRect;
+      const below = plan.basement && analyzeEnvelope(plan.basement);
+      const house = env.info.outsideRect;
+      const under = below?.ok ? below.info.outsideRect : house;
+      const r = { minX: Math.min(house.minX, under.minX), minY: Math.min(house.minY, under.minY), maxX: Math.max(house.maxX, under.maxX), maxY: Math.max(house.maxY, under.maxY) };
       // On Map, the whole plot when there is one.
       const rear = (level.rearWallId && env.info.sideOfWall[level.rearWallId]) || "north";
       const plot = session.getState().workspace === "site" ? sitePlot(r, rear, stores.project.getState().site) : null;

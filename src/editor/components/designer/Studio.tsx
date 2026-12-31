@@ -5,7 +5,7 @@ import { ROOM_PICK_GROUPS, ROOM_PICK_SPECS, type RoomPick, type RoomPicks } from
 import { BRIEF_LIMITS, HOUSE_SHAPE_LABEL, parsePlacementKey, placementKey, roomSizeOf, withPicks, type HouseBrief, type RoomSize, type SizedRoom } from "@/domain/brief/schema";
 import { assessHouse, houseArea } from "@/domain/design/analysis";
 import { pickRoomName, programFromBrief } from "@/domain/design/program";
-import { ENSUITE_TARGET } from "@/domain/design/roomRules";
+import { DRESSING_TARGET, ENSUITE_TARGET } from "@/domain/design/roomRules";
 import type { PlanDocument } from "@/domain/plan/types";
 import { roomColour } from "@/design/roomColours";
 import { IconButton, Menu } from "@/components/ui/controls";
@@ -103,7 +103,7 @@ export function RoomTiles({ brief, picks, onHover }: { brief: HouseBrief; picks:
   const areaText = useAreaText();
   const program = useMemo(() => programFromBrief(brief), [brief]);
   const [selected, setSelected] = useState<string | null>(null);
-  const targetOf = (pick: RoomPick, n: number) => (pick === "ensuite" ? ENSUITE_TARGET : (program.spaces.find((s) => s.name === pickRoomName(pick, n, picks))?.target ?? null));
+  const targetOf = (pick: RoomPick, n: number) => (pick === "ensuite" ? ENSUITE_TARGET : pick === "dressing_room" ? DRESSING_TARGET : (program.spaces.find((s) => s.name === pickRoomName(pick, n, picks))?.target ?? null));
   const instances = roomInstances(picks);
   if (!instances.length) {
     return (
@@ -355,7 +355,10 @@ export function CreateBar({ plan, picks }: { plan: PlanDocument | null; picks: R
         <span className="studio-fact is-plain">
           {brief.bedrooms} bed · {brief.bathrooms} bath
         </span>
-        <StoreyChips value={brief.storeys} onChange={(storeys) => update({ storeys })} />
+        <span className="studio-fact studio-storeys">
+          Storeys
+          <StoreyChips short value={brief.storeys} onChange={(storeys) => update({ storeys })} />
+        </span>
         <BasementChip value={brief.basement} onChange={(basement) => update({ basement })} />
         {auto && (
           <Menu

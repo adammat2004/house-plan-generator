@@ -134,7 +134,7 @@ const insideOf = (source: Level | PlanDocument): Level[] => ("levels" in source 
 const floorOfRoom = (source: Level | PlanDocument, roomId: Id): Level | undefined => insideOf(source).find((l) => roomId in l.rooms);
 
 const SKIP: ReadonlySet<string> = new Set(["hall", "storage", "pantry", "garage", "unspecified", "other"]);
-const ORDER: Record<string, number> = { living: 0, kitchen_dining: 1, kitchen: 2, dining: 3, pool: 3.2, cinema: 3.4, gym: 3.6, primary_bedroom: 4, games_room: 4.2, library: 4.4, spa: 4.6, wine_cellar: 5.5, playroom: 5.6, office: 5, bedroom: 6, bathroom: 7, ensuite: 8, utility: 9, wc: 10 };
+const ORDER: Record<string, number> = { living: 0, kitchen_dining: 1, kitchen: 2, dining: 3, pool: 3.2, cinema: 3.4, gym: 3.6, primary_bedroom: 4, games: 4.2, library: 4.4, spa: 4.6, wine_cellar: 5.5, playroom: 5.6, office: 5, bedroom: 6, bathroom: 7, ensuite: 8, utility: 9, wc: 10 };
 
 /**
  * The views worth a photo, in the order they're rendered: the house from the

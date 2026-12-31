@@ -18,6 +18,7 @@ import { planBand, toLayout, unitArea, type BandFrame, type BandPlan, type BandR
 import { shapeOf, type PlotLimits } from "./footprint";
 import { assessHouseSense } from "./houseSense";
 import { emitLayout } from "./layoutEmitter";
+import { DRESSING_TARGET } from "./roomRules";
 import type { PlanCandidate, PlanningRequest, PlanningResult } from "./planner";
 import { pickRoomName } from "./program";
 import { repeats } from "./select/pick";
@@ -40,7 +41,7 @@ const AREA: Record<Exclude<RoomPick, "garage" | "double_garage">, number> = {
   double_bedroom: 19,
   single_bedroom: 13,
   ensuite: 6.5,
-  dressing_room: 7,
+  dressing_room: DRESSING_TARGET,
   family_bathroom: 8.5,
   wc: 2.6,
   open_plan: 82,

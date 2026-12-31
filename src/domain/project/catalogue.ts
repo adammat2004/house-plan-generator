@@ -1,7 +1,7 @@
 import { BRIEF_PRESETS, pickedBathrooms, pickedBedrooms } from "../brief/rooms";
 import { DEFAULT_BRIEF, presetBrief, withPicks, type HouseBrief, type HouseShape } from "../brief/schema";
 import { createPlanDocument } from "../commands/factory";
-import { assessHouse } from "../design/analysis";
+import { assessHouse, houseArea } from "../design/analysis";
 import { planLayouts } from "../design/stripPlanner";
 import type { PlanDocument } from "../plan/types";
 import { EXTERIOR_STYLES, type Appearance, type ExteriorStyle } from "./schema";
@@ -117,7 +117,7 @@ export function cataloguePlan(entry: CatalogueEntry): CataloguePlan | null {
   const result = planLayouts({ intent: { action: "generate_layouts", brief: entry.brief, count: 1, footprint: "auto" }, source, brief: entry.brief, idPrefix: `cat-${entry.id}` });
   const plan = result.candidates[0]?.document;
   const a = plan ? assessHouse(plan) : null;
-  const out = plan && a ? { plan, area: a.totalArea, width: a.outside?.width ?? 0, depth: a.outside?.depth ?? 0 } : null;
+  const out = plan && a ? { plan, area: houseArea(a), width: a.outside?.width ?? 0, depth: a.outside?.depth ?? 0 } : null;
   plans.set(entry.id, out);
   return out;
 }

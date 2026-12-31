@@ -457,6 +457,70 @@ export const ArmchairIcon = (p: IconProps) => (
   </svg>
 );
 
+export const PoolIcon = (p: IconProps) => (
+  <svg {...base} {...p}>
+    <path d="M3 18c1.5 0 1.5-1 3-1s1.5 1 3 1 1.5-1 3-1 1.5 1 3 1 1.5-1 3-1 1.5 1 3 1" />
+    <path d="M9 14V6a2 2 0 0 0-4 0M17 14V6a2 2 0 0 0-4 0M9 9h4M9 12h4" />
+  </svg>
+);
+
+export const DumbbellIcon = (p: IconProps) => (
+  <svg {...base} {...p}>
+    <path d="M7 7v10M17 7v10M4 9.5v5M20 9.5v5M7 12h10" />
+  </svg>
+);
+
+export const CinemaIcon = (p: IconProps) => (
+  <svg {...base} {...p}>
+    <path d="M4 5h16v11H4z" />
+    <path d="m10.5 8.5 4 2-4 2zM8 20h8" />
+  </svg>
+);
+
+export const BookIcon = (p: IconProps) => (
+  <svg {...base} {...p}>
+    <path d="M12 6c-2-1.5-5-2-8-1.5v13c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5v-13C17 4 14 4.5 12 6zM12 6v13" />
+  </svg>
+);
+
+export const WineIcon = (p: IconProps) => (
+  <svg {...base} {...p}>
+    <path d="M8 3h8l-.5 6a3.5 3.5 0 0 1-7 0zM12 12.5V20M8.5 20h7M8.3 7h7.4" />
+  </svg>
+);
+
+export const HangerIcon = (p: IconProps) => (
+  <svg {...base} {...p}>
+    <path d="M12 9V7.5a2 2 0 1 0-2-2M12 9 3.5 15.5A1 1 0 0 0 4 17.5h16a1 1 0 0 0 .5-2z" />
+  </svg>
+);
+
+export const GamesIcon = (p: IconProps) => (
+  <svg {...base} {...p}>
+    <path d="M5 5h14v14H5z" />
+    <path d="M9 9h.01M15 9h.01M9 15h.01M15 15h.01M12 12h.01" />
+  </svg>
+);
+
+export const SteamIcon = (p: IconProps) => (
+  <svg {...base} {...p}>
+    <path d="M7 14c-2-2 2-4 0-7M12 14c-2-2 2-4 0-7M17 14c-2-2 2-4 0-7" />
+    <path d="M4 18h16" />
+  </svg>
+);
+
+export const BlocksIcon = (p: IconProps) => (
+  <svg {...base} {...p}>
+    <path d="M4 13h7v7H4zM13 13h7v7h-7zM8.5 4h7v7h-7z" />
+  </svg>
+);
+
+export const JarIcon = (p: IconProps) => (
+  <svg {...base} {...p}>
+    <path d="M8 3h8v3H8zM7 9a3 3 0 0 1 2-3h6a3 3 0 0 1 2 3v10a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2zM7 12h10" />
+  </svg>
+);
+
 export const LeafIcon = (p: IconProps) => (
   <svg {...base} {...p}>
     <path d="M5 19c0-8 5-14 15-14 0 10-6 15-14 15" />

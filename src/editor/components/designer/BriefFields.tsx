@@ -48,16 +48,18 @@ export function HouseShapeChips({ value, onChange, testPrefix = "brief" }: { val
   );
 }
 
-/** One storey, or two or three with the bedrooms upstairs. */
-export function StoreyChips({ value, onChange, testPrefix = "brief" }: { value: 1 | 2 | 3 | undefined; onChange: (storeys: 1 | 2 | 3) => void; testPrefix?: string }) {
+const STOREY_WORDS = ["", "One storey", "Two storeys", "Three storeys"];
+
+/** One storey, or two or three with the bedrooms upstairs; `short` where there's only room for the numbers. */
+export function StoreyChips({ value, onChange, testPrefix = "brief", short = false }: { value: 1 | 2 | 3 | undefined; onChange: (storeys: 1 | 2 | 3) => void; testPrefix?: string; short?: boolean }) {
   const current = value ?? 1;
   return (
     <div className="chips" role="radiogroup" aria-label="Storeys">
       {([1, 2, 3] as const).map((n) => {
         const on = n === current;
         return (
-          <button key={n} type="button" role="radio" aria-checked={on} className={`chip${on ? " is-on" : ""}`} data-testid={`${testPrefix}-storeys-${n}`} onClick={() => onChange(n)}>
-            {["", "One storey", "Two storeys", "Three storeys"][n]}
+          <button key={n} type="button" role="radio" aria-checked={on} aria-label={short ? STOREY_WORDS[n] : undefined} className={`chip${on ? " is-on" : ""}`} data-testid={`${testPrefix}-storeys-${n}`} onClick={() => onChange(n)}>
+            {short ? n : STOREY_WORDS[n]}
           </button>
         );
       })}

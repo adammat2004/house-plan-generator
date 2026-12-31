@@ -310,6 +310,9 @@ function RoomPicker({ brief, onHover }: { brief: HouseBrief; onHover: (pick: Roo
 }
 
 /** One picture from each of bedrooms, living spaces and bathrooms, so presets read at a glance. */
+/** Rooms with no illustration in public/rooms; their tile stands in for it. */
+const UNPICTURED: ReadonlySet<RoomPick> = new Set(["double_garage", "dressing_room", "pantry", "library", "playroom", "gym", "pool", "spa", "cinema", "games_room", "wine_cellar"]);
+
 const presetPictures = (picks: RoomPicks): RoomPick[] =>
   (["bedrooms", "living", "bathrooms"] as const).flatMap((group) => ROOM_PICK_GROUPS.find((g) => g.group === group)!.picks.filter((id) => picks[id]).slice(0, 1));
 
@@ -335,10 +338,14 @@ function Presets({ brief, onPicked }: { brief: HouseBrief; onPicked: () => void 
               data-testid={`preset-${p.id}`}
             >
               <span className="preset-images" aria-hidden>
-                {presetPictures(p.picks).map((id) => (
-                  // eslint-disable-next-line @next/next/no-img-element -- small static illustrations
-                  <img key={id} src={`/rooms/${id}.jpg`} alt="" width={56} height={42} loading="lazy" />
-                ))}
+                {presetPictures(p.picks).map((id) =>
+                  UNPICTURED.has(id) ? (
+                    <RoomTile key={id} type={PICK_ROOM_TYPE[id]} size={42} />
+                  ) : (
+                    // eslint-disable-next-line @next/next/no-img-element -- small static illustrations
+                    <img key={id} src={`/rooms/${id}.jpg`} alt="" width={56} height={42} loading="lazy" />
+                  ),
+                )}
               </span>
               <span className="preset-text">
                 <strong>{p.label}</strong>
@@ -494,7 +501,7 @@ function RoomsPreview({ preview, highlight, history }: { preview: Preview; highl
           </div>
         ) : (
           <div
-            className={`rooms-preview-2d${plan && plan.levels.length > 1 ? " is-floors" : ""}`}
+            className={`rooms-preview-2d${plan && floorsListed(plan).length > 1 ? " is-floors" : ""}`}
             {...drop}
             onWheel={(e) => {
               if (!e.ctrlKey && !e.metaKey) return;

@@ -1777,6 +1777,7 @@
 
 .catalogue-floors.is-many {
   grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  min-height: 0;
 }
 
 .catalogue-placeholder {

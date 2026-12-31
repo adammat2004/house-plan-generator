@@ -98,6 +98,8 @@ export const OPEN_PLAN_MIN_SLOT = 3.6;
 
 /** Target area of a generated ensuite, m². */
 export const ENSUITE_TARGET = 3.5;
+/** A walk-in wardrobe with hanging both sides, m². */
+export const DRESSING_TARGET = 7;
 
 /** Wall centre to wall centre, less the walls: roughly how much clear size a slot loses, m. */
 export const SLOT_WALLS = 0.2;
