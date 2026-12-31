@@ -22,7 +22,7 @@ const REACH = 210;
 
 export function fieldsRound(site: Garden): Fields {
   const { plot } = site;
-  const [w, h] = [plot.maxX - plot.minX, plot.maxY - plot.minY];
+  const [w, h] = [site.lay.plot.maxX - site.lay.plot.minX, site.lay.plot.maxY - site.lay.plot.minY];
   // Its own field is big enough that no hedgerow comes near the garden.
   const across = Math.hypot(w, h) + 44;
   return { x: (plot.minX + plot.maxX) / 2, y: (plot.minY + plot.maxY) / 2, turn: 0.31, w: across * 1.05, h: across };
