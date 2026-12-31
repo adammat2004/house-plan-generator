@@ -1,29 +1,28 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { inSentence } from "@/domain/agent/ideas";
 import type { AgentPhoto } from "@/domain/agent/request";
+import { roomsIdeas } from "@/domain/brief/ideas";
 import { assessHouse } from "@/domain/design/analysis";
 import { planSuggestions } from "@/domain/design/suggestions";
+import type { PlanDocument } from "@/domain/plan/types";
 import { IconButton } from "@/components/ui/controls";
 import { ChevronLeftIcon, CloseIcon, ImageIcon, SendIcon, SparkleIcon, WarningIcon } from "@/components/ui/icons";
 import { useAreaText } from "@/components/units";
 import { assistant, design, editor, editorStores, useAssistantState, useDocumentState, useProjectState, useSessionState } from "../../state/editor";
 import { focusOf } from "../../state/outside";
 import { PHOTO_ONLY_REQUEST, ROOM_PHOTO_REQUEST } from "../../state/startMessage";
-import { stepAvailable } from "../../state/steps";
+import { useIdeas } from "../../state/ideas";
+import { placeOf, stepAvailable, type Place } from "../../state/steps";
 import { chatFolded, inRefine, type Mode } from "../../state/stores";
-import { goToStep } from "../shell/tools";
+import { goToStep, openPlace } from "../shell/tools";
 import { Turn } from "../assistant/AssistantTab";
 import { askWithPhoto } from "../assistant/askWithPhoto";
 import { PhotoInput } from "../assistant/RoomPhotoButton";
+import { picksOf } from "../designer/BriefPanel";
 import { Message } from "../designer/AiDesignerPanel";
-
-/** What to try in each tab, shown as chips over the message box. Each is something the assistant's tools can do. */
-const EXAMPLES: Record<Mode, string[]> = {
-  plan: ["Make the kitchen bigger", "Add a downstairs toilet", "Swap bedroom 2 and the study"],
-  exterior: ["Stone on the front, render on the sides", "Add a porch over the front door", "Sash windows with shutters at the front"],
-  interior: ["Add a window to the living room", "Make the main bedroom bigger", "Add an ensuite to the main bedroom"],
-};
+import { Ideas, Welcome, type ShownIdea } from "./Ideas";
 
 const PLACEHOLDER: Record<Mode, string> = {
   plan: "Ask for a change, or pick a room first",
@@ -31,10 +30,21 @@ const PLACEHOLDER: Record<Mode, string> = {
   interior: "Ask for a change to a room",
 };
 
-const INTRO: Record<Mode, string> = {
-  plan: "Tell me what to change and I'll change the plan. Every change comes with Keep and Undo.",
-  exterior: "Tell me how the outside should look: facings wall by wall, window styles, a porch, a chimney or dormers.",
-  interior: "Pick a room on the plan and tell me what it needs. I can change rooms, paint, floors and furniture colours, or build a kitchen or living room from a photo you add.",
+/** How the chat opens in each place, over its ideas. */
+const WELCOME: Record<Place, string> = {
+  layout: "What shall we change?",
+  outside: "How should it look from the road?",
+  inside: "Let's make the rooms yours",
+  finish: "Any last touches?",
+};
+
+/** What the built-in chat's few suggestions look like as ideas. */
+const QUICK_IDEAS: Record<string, Pick<ShownIdea, "icon" | "why">> = {
+  "Make the kitchen larger": { icon: "room", why: "The rooms beside it would give a little" },
+  "More light in the living room": { icon: "sun", why: "Bigger windows, or more of them" },
+  "Open up the kitchen to the living room": { icon: "sofa", why: "One big space to cook, eat and sit in" },
+  "Add a utility room": { icon: "storage", why: "Keeps the washing out of the kitchen" },
+  "Add a home office": { icon: "desk", why: "Somewhere quiet to work" },
 };
 
 /** What a photo sent without words asks for. */
@@ -105,31 +115,70 @@ export function ChatColumn() {
           </IconButton>
         </span>
       </header>
-      {quick ? <QuickChat mode={mode} reach={reach} /> : <AssistantChat mode={mode} reach={reach} />}
+      {quick ? (
+        <QuickChat mode={mode} reach={reach} />
+      ) : (
+        <>
+          <AssistantChat mode={mode} reach={reach} />
+          {mode !== "exterior" && <AssistantComposer mode={mode} reach={reach} />}
+        </>
+      )}
     </aside>
   );
+}
+
+/** The plan a message would change: the one that's open, or the layout in focus. */
+function useTargetPlan(reach: Reach): PlanDocument | null {
+  const present = useDocumentState((s) => s.history.present);
+  const focus = useSessionState((s) => s.designer.focusPlanId);
+  if (reach === "none") return null;
+  return reach === "opens" && focus ? (editor.planDocument(focus) ?? present) : present;
 }
 
 function AssistantChat({ mode, reach }: { mode: Mode; reach: Reach }) {
   const turns = useAssistantState((s) => s.turns);
   const running = useAssistantState((s) => s.running);
+  const place = useSessionState(placeOf);
+  const plan = useTargetPlan(reach);
+  const selection = useSessionState((s) => s.selection);
+  // The house as the tools see it, which the look and the rooms asked for are part of.
+  useProjectState((p) => p.appearance);
+  useProjectState((p) => p.brief);
+  const focus = plan && reach === "open" ? focusOf(plan, selection) : null;
+  const { ideas, looking } = useIdeas(plan && !running ? { ...assistant.houseOf(plan), focus } : null, place === "finish" ? "any" : mode);
+  const asked = new Set(turns.filter((t) => t.status !== "error").map((t) => t.text));
+  const fresh = ideas.filter((i) => !asked.has(i.ask));
+  const about = !turns.length && focus && fresh[0]?.picked ? (focus.kind === "room" ? inSentence(focus.label) : `the ${focus.label.toLowerCase()}`) : null;
   const progress = turns.at(-1)?.steps.length ?? 0;
   const log = useRef<HTMLDivElement>(null);
+  const next = turns.length > 0 && !running && fresh.length > 0;
   useEffect(() => {
-    log.current?.scrollTo({ top: log.current.scrollHeight });
-  }, [turns.length, running, progress]);
+    if (turns.length) log.current?.scrollTo({ top: log.current.scrollHeight });
+  }, [turns.length, running, progress, next]);
+  const pick = (idea: ShownIdea) => {
+    // Finish has ideas for every place; each is done where it can be seen.
+    if (place === "finish" && idea.place && idea.place !== "plan") {
+      openPlace(idea.place === "exterior" ? "outside" : "inside");
+      if (idea.place === "exterior") editorStores.session.setState({ outsideChat: true });
+      void askWithPhoto(idea.ask);
+    } else sendFrom(reach, (text) => void askWithPhoto(text))(idea.ask);
+  };
+  const list = !running && <Ideas key={`${place}-${focus?.id ?? ""}-${turns.length}`} ideas={fresh} looking={looking} busy={running} after={turns.length > 0} onPick={pick} />;
   return (
-    <>
-      <div className="chat-log" ref={log} aria-live="polite" data-testid="assistant-log">
-        <Opening />
-        {reach !== "open" && <NeedsPlan reach={reach} />}
-        {reach === "open" && !turns.length && <p className="ai-note chat-intro">{INTRO[mode]}</p>}
-        {turns.map((turn) => (
-          <Turn key={turn.id} turn={turn} />
-        ))}
-      </div>
-      {mode === "exterior" ? !turns.length && <Examples examples={EXAMPLES.exterior} busy={running} onSend={(text) => void askWithPhoto(text)} /> : <AssistantComposer mode={mode} reach={reach} />}
-    </>
+    <div className="chat-log" ref={log} aria-live="polite" data-testid="assistant-log">
+      <Opening />
+      {!turns.length ? (
+        <Welcome title={reach === "none" ? "What should your house have?" : about ? `Ideas for ${about}` : WELCOME[place]}>
+          {reach === "open" ? <p className="ai-note chat-intro">Pick an idea, or tell me in your own words. You can undo anything.</p> : <NeedsPlan reach={reach} />}
+        </Welcome>
+      ) : (
+        reach !== "open" && <NeedsPlan reach={reach} />
+      )}
+      {turns.map((turn) => (
+        <Turn key={turn.id} turn={turn} />
+      ))}
+      {reach === "none" ? <RoomsIdeas /> : list}
+    </div>
   );
 }
 
@@ -140,7 +189,6 @@ function AssistantComposer({ mode, reach }: { mode: Mode; reach: Reach }) {
       mode={mode}
       reach={reach}
       busy={running}
-      examples={EXAMPLES[mode]}
       label="Ask the assistant"
       testIds={{ input: "assistant-input", send: "assistant-send" }}
       onSend={sendFrom(reach, (text, photo) => void askWithPhoto(text, photo))}
@@ -151,7 +199,8 @@ function AssistantComposer({ mode, reach }: { mode: Mode; reach: Reach }) {
 
 /**
  * The message box in Outside's bar. What's said and done shows in a card over
- * the house, which opens when a message goes and from the button here.
+ * the house, which opens when a message goes and from the button here, and
+ * with ideas in it as soon as the box is clicked before anything's been said.
  */
 export function OutsideAsk() {
   const quick = useAssistantState((s) => s.available === "no");
@@ -172,7 +221,7 @@ export function OutsideAsk() {
       >
         <SparkleIcon width={18} height={18} />
       </button>
-      <div className="dock-composer" onSubmit={() => setFolded(false)}>
+      <div className="dock-composer" onSubmit={() => setFolded(false)} onFocus={(e) => e.target instanceof HTMLTextAreaElement && !turns && !quick && setFolded(false)}>
         {quick ? <QuickComposer mode="exterior" reach="open" /> : <AssistantComposer mode="exterior" reach="open" />}
       </div>
     </>
@@ -183,9 +232,12 @@ export function OutsideAsk() {
 function QuickChat({ mode, reach }: { mode: Mode; reach: Reach }) {
   const chat = useSessionState((s) => s.designer.chat);
   const running = useSessionState((s) => s.designer.status === "running");
-  const plan = useDocumentState((s) => s.history.present);
+  const plan = useTargetPlan(reach);
   const areaText = useAreaText();
-  const facts = assessHouse(plan);
+  const facts = plan && assessHouse(plan);
+  const asked = new Set(chat.filter((m) => m.role === "user").map((m) => m.text));
+  // It can only change rooms, so it has nothing to suggest for the outside.
+  const ideas = plan && mode !== "exterior" ? planSuggestions(plan).filter((text) => !asked.has(text)) : [];
   const log = useRef<HTMLDivElement>(null);
   useEffect(() => {
     log.current?.scrollTo({ top: log.current.scrollHeight });
@@ -201,7 +253,7 @@ function QuickChat({ mode, reach }: { mode: Mode; reach: Reach }) {
         </div>
         <Opening />
         {reach !== "open" && <NeedsPlan reach={reach} />}
-        {reach === "open" && !chat.length && (
+        {reach === "open" && facts && !chat.length && (
           <p className="ai-summary" data-testid="ai-summary">
             {areaText(facts.totalArea)} · {facts.bedrooms} bed · {facts.bathrooms} bath{facts.storeys ? ` · ${facts.storeys} storeys` : ""}
           </p>
@@ -210,6 +262,16 @@ function QuickChat({ mode, reach }: { mode: Mode; reach: Reach }) {
           <Message key={m.id} message={m} />
         ))}
         {running && <p className="ai-thinking">Working on it…</p>}
+        {reach === "none" && <RoomsIdeas />}
+        {reach !== "none" && !running && (
+          <Ideas
+            key={chat.length}
+            ideas={ideas.map((text) => ({ id: text, title: text, ask: text, ...(QUICK_IDEAS[text] ?? { icon: "house" as const, why: "" }) }))}
+            busy={running}
+            after={chat.length > 0}
+            onPick={(idea) => sendFrom(reach, (text) => void design.ask(text))(idea.ask)}
+          />
+        )}
       </div>
       {mode !== "exterior" && <QuickComposer mode={mode} reach={reach} />}
     </>
@@ -218,30 +280,15 @@ function QuickChat({ mode, reach }: { mode: Mode; reach: Reach }) {
 
 function QuickComposer({ mode, reach }: { mode: Mode; reach: Reach }) {
   const running = useSessionState((s) => s.designer.status === "running");
-  const plan = useDocumentState((s) => s.history.present);
   return (
     <Composer
       mode={mode}
       reach={reach}
       busy={running}
-      examples={mode === "plan" && reach === "open" ? planSuggestions(plan).slice(0, 3) : []}
       label="Tell me what you want to change"
       testIds={{ input: "ai-input", send: "ai-send" }}
       onSend={sendFrom(reach, (text) => void design.ask(text))}
     />
-  );
-}
-
-/** Things to try, each sent as it's picked. */
-function Examples({ examples, busy, onSend }: { examples: string[]; busy: boolean; onSend: (text: string) => void }) {
-  return (
-    <div className="chat-chips" data-testid="chat-examples">
-      {examples.map((e) => (
-        <button key={e} type="button" className="chat-chip" disabled={busy} onClick={() => onSend(e)}>
-          {e}
-        </button>
-      ))}
-    </div>
   );
 }
 
@@ -257,28 +304,36 @@ function Opening() {
   );
 }
 
+/** Before there's a plan: ideas for the list of rooms, which change it straight away. */
+function RoomsIdeas() {
+  const brief = useProjectState((p) => p.brief);
+  const readOnly = useSessionState((s) => s.readOnly);
+  if (readOnly) return null;
+  const ideas = roomsIdeas(brief, picksOf(brief));
+  const pick = ({ id }: ShownIdea) => {
+    const idea = ideas.find((i) => i.id === id);
+    if (!idea) return;
+    goToStep("requirements");
+    editor.setBrief(idea.next);
+  };
+  return <Ideas ideas={ideas.map((i) => ({ ...i, ask: i.title }))} busy={false} onPick={pick} />;
+}
+
 function NeedsPlan({ reach }: { reach: Reach }) {
   const focus = useSessionState((s) => s.designer.focusPlanId);
   const label = useProjectState((p) => p.plans.find((plan) => plan.id === (focus ?? p.activePlanId))?.label);
   const readOnly = useSessionState((s) => s.readOnly);
+  if (reach === "none" && !readOnly) return <p className="ai-note chat-intro" data-testid="assistant-step-note">Pick an idea and your list of rooms changes to match. Once you&apos;ve pressed Create, ask me for anything.</p>;
   if (reach === "opens") {
     return (
-      <div className="assistant-unavailable" data-testid="assistant-step-note">
-        <p>Ask me for a change from here.</p>
-        <p className="ai-note">I&apos;ll open {label ? `“${label}”` : "the plan"} in Floor plan and change it there, so you can see what I did.</p>
+      <div className="chat-step-note" data-testid="assistant-step-note">
+        <p className="ai-note">Ask from here and I&apos;ll open {label ? `“${label}”` : "the plan"} in Floor plan and change it there, so you can see what I did.</p>
       </div>
     );
   }
   return (
-    <div className="assistant-unavailable" data-testid="assistant-step-note">
-      {readOnly ? (
-        <p>This plan is read-only here.</p>
-      ) : (
-        <>
-          <p>Generate layouts first.</p>
-          <p className="ai-note">Once there&apos;s a plan, ask me for changes from any step.</p>
-        </>
-      )}
+    <div className="chat-step-note" data-testid="assistant-step-note">
+      <p>This plan is read-only here.</p>
     </div>
   );
 }
@@ -302,7 +357,6 @@ function Composer({
   mode,
   reach,
   busy,
-  examples,
   label,
   testIds,
   onSend,
@@ -311,7 +365,6 @@ function Composer({
   mode: Mode;
   reach: Reach;
   busy: boolean;
-  examples: string[];
   label: string;
   testIds: { input: string; send: string };
   onSend: (text: string, photo?: AgentPhoto) => void;
@@ -323,8 +376,8 @@ function Composer({
   const [photoError, setPhotoError] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const disabled = reach === "none";
-  const send = (value = text) => {
-    const words = value.trim() || (photo ? PHOTO_REQUEST[mode] : "");
+  const send = () => {
+    const words = text.trim() || (photo ? PHOTO_REQUEST[mode] : "");
     if (!words || busy || disabled) return;
     setText("");
     setPhoto(null);
@@ -332,7 +385,6 @@ function Composer({
   };
   return (
     <div className="chat-footer">
-      {!disabled && mode !== "exterior" && examples.length > 0 && <Examples examples={examples} busy={busy} onSend={send} />}
       <TalkingAbout />
       {photo && (
         <div className="chat-photo" data-testid="chat-photo">
@@ -367,7 +419,7 @@ function Composer({
         )}
         <textarea
           aria-label={label}
-          placeholder={disabled ? "Generate layouts to make changes" : reach === "opens" ? "Ask for a change to the plan" : PLACEHOLDER[mode]}
+          placeholder={disabled ? "Press Create to ask for changes" : reach === "opens" ? "Ask for a change to the plan" : PLACEHOLDER[mode]}
           rows={mode === "exterior" ? 1 : 2}
           value={text}
           maxLength={1000}
