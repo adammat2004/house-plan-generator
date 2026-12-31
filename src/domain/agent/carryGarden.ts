@@ -1,8 +1,8 @@
 import type { PlanCommand } from "../commands";
-import { GROUND_LABEL } from "../exterior/catalog";
+import { GROUND_LABEL, GROUND_LAYER } from "../exterior/catalog";
 import { elementRect } from "../exterior/elementRect";
 import { compassSide, rearSideOf, streetSide, type StreetSide } from "../exterior/facing";
-import { balconiesOf, garageFronts, groundOver, groundRect, groundsOf, placeGround, plotRound, rectOverlap, sideFrame, sideOfGround } from "../exterior/grounds";
+import { balconiesOf, garageFronts, groundOver, groundRect, groundsClash, groundsOf, placeGround, plotRound, rectOverlap, sideFrame, sideOfGround } from "../exterior/grounds";
 import { analyzeEnvelope } from "../geometry/envelope";
 import { overlapArea, rectToPolygon } from "../geometry/polygons";
 import type { Rect } from "../geometry/vector";
@@ -10,7 +10,7 @@ import type { Ground, NewGround, PlanDocument } from "../plan/types";
 import type { Site } from "../project/site";
 
 /**
- * Patios, driveways and detached garages put round a new layout of the
+ * Patios, driveways, garages, pools and the rest put round a new layout of the
  * house: each as far from it, and on the same side as seen from the street,
  * as it was from the old one. One the new house is in the way of goes where
  * one usually would, on that side if there's room.
@@ -64,9 +64,11 @@ export function carryGarden(from: PlanDocument, current: () => PlanDocument, run
     const round = plotRound(level, site);
     if (round?.given && (r.minX < round.plot.minX - TOUCH || r.maxX > round.plot.maxX + TOUCH || r.minY < round.plot.minY - TOUCH || r.maxY > round.plot.maxY + TOUCH)) return false;
     if (overlapArea(rectToPolygon(r), { outer: after.info.outsideRing, holes: [] }) > TOUCH) return false;
-    // Paving may run into paving, as a drive does into a patio beside it.
-    const others = groundsOf(level).filter((o) => g.kind === "garage" || o.kind === "garage").map(groundRect);
-    const standing = g.kind === "garage" ? [...balconiesOf(doc), ...Object.values(level.elements ?? {}).flatMap((e) => elementRect(level, e) ?? [])] : [];
+    // Paving may run into paving, as a drive does into a patio beside it, and under a pergola or a tree; not under a garage.
+    const building = (o: Ground) => GROUND_LAYER[o.kind] === "building";
+    const paving = GROUND_LAYER[g.kind] === "paving";
+    const others = groundsOf(level).filter((o) => (paving ? building(o) : building(g) ? GROUND_LAYER[o.kind] !== "edge" : groundsClash({ ...g, ...groundOver(r, g.facing) } as Ground, o))).map(groundRect);
+    const standing = !paving ? [...balconiesOf(doc), ...Object.values(level.elements ?? {}).flatMap((e) => elementRect(level, e) ?? [])] : [];
     return [...others, ...standing].every((o) => rectOverlap(o, r) < TOUCH);
   };
 

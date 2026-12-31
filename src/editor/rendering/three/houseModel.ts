@@ -8,11 +8,11 @@ import type { PolygonWithHoles, Ring } from "@/domain/geometry/polygons";
 import type { Rect } from "@/domain/geometry/vector";
 import { pointAtParam, type WallAxis } from "@/domain/geometry/walls";
 import { extensionParts, extensionWallIds, houseOutline, type ExtensionParts } from "@/domain/exterior/extensions";
-import type { FloorMaterial, FloorTone, Furniture, Id, Level, Point2, RoomType, RoomPaint, SectionRoofForm, WallColour, WallFinish, WindowStyle } from "@/domain/plan/types";
+import type { FloorMaterial, FloorTone, Furniture, GardenThing, Id, Level, Point2, RoomType, RoomPaint, SectionRoofForm, WallColour, WallFinish, WindowStyle } from "@/domain/plan/types";
 import type { InteriorStyle, RoofFinish } from "@/domain/project/schema";
 import { elementGeometry } from "./exteriorElements";
 import type { Site } from "@/domain/project/site";
-import { buildGarden, pavingOf, type Garden, type Paving } from "../scene/garden";
+import { buildGarden, pavingOf, thingsOf, type Garden, type Paving } from "../scene/garden";
 import { groundsGeometry } from "./groundsModel";
 import { furnitureBoxes, type FurnitureTone } from "./furnitureModel";
 import { ridgeAxis, rearSideOf } from "@/domain/exterior/facing";
@@ -65,6 +65,10 @@ export interface Box {
   depth: number;
   height: number;
   angle: number;
+  /** Tipped about its own length, radians: the back up and the front down, as on a roof slope. */
+  tilt?: number;
+  /** A round block, `length` across; its top is this share of that across. */
+  round?: number;
   /** How much shorter each end is on the outer (+z) face, m: a bay window's angled sides. */
   taper?: number;
   wallId?: Id;
@@ -144,6 +148,8 @@ export interface HouseModel {
   site: Garden | null;
   /** The plan's own patios and driveways, shown with or without the rest of the garden. */
   paving: Paving[];
+  /** What people put in the garden besides: pools, planting, walls and the rest. */
+  things?: GardenThing[];
   /** For a house of several floors: each floor's ceiling, at its height or of a house with extensions, whose ceilings have their own height (absent otherwise: ceilings sit under `slabs` at `wallHeight`). */
   ceilings?: Array<{ rect: Rect; z: number }>;
   /** Each piece of furniture, for drawing from its 3D model where there is one; its boxes above are the fallback. */
@@ -305,7 +311,7 @@ function build(level: Level, options: HouseModelOptions): HouseModel {
   boxes.push(...garages.boxes);
   if (garages.roofs.length) elementRoofs = [...(elementRoofs ?? []), ...garages.roofs];
   const externalWallIds = new Set([...geometry.axes.values()].filter((a) => a.wall.role === "external").map((a) => a.wall.id));
-  return { boxes, floors, outside, outline, slabs, wallHeight, labels, ...(extensions.length ? { ceilings: [...slabs.map((rect) => ({ rect, z: wallHeight })), ...extensions.map((x) => ({ rect: x.rect, z: x.height }))] } : {}), externalWallIds, site: options.landscape && outside ? buildGarden(level, options.site) : null, paving: pavingOf(level), furniture, ...(roofs ? { roofs } : {}), ...(elementRoofs ? { elementRoofs } : {}), top };
+  return { boxes, floors, outside, outline, slabs, wallHeight, labels, ...(extensions.length ? { ceilings: [...slabs.map((rect) => ({ rect, z: wallHeight })), ...extensions.map((x) => ({ rect: x.rect, z: x.height }))] } : {}), externalWallIds, site: options.landscape && outside ? buildGarden(level, options.site) : null, paving: pavingOf(level), ...(thingsOf(level).length ? { things: thingsOf(level) } : {}), furniture, ...(roofs ? { roofs } : {}), ...(elementRoofs ? { elementRoofs } : {}), top };
 }
 
 /** The highest point of a set of element boxes and roofs. */

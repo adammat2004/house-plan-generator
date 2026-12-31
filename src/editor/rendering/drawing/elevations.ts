@@ -215,9 +215,9 @@ function buildElements(plan: PlanDocument, model: ReturnType<typeof buildBuildin
     const env = analyzeEnvelope(plan.levels[bay.level]);
     out.push({ kind: "bay", facing: env.ok ? env.info.sideOfWall[bay.wallId] : undefined, boxes: bay.boxes, roofs: [] });
   }
-  // A detached garage is seen from every side, in front of the house or behind it.
+  // A detached garage or garden room is seen from every side, in front of the house or behind it.
   for (const g of groundsOf(plan.levels[0])) {
-    if (g.kind !== "garage") continue;
+    if (g.kind !== "garage" && g.kind !== "garden_room" && g.kind !== "carport") continue;
     const made = groundsGeometry({ ...plan.levels[0], grounds: { [g.id]: g } });
     out.push({ kind: "garage", facing: undefined, middle: g.position, boxes: made.boxes, roofs: made.roofs });
   }

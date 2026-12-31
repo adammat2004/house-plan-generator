@@ -1,3 +1,4 @@
+import type { GroundStyle, POOL_SURROUNDS } from "../exterior/catalog";
 import type { Circulation, Door, NewElement, NewGround, WallColour, WallFinish, WindowStyle, ExternalWallPreference, FloorMaterial, FloorTone, Furniture, FurnitureColour, GroundSurface, Id, Opening, PlanDocument, Point2, RoomInteriorStyle, SectionRoof, RoomType, Staircase, RoomPaint, Window, WorktopMaterial } from "../plan/types";
 import type { EnvelopeSide } from "../geometry/outline";
 
@@ -85,9 +86,13 @@ export interface GroundChanges {
   depth?: number;
   /** Patios and driveways. */
   surface?: GroundSurface;
-  /** Garages. */
+  /** Garages, garden rooms and carports. */
   roof?: "gabled" | "hipped" | "flat";
-  /** Garages: `null` goes back to the house's own facing. */
+  /** What comes in several sorts: which. */
+  style?: GroundStyle;
+  /** Pools: what's laid round one. */
+  surround?: (typeof POOL_SURROUNDS)[number];
+  /** Garages and garden rooms: `null` goes back to the house's own facing. */
   finish?: WallFinish | null;
 }
 

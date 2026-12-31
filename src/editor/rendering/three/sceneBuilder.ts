@@ -23,6 +23,7 @@ import { Details, dressDoor, dressRoof, dressWall, glazedDoor, type Dressing } f
 import { makeSurface, weathered, worldUVs, type Surface, type SurfaceId } from "./materialTextures";
 import { fielded, fieldsRound } from "./countryside";
 import { Planting } from "./planting";
+import { gardenThings, poolOpenings, thingRects } from "./gardenThings";
 import { SkyDome, type SkyLook } from "./skyDome";
 import { makeFloor, woodTexture, type FloorSurface } from "./interiorTextures";
 import { roofSurfaces, type P3, type RoofPiece } from "./roofModel";
@@ -488,6 +489,18 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
   }
 
   layPaving(group, model, textures, surfaced, std);
+  if (model.things?.length)
+    group.add(
+      ...gardenThings(model.things, {
+        std,
+        facing: (finish) => facing(finish, undefined),
+        timber,
+        stone: stoneSill,
+        keep: (key, make) => textures.keep(key, make),
+        planting: textures.detail ? textures.planting() : null,
+        moving: !!opts.moving,
+      }),
+    );
   if (textures.detail) {
     if (model.outside) layOut(group, model, opts, textures, surfaced);
   } else simpleSite(group, model, opts, textures, std);
@@ -533,6 +546,20 @@ function layPaving(group: THREE.Group, model: HouseModel, textures: TextureCache
   });
 }
 
+/** The ground as a disc about a point, open where pools are sunk into it. */
+function groundDisc(radius: number, cx: number, cy: number, model: HouseModel): THREE.BufferGeometry {
+  const pools = poolOpenings(model.things ?? []);
+  if (!pools.length) return new THREE.CircleGeometry(radius, 96);
+  const shape = new THREE.Shape();
+  shape.absarc(0, 0, radius, 0, Math.PI * 2, false);
+  shape.holes.push(...pools.map((ring) => new THREE.Path(ring.map((p) => new THREE.Vector2(p.x - cx, p.y - cy)))));
+  const geometry = new THREE.ShapeGeometry(shape, 96);
+  // Its texture laid as a circle's is.
+  const { position, uv } = geometry.attributes;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, position.getX(i) / radius / 2 + 0.5, position.getY(i) / radius / 2 + 0.5);
+  return geometry;
+}
+
 /** The garden drawn plainly, for machines with no graphics card: flat colours, and rounded trees. */
 function simpleSite(group: THREE.Group, model: HouseModel, opts: BuildOptions, textures: TextureCache, std: (color: string, extra?: THREE.MeshStandardMaterialParameters) => THREE.MeshStandardMaterial) {
   if (model.outside) {
@@ -541,7 +568,7 @@ function simpleSite(group: THREE.Group, model: HouseModel, opts: BuildOptions, t
     const cy = (o.minY + o.maxY) / 2;
     const fade = textures.get("fade");
     const ground = new THREE.Mesh(
-      new THREE.CircleGeometry(GROUND_RADIUS, 96),
+      groundDisc(GROUND_RADIUS, cx, cy, model),
       std(opts.landscape ? GROUND[opts.ground] : "#e7e3db", fade ? { alphaMap: fade, transparent: true } : {}),
     );
     ground.rotation.x = -Math.PI / 2;
@@ -625,7 +652,7 @@ function layOut(group: THREE.Group, model: HouseModel, opts: BuildOptions, textu
   for (const [kind, f] of Object.entries(cover ?? {})) if (kind !== opts.ground) f.material.dispose();
   const fields = model.site && fieldsRound(model.site);
   if (fields && cover && opts.ground === "lawn" && under.size) fielded(under.material, fields);
-  const ground = new THREE.Mesh(new THREE.CircleGeometry(FIELD_RADIUS, 96), under.material);
+  const ground = new THREE.Mesh(groundDisc(FIELD_RADIUS, cx, cy, model), under.material);
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(cx, -0.02, -cy);
   ground.updateMatrix();
@@ -696,7 +723,7 @@ function standing(model: HouseModel): Rect[] {
       const [w, h] = [(b.length * c + b.depth * s) / 2, (b.length * s + b.depth * c) / 2];
       return { minX: b.center.x - w, maxX: b.center.x + w, minY: b.center.y - h, maxY: b.center.y + h };
     });
-  return [...rects, ...(model.ceilings ?? []).map((c) => c.rect)];
+  return [...rects, ...thingRects(model.things ?? []), ...(model.ceilings ?? []).map((c) => c.rect)];
 }
 
 /**
@@ -807,7 +834,7 @@ function boxMesh(
     furniture: (tone: FurnitureTone, style?: InteriorStyle, own?: Pick<Box, "colour" | "roughness">) => THREE.Material;
   },
 ): THREE.Mesh {
-  const geometry = box.kind === "stair_rail" ? railGeometry(box) : new THREE.BoxGeometry(box.length, box.height, box.depth);
+  const geometry = box.kind === "stair_rail" ? railGeometry(box) : box.round !== undefined ? new THREE.CylinderGeometry(box.round / 2, 0.5, box.height, 28).scale(box.length, 1, box.depth) : new THREE.BoxGeometry(box.length, box.height, box.depth);
   if (box.taper) {
     const at = geometry.attributes.position;
     for (let i = 0; i < at.count; i++) if (at.getZ(i) > 0) at.setX(i, at.getX(i) - Math.sign(at.getX(i)) * box.taper);
@@ -873,7 +900,8 @@ function boxMesh(
   }
   const mesh = new THREE.Mesh(geometry, material);
   mesh.position.set(box.center.x, box.z0 + box.height / 2, -box.center.y);
-  mesh.rotation.y = box.angle;
+  if (box.tilt) mesh.rotation.set(box.tilt, box.angle, 0, "YXZ");
+  else mesh.rotation.y = box.angle;
   if (textured?.size) {
     mesh.updateMatrix();
     worldUVs(geometry, mesh.matrix, textured.size);

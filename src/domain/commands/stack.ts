@@ -1,3 +1,4 @@
+import { GROUND_LAYER } from "../exterior/catalog";
 import { elementRect } from "../exterior/elementRect";
 import { groundRect, groundsOf } from "../exterior/grounds";
 import { extensionWallIds } from "../exterior/extensions";
@@ -122,7 +123,7 @@ const TOUCH = 1e-6;
 
 const overlap = (a: Rect, b: Rect) => Math.max(0, Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX)) * Math.max(0, Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY));
 
-/** A balcony hangs clear of what's below: no roof under it, a detached garage's included, and no chimney coming up through it. */
+/** A balcony hangs clear of what's below: no roof under it, a detached garage's or garden room's included, and no chimney coming up through it. */
 function balconyIssues(doc: PlanDocument): PlanIssue[] {
   const issues: PlanIssue[] = [];
   doc.levels.forEach((level, i) => {
@@ -130,7 +131,7 @@ function balconyIssues(doc: PlanDocument): PlanIssue[] {
       const rect = e.kind === "balcony" ? elementRect(level, e) : null;
       if (!rect) continue;
       const name = describeEntity(level, e.id);
-      const garage = groundsOf(doc.levels[0]).find((g) => g.kind === "garage" && overlap(groundRect(g), rect) > 1e-3);
+      const garage = groundsOf(doc.levels[0]).find((g) => (GROUND_LAYER[g.kind] === "building" || g.kind === "carport") && overlap(groundRect(g), rect) > 1e-3);
       if (garage) {
         issues.push({ code: "ground-clash", message: `The ${name.toLowerCase()} and the ${describeEntity(doc.levels[0], garage.id).toLowerCase()} would run into each other.`, entityIds: [e.id, garage.id] });
         continue;

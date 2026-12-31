@@ -149,10 +149,22 @@ export async function openRoomPicker(page: Page) {
 }
 
 
+const ADD_GROUP: Record<string, string> = {
+  ...Object.fromEntries(["extension", "garage", "carport", "garden_room"].map((k) => [k, "rooms"])),
+  ...Object.fromEntries(["patio", "driveway", "pergola", "tree", "flower_bed", "garden_wall", "gates", "fountain"].map((k) => [k, "garden"])),
+  ...Object.fromEntries(["pool", "hot_tub", "outdoor_kitchen", "fire_pit", "court"].map((k) => [k, "leisure"])),
+};
+
+/** In Outside, the bar's button for one thing, with its group brought up. */
+export async function outsideTile(page: Page, kind: string) {
+  await page.getByTestId(`add-group-${ADD_GROUP[kind] ?? "house"}`).click();
+  return page.getByTestId(`add-outside-${kind}`);
+}
+
 /** In Outside, adds one where the app thinks best: picks it from the bar, then "Choose a spot for me". */
 export async function addOutside(page: Page, kind: string) {
   await showAddPanel(page);
-  await page.getByTestId(`add-outside-${kind}`).click();
+  await (await outsideTile(page, kind)).click();
   await page.getByTestId("place-for-me").click();
   await expect(page.getByTestId("placing-note")).toHaveCount(0);
 }

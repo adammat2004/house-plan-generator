@@ -113,7 +113,7 @@ export function OutsidePrompt() {
           </>
         }
       >
-        {problem ?? `Your ${name} goes where you click. You can move it afterwards.`}
+        {problem ?? `Your ${name} ${placing === "gates" ? "go" : "goes"} where you click. You can move ${placing === "gates" ? "them" : "it"} afterwards.`}
       </Prompt>
     );
   }

@@ -3,7 +3,7 @@ import { balconyChange, balconyCommands, nameBehind, placeBalcony } from "@/doma
 import { balconiesOf, groundOver, groundRect, placeGround, rectOverlap, sideOfGround } from "@/domain/exterior/grounds";
 import { closeWindowNote } from "@/domain/exterior/closeWindows";
 import { extensionById } from "@/domain/exterior/extensions";
-import { ELEMENT_LABEL, ELEMENT_LIMITS, GROUND_LIMITS } from "@/domain/exterior/catalog";
+import { ELEMENT_LABEL, ELEMENT_LIMITS, GROUND_LAYER, GROUND_LIMITS, POOL_SURROUND } from "@/domain/exterior/catalog";
 import type { ElementKind, GroundKind, Id, Level, NewElement, NewGround, Opening, PlanDocument, SectionRoof } from "@/domain/plan/types";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
 import { roundToPrecision } from "@/domain/geometry/numeric";
@@ -23,7 +23,7 @@ import { addOpeningHere } from "../shell/planActions";
 
 /**
  * Picking, placing and moving porches, chimneys, dormers, balconies, doors,
- * windows, and the patios, driveways and garages in the garden, shared by the Exterior panel, the add bar and the 3D view.
+ * windows, and what stands and lies in the garden, shared by the Exterior panel, the add bar and the 3D view.
  */
 
 /** A new element with the usual sizes. */
@@ -56,7 +56,7 @@ export function pickExtension(extensionId: Id) {
   editor.select({ kind: "extension", id: extensionId });
 }
 
-/** Picks a patio, driveway or detached garage, on the ground floor. */
+/** Picks something in the garden, on the ground floor. */
 export function pickGround(groundId: Id) {
   editor.setActiveLevel(null);
   editor.select({ kind: "ground", id: groundId });
@@ -162,7 +162,7 @@ export function addGround(ground: NewGround): string | null {
   return null;
 }
 
-/** A new patio, driveway or garage by click: the terrace or drive already drawn becomes one to change, else it goes where one usually does. */
+/** Something new in the garden by click: the terrace or drive already drawn becomes one to change, else it goes where one usually does. */
 export function addGroundOutside(kind: GroundKind): string | null {
   const level = editor.current().levels[0];
   const drawn = drawnGrounds(level);
@@ -184,7 +184,7 @@ export function copyGround(groundId: Id): string | null {
   if (!g) return "That's no longer in the garden.";
   const out = SIDE_NORMAL[g.facing];
   const along = { x: -out.y || 0, y: out.x || 0 };
-  const gap = g.kind === "garage" ? 0.5 : 0.3;
+  const gap = GROUND_LAYER[g.kind] === "edge" ? 0 : g.kind === "pool" ? 2 * POOL_SURROUND : GROUND_LAYER[g.kind] === "building" ? 0.5 : 0.3;
   const others = Object.values(level.grounds ?? {}).map(groundRect);
   const beside = (v: { x: number; y: number }, by: number) => ({ ...g, id: undefined, position: { x: roundToPrecision(g.position.x + v.x * by), y: roundToPrecision(g.position.y + v.y * by) } }) as NewGround;
   const across = g.width + gap;

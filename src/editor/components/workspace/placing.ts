@@ -2,7 +2,7 @@ import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import { applyCommand } from "@/domain/commands";
 import { placeBalcony } from "@/domain/exterior/balcony";
-import { ELEMENT_LIMITS, GROUND_KINDS } from "@/domain/exterior/catalog";
+import { ELEMENT_LIMITS, GROUND_KINDS, GROUND_LABEL } from "@/domain/exterior/catalog";
 import { deriveLevelGeometry } from "@/domain/geometry/derive";
 import { LIMITS } from "@/domain/plan/defaults";
 import type { ElementKind, GroundKind, Id, PlanDocument } from "@/domain/plan/types";
@@ -34,10 +34,11 @@ export const ADD_NAME: Record<AddKind, string> = {
   chimney: "chimney",
   dormer: "dormer",
   balcony: "balcony",
-  patio: "patio",
-  driveway: "driveway",
-  garage: "garage",
+  ...(Object.fromEntries(GROUND_KINDS.map((k) => [k, GROUND_LABEL[k].toLowerCase()])) as Record<GroundKind, string>),
 };
+
+/** "a porch", "an extension". */
+export const aNew = (kind: AddKind) => (kind === "gates" ? "gates" : `${/^[aeiou]/.test(ADD_NAME[kind]) ? "an" : "a"} ${ADD_NAME[kind]}`);
 
 export const isGardenKind = (kind: AddKind): kind is GroundKind => (GROUND_KINDS as readonly string[]).includes(kind);
 
@@ -156,7 +157,7 @@ export function startPlacing(kind: AddKind) {
   }
   const walls = wallsFor(kind);
   if (!walls.length) {
-    return placingStore.setState({ ...NOTHING, blocked: { kind, why: kind === "dormer" ? "There's no clear roof slope left for a dormer. Move or remove one first." : `No wall has room for ${kind === "extension" ? "an extension" : `a ${ADD_NAME[kind]}`} at the moment.`, fix: null } });
+    return placingStore.setState({ ...NOTHING, blocked: { kind, why: kind === "dormer" ? "There's no clear roof slope left for a dormer. Move or remove one first." : `No wall has room for ${aNew(kind)} at the moment.`, fix: null } });
   }
   const first = from && walls.includes(from) ? from : null;
   placingStore.setState({ ...NOTHING, placing: kind, walls, from: first });
@@ -238,5 +239,5 @@ function addFeature(kind: ElementKind, walls: readonly Id[]): string | null {
     if (!why) faceWalls3d([wallId]);
     return why;
   }
-  return `There's no wall with room for a ${ADD_NAME[kind]}.`;
+  return `There's no wall with room for ${aNew(kind)}.`;
 }

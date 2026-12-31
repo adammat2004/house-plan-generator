@@ -2990,6 +2990,16 @@
   min-width: 0;
 }
 
+/* As wide with four tiles as with ten, so it doesn't jump about between groups. */
+.dock-parts {
+  min-width: min(720px, 100%);
+}
+
+/* What can be added, a kind at a time, so there are never more than ten tiles. */
+.dock-groups {
+  align-self: flex-start;
+}
+
 .add-tiles {
   display: flex;
   flex: 1;
@@ -3047,8 +3057,16 @@
 }
 
 .outside-art .art-line {
+  fill: none;
   stroke: var(--surface);
   stroke-width: 1.5;
+}
+
+.outside-art .art-stroke {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 2.5;
+  stroke-linecap: round;
 }
 
 /* Picked up, the tile is apricot, so its house goes dark. */

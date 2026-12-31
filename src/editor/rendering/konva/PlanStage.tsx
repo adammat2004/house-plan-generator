@@ -23,6 +23,7 @@ import { buildDimensions, buildFacePills, buildPlanScene, elementOutlines, openi
 import { buildStairScene, labelsClear, type StairPrimitive } from "../scene/stairScene";
 import { GardenLayer } from "./GardenLayer";
 import { buildGarden } from "../scene/garden";
+import { gardenMarks, plantedTrees } from "../scene/gardenDrawing";
 import { buildableRect, sitePlot, type Site } from "@/domain/project/site";
 import { registerStage } from "./stageRegistry";
 import { spriteFor, useFurnitureSprites } from "./sprites";
@@ -250,6 +251,10 @@ function SiteOutline({ garden }: { garden: NonNullable<ReturnType<typeof buildGa
       {garden.paving.map((p) => p.shape.length > 0 && <Poly key={p.id} rings={ringsOf(p.shape)} {...outline} />)}
       {garden.garages.map((g) => (
         <Poly key={g.id} rings={ringsOf([rectToPolygon(groundRect(g))])} {...outline} dash={[]} />
+      ))}
+      {gardenMarks(garden.things ?? []).map(({ id, marks }) => marks.map((m, i) => <Poly key={`${id}${i}`} rings={[m.points]} {...outline} dash={[]} />))}
+      {plantedTrees(garden.things ?? []).map((t, i) => (
+        <Circle key={`tree${i}`} x={t.x} y={t.y} radius={t.r} {...outline} dash={[]} strokeScaleEnabled={false} />
       ))}
     </Group>
   );

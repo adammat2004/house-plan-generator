@@ -3,9 +3,11 @@ import { analyzeEnvelope, type EnvelopeEdge, type EnvelopeSide } from "@/domain/
 import { OPPOSITE_SIDE } from "@/domain/geometry/outline";
 import { difference, distanceToRing, pointInPolygon, polygonArea, rectToPolygon, union, type MultiPolygon, type PolygonWithHoles } from "@/domain/geometry/polygons";
 import type { Rect } from "@/domain/geometry/vector";
-import { groundRect, groundsOf, groundSurface, plotRound, rectOverlap } from "@/domain/exterior/grounds";
-import type { DetachedGarage, GroundSurface, Id, Level, Point2 } from "@/domain/plan/types";
+import { GROUND_LAYER } from "@/domain/exterior/catalog";
+import { groundRect, groundsOf, groundSurface, plotRound, rectOverlap, wholeRect } from "@/domain/exterior/grounds";
+import type { DetachedGarage, GardenThing, Ground, GroundSurface, Id, Level, Point2 } from "@/domain/plan/types";
 import type { Site } from "@/domain/project/site";
+import { poolOutline } from "./poolShape";
 import { garageDoorWidth } from "../three/groundsModel";
 
 export { GARDEN_MARGIN } from "@/domain/project/site";
@@ -16,11 +18,11 @@ export { GARDEN_MARGIN } from "@/domain/project/site";
  * the garden doors, a path from the front door to the street, hedges on the
  * boundary and trees on the lawn. World metres, y up, like the plan; pure
  * data, so the plan, the 3D view and the layout pictures draw the same one.
- * All but the patios, driveways and garages people put there themselves is
+ * All but the patios, garages, pools and the rest people put there themselves is
  * decoration, no part of the plan or its checks, and makes way for them.
  */
 
-/** A patio or driveway of the plan's, where it shows from under the house. */
+/** A patio or driveway of the plan's, or the paving round a pool, where it shows from under the house. */
 export interface Paving {
   id: Id;
   kind: "patio" | "driveway";
@@ -59,6 +61,8 @@ export interface Garden {
   paving: Paving[];
   /** Detached garages, by their footprints. */
   garages: DetachedGarage[];
+  /** Everything else people put in it: pools, pergolas, planting and so on. */
+  things?: GardenThing[];
 }
 
 const APRON = 0.6;
@@ -142,17 +146,25 @@ function outsideDoors(level: Level, edges: EnvelopeEdge[]): Door[] {
   return doors;
 }
 
+/** What's let into the ground, so nothing's laid under it. */
+const SUNK: ReadonlySet<string> = new Set(["pool", "court", "flower_bed"]);
+const sunkShape = (g: Ground): PolygonWithHoles => (g.kind === "pool" ? { outer: poolOutline(g), holes: [] } : rectToPolygon(groundRect(g)));
+
 /** The plan's patios and driveways, less what the house and any garage stand on. Patios lie over driveways. */
 export function pavingOf(level: Level): Paving[] {
   const all = groundsOf(level);
   if (!all.length) return [];
   const env = analyzeEnvelope(level);
-  const built: PolygonWithHoles[] = [...(env.ok ? [{ outer: env.info.outsideRing, holes: [] }] : []), ...all.filter((g) => g.kind === "garage").map((g) => rectToPolygon(groundRect(g)))];
+  const built: PolygonWithHoles[] = [...(env.ok ? [{ outer: env.info.outsideRing, holes: [] }] : []), ...all.filter((g) => GROUND_LAYER[g.kind] === "building" || SUNK.has(g.kind)).map(sunkShape)];
   const out: Paving[] = [];
+  for (const g of all) if (g.kind === "pool" && g.surround !== "none") out.push({ id: g.id, kind: "patio", surface: g.surround ?? "paving", shape: difference(rectToPolygon(wholeRect(g)), built) });
   for (const kind of ["driveway", "patio"] as const)
     for (const g of all) if (g.kind === kind) out.push({ id: g.id, kind, surface: groundSurface(g)!, shape: difference(rectToPolygon(groundRect(g)), built) });
   return out;
 }
+
+/** What's in the garden besides paving and garages. */
+export const thingsOf = (level: Level): GardenThing[] => groundsOf(level).filter((g): g is GardenThing => g.kind !== "patio" && g.kind !== "driveway" && g.kind !== "garage");
 
 const cache = new WeakMap<Level, Map<string, Garden | null>>();
 
@@ -188,7 +200,9 @@ function makeGarden(level: Level, site: Site | undefined): Garden | null {
   const garageDoors = everyDoor.filter((d) => d.garage);
   // What's been put in the garden: everything made up round it keeps clear.
   const placed = groundsOf(level);
-  const items = placed.map((g) => rectToPolygon(groundRect(g)));
+  const all = placed.map((g) => rectToPolygon(wholeRect(g)));
+  // Of that, what covers the ground: grass and paving run on under a pergola or a tree.
+  const items = placed.filter((g) => GROUND_LAYER[g.kind] === "paving" || GROUND_LAYER[g.kind] === "building" || SUNK.has(g.kind)).map((g) => (g.kind === "pool" && g.surround === "none" ? sunkShape(g) : rectToPolygon(wholeRect(g))));
   const bare = (part: "patio" | "driveway") => !!level.bareGarden?.includes(part);
 
   // Gravel along every face, its ends reaching round the corners.
@@ -275,7 +289,7 @@ function makeGarden(level: Level, site: Site | undefined): Garden | null {
   const lawn = difference(rectToPolygon(inner), [housePoly, ...apron, ...terrace, ...path, ...items]);
 
   const lawnToEdge = given ? lawn : difference(rectToPolygon(plot), [housePoly, ...apron, ...terrace, ...path, ...items]);
-  return { plot, fromSite: !!given, rear, lawn, lawnToEdge, apron, terrace, drives, path, hedges, trees: plantTrees(inner, house, lawn, [...terrace, ...path, ...items], outsideRing), paving: pavingOf(level), garages: placed.filter((g) => g.kind === "garage") };
+  return { plot, fromSite: !!given, rear, lawn, lawnToEdge, apron, terrace, drives, path, hedges, trees: plantTrees(inner, house, lawn, [...terrace, ...path, ...all], outsideRing), paving: pavingOf(level), garages: placed.filter((g) => g.kind === "garage"), ...(thingsOf(level).length ? { things: thingsOf(level) } : {}) };
 }
 
 /**

@@ -4,8 +4,9 @@ import type { Context } from "konva/lib/Context";
 import { memo } from "react";
 import { Group, Line, Rect, Shape } from "react-konva";
 import { groundRect } from "@/domain/exterior/grounds";
-import type { DetachedGarage } from "@/domain/plan/types";
+import type { DetachedGarage, GardenThing } from "@/domain/plan/types";
 import type { Garden, GardenTree } from "../scene/garden";
+import { gardenMarks, plantedTrees } from "../scene/gardenDrawing";
 import { finishPattern } from "./patterns";
 import { Poly, ringsOf } from "./Poly";
 import { SITE_THEME as S } from "./theme";
@@ -83,6 +84,21 @@ function Outbuilding({ garage }: { garage: DetachedGarage }) {
   );
 }
 
+/** Pools, pergolas, beds, walls and the rest, from above. */
+function Things({ things }: { things: GardenThing[] }) {
+  return (
+    <Group name="garden-things" listening={false}>
+      {gardenMarks(things).map(({ id, marks }) => (
+        <Group key={id} listening={false}>
+          {marks.map((m, i) => (
+            <Poly key={i} rings={[m.points]} fill={m.fill && S.thing[m.fill]} stroke={m.line && S.thing[m.line]} strokeWidth={1.2} />
+          ))}
+        </Group>
+      ))}
+    </Group>
+  );
+}
+
 /** How far in from the edge of a made-up garden it fades into the paper, m. */
 const FADE = 3;
 
@@ -122,7 +138,7 @@ function GardenFade({ plot, paper }: { plot: Garden["plot"]; paper: string }) {
 /**
  * The garden round the house in world metres, under the plan: lawn,
  * gravel, terrace, path, hedges and trees, and the plan's own patios,
- * driveways and garages: a handful of shapes in all.
+ * driveways, garages, pools and the rest: a handful of shapes in all.
  * Plain plan images leave it out; presentation images keep it.
  */
 export const GardenLayer = memo(function GardenLayer({ garden, density, paper }: { garden: Garden; density: number; paper: string }) {
@@ -147,7 +163,8 @@ export const GardenLayer = memo(function GardenLayer({ garden, density, paper }:
       {garden.paving.map((p) => (
         <Poly key={p.id} rings={ringsOf(p.shape)} fill={S.surface[p.surface]} pattern={p.surface === "paving" ? finishPattern("paving", d) : p.surface === "gravel" ? finishPattern("gravel", density) : null} stroke={S.pavingJoint} strokeWidth={1} />
       ))}
-      <Trees trees={garden.trees} />
+      <Things things={garden.things ?? []} />
+      <Trees trees={[...garden.trees, ...plantedTrees(garden.things ?? [])]} />
       {garden.garages.map((g) => (
         <Outbuilding key={g.id} garage={g} />
       ))}

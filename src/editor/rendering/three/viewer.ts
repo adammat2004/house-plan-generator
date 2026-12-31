@@ -15,9 +15,9 @@ import { COLOR } from "@/design/tokens";
 import { buildBuildingModel } from "./buildingModel";
 import { alongWall, facePoint, isOpeningKind, nearestWall, offsetFor, OPENING_SIZE, outsideAxes, outwardOf, STEP, wallAngle, type OpeningSize, type PartKind, type Spot } from "./elementPlacement";
 import { extensionFrame, extensionPoint, handledExtension, houseAxes, movedTo, nearEdge, newExtensionWidth, resized, type Grip, type Handled, type Travel } from "./extensionDrag";
-import { groundMoved, groundResized, handledGround, newGroundAt } from "./groundDrag";
-import { groundOver, groundRect } from "@/domain/exterior/grounds";
-import { GARAGE_WALLS, GROUND_KINDS } from "@/domain/exterior/catalog";
+import { groundHeight, groundMoved, groundResized, handledGround, newGroundAt } from "./groundDrag";
+import { groundOver, groundRect, wholeRect } from "@/domain/exterior/grounds";
+import { GROUND_KINDS, GROUND_LAYER } from "@/domain/exterior/catalog";
 import type { GroundChanges } from "@/domain/commands";
 import { buildInteriors, roomAround, type RoomInterior } from "./interiorModel";
 import { clearGlass, InteriorLook, lightGarden, sealWalls } from "./interiorLook";
@@ -531,7 +531,8 @@ export class HouseViewer {
   private roofTopOf(id: Id): number {
     const boxes = (this.model?.boxes ?? []).filter((b) => b.section?.id === id || b.groundId === id).map((b) => b.z0 + b.height);
     const roofs = [...(this.model?.roofs ?? []).filter((p) => p.section?.id === id), ...(this.model?.elementRoofs ?? []).filter((p) => p.groundId === id)];
-    return Math.max(0, roofs.length ? roofTop(roofs) : 0, ...boxes);
+    const thing = this.model?.things?.find((g) => g.id === id);
+    return Math.max(0, roofs.length ? roofTop(roofs) : 0, ...boxes, thing ? groundHeight(thing) : 0);
   }
 
   /** The highest the roof gets over a rectangle, near enough for an outline round it. */
@@ -565,10 +566,10 @@ export class HouseViewer {
   // ── Cameras ──────────────────────────────────────────────────────────
   private frame() {
     const o = { ...(this.model?.outside ?? { minX: -5, minY: -5, maxX: 5, maxY: 5 }) };
-    // A garage standing apart is part of the picture.
+    // A garage or garden room standing apart is part of the picture, and so is a pool.
     for (const g of Object.values(this.state?.plan.levels[0].grounds ?? {})) {
-      if (g.kind !== "garage") continue;
-      const r = groundRect(g);
+      if (GROUND_LAYER[g.kind] !== "building" && g.kind !== "carport" && g.kind !== "pool") continue;
+      const r = wholeRect(g);
       Object.assign(o, { minX: Math.min(o.minX, r.minX), minY: Math.min(o.minY, r.minY), maxX: Math.max(o.maxX, r.maxX), maxY: Math.max(o.maxY, r.maxY) });
     }
     const c = new THREE.Vector3((o.minX + o.maxX) / 2, 0, -(o.minY + o.maxY) / 2);
@@ -1197,7 +1198,7 @@ export class HouseViewer {
     }
     const problem = this.handlers.check?.({ kind: "addGround", ground }) ?? null;
     const r = groundRect(ground);
-    const height = kind === "garage" ? GARAGE_WALLS : 0.1;
+    const height = Math.max(0.1, groundHeight(ground));
     this.ghost.position.set((r.minX + r.maxX) / 2, height / 2 + 0.02, -(r.minY + r.maxY) / 2);
     this.ghost.rotation.set(0, 0, 0);
     this.ghost.scale.set(r.maxX - r.minX, height, r.maxY - r.minY);

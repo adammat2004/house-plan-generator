@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BALUSTRADES, DRIVEWAY_SURFACES, ELEMENT_LIMITS, ELEMENT_ROOFS, EXTERIOR_FINISHES, GARAGE_ROOFS, GROUND_LIMITS, PATIO_SURFACES, ROOF_FINISHES, SECTION_ROOF_FORMS, WALL_COLOURS, WINDOW_STYLES } from "../exterior/catalog";
+import { BALUSTRADES, DRIVEWAY_SURFACES, ELEMENT_LIMITS, ELEMENT_ROOFS, EXTERIOR_FINISHES, GARAGE_ROOFS, GROUND_LIMITS, GROUND_STYLES, PATIO_SURFACES, POOL_SURROUNDS, ROOF_FINISHES, SECTION_ROOF_FORMS, WALL_COLOURS, WINDOW_STYLES } from "../exterior/catalog";
 
 /**
  * Runtime schema for the native PlanDocument format.
@@ -9,7 +9,7 @@ import { BALUSTRADES, DRIVEWAY_SURFACES, ELEMENT_LIMITS, ELEMENT_ROOFS, EXTERIOR
  * geometric validity is checked by the command layer.
  */
 
-export const CURRENT_SCHEMA_VERSION = 12 as const;
+export const CURRENT_SCHEMA_VERSION = 13 as const;
 
 const idSchema = z.string().min(1).max(200);
 const lengthSchema = z.number().positive();
@@ -267,7 +267,10 @@ const groundShape = <K extends keyof typeof GROUND_LIMITS>(kind: K) => ({
   depth: z.number().min(GROUND_LIMITS[kind].depth.min).max(GROUND_LIMITS[kind].depth.max),
 });
 
-/** Something in the garden, apart from the house: a patio, a driveway or a detached garage. */
+/** One that comes in several sorts; absent means the usual one (the first). */
+const styledGround = <K extends keyof typeof GROUND_STYLES>(kind: K) => z.object({ ...groundShape(kind), style: z.enum(GROUND_STYLES[kind] as (typeof GROUND_STYLES)[K]).optional() });
+
+/** Something in the garden, apart from the house: a patio, a driveway, a detached garage, a pool and so on. */
 export const groundSchema = z.discriminatedUnion("kind", [
   /** Absent surfaces mean the kind's usual one (the first it can take). */
   z.object({ ...groundShape("patio"), surface: z.enum(PATIO_SURFACES).optional() }),
@@ -278,6 +281,21 @@ export const groundSchema = z.discriminatedUnion("kind", [
     /** Its own facing; absent means the house's. */
     finish: z.enum(EXTERIOR_FINISHES).optional(),
   }),
+  /** What's laid round it; absent means paving slabs. */
+  styledGround("pool").extend({ surround: z.enum(POOL_SURROUNDS).optional() }),
+  /** Roof and facing as a garage's. A greenhouse has neither. */
+  styledGround("garden_room").extend({ roof: z.enum(GARAGE_ROOFS), finish: z.enum(EXTERIOR_FINISHES).optional() }),
+  styledGround("carport").extend({ roof: z.enum(GARAGE_ROOFS) }),
+  styledGround("hot_tub"),
+  styledGround("pergola"),
+  styledGround("outdoor_kitchen"),
+  styledGround("fire_pit"),
+  styledGround("fountain"),
+  styledGround("court"),
+  styledGround("tree"),
+  styledGround("flower_bed"),
+  styledGround("garden_wall"),
+  styledGround("gates"),
 ]);
 
 /** The roof over one section of the house: an extension, or a wing given a roof apart from the rest. */
