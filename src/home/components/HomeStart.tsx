@@ -13,7 +13,7 @@ import { HOUSE_SIZES, type OutsideStart } from "../drafts";
 import { editorHref, startDesigning } from "../library";
 import { preparePhoto } from "../photo";
 import { createHouseFromHome, type HomeStart } from "../startHouse";
-import { newProjectHref, showHomeNotice } from "../ui";
+import { drawHref, newProjectHref, showHomeNotice } from "../ui";
 
 /** Starts a house and opens it on the Exterior tab; `busy` names what's being started, so only that control shows it. */
 function useStartHouse() {
@@ -48,7 +48,7 @@ function useStartHouse() {
 
 /**
  * Home's hero, over the house at dusk: one box to describe a house in, and
- * under it the four ways to start. "Build it" makes the house and opens it on
+ * under it the five ways to start. "Build it" makes the house and opens it on
  * the outside, with the words sent to the chat; a photo goes with them.
  */
 export function HomeHero() {
@@ -144,6 +144,10 @@ export function HomeHero() {
           <strong>Just the outside</strong>
           <span>Pick a shape and a style</span>
         </a>
+        <Link className="start-way" href={drawHref()} data-testid="start-draw">
+          <strong>Draw your house</strong>
+          <span>Any shape, then pick its rooms</span>
+        </Link>
         <button type="button" className="start-way" onClick={() => void open("rooms")} disabled={!!busy} aria-busy={busy === "rooms"} data-testid="start-rooms">
           <strong>Start from the rooms</strong>
           <span>Draw the floor plan first</span>
@@ -162,9 +166,6 @@ export function OtherStarts() {
       <button type="button" className="link-button" onClick={() => void open("map")} disabled={!!busy} data-testid="home-site">
         I have a site
       </button>
-      <Link href={newProjectHref("scratch")} data-testid="start-scratch">
-        Draw it yourself
-      </Link>
       <Link href={newProjectHref("dimensions")} data-testid="start-dimensions">
         Enter your house&rsquo;s size
       </Link>

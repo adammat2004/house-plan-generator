@@ -32,18 +32,18 @@ import {
 import { HOUSE_FIELDS, parseHouseValues, shapeDefaults, WingFields, type HouseFieldKey, type WingText } from "@/editor/components/CreateHouseDialog";
 import { ShapePicker } from "@/editor/components/ShapePicker";
 import { describeOutline } from "@/domain/geometry/outlineDescription";
-import { defaultShapeParams, presetOutline, SHAPE_DEFAULT_SIZE, type ShapePreset } from "@/domain/geometry/outlinePresets";
+import type { ShapePreset } from "@/domain/geometry/outlinePresets";
 import { PlanThumbnail } from "@/editor/components/designer/PlanThumbnail";
 import { readProjectFile } from "@/persistence/jsonFile";
-import { createBlankProject, createProjectFromDimensions, createProjectFromImport, editorHref } from "../library";
+import { createProjectFromDimensions, createProjectFromImport, editorHref } from "../library";
+import { drawHref } from "../ui";
 import { MassingPreview } from "./illustrations";
 
-export type StartMethod = "scratch" | "dimensions" | "import";
+export type StartMethod = "dimensions" | "import";
 type PreviewView = "2d" | "split" | "3d";
 
 const METHODS: ReadonlyArray<{ id: StartMethod; title: string; text: string }> = [
-  { id: "scratch", title: "Draw from scratch", text: "Start with a blank outline and draw the walls yourself." },
-  { id: "dimensions", title: "Enter dimensions", text: "Type in the outside size of the house you have." },
+  { id: "dimensions", title: "Enter dimensions", text: "Type in the outside size, then choose the rooms." },
   { id: "import", title: "Import a plan", text: `Open a project file saved from ${BRAND.name}.` },
 ];
 
@@ -54,23 +54,21 @@ const TYPES: ReadonlyArray<{ id: ProjectType; title: string; text: string; Icon:
 ];
 
 const SUBMIT_LABEL: Record<StartMethod, string> = {
-  scratch: "Start drawing",
-  dimensions: "Create the outline",
+  dimensions: "Next: choose your rooms",
   import: "Open the plan",
 };
 
 const PREVIEW_CHIP: Record<StartMethod, string> = {
-  scratch: "Start from a blank outline",
   dimensions: "Your house outline",
   import: "Your imported plan",
 };
 
-const isMethod = (v: string | null): v is StartMethod => v === "scratch" || v === "dimensions" || v === "import";
+const isMethod = (v: string | null): v is StartMethod => v === "dimensions" || v === "import";
 
 /** The "Create a new project" page. The starting method can be preselected with ?method=. */
 export function NewProjectPage() {
   const param = useSearchParams().get("method");
-  const method = isMethod(param) ? param : "scratch";
+  const method = isMethod(param) ? param : "dimensions";
   // Next keeps this page mounted after it opens the editor, so start a fresh form after each
   // project is created, and whenever a link chooses a different method.
   const [created, setCreated] = useState(0);
@@ -109,12 +107,6 @@ function NewProjectForm({ initialMethod, onCreated }: { initialMethod: StartMeth
   useLayoutEffect(() => () => setBusy(false), []);
 
   const parsedDims = useMemo(() => parseHouseValues(name, dims, shape, wings), [name, dims, shape, wings]);
-  // Drawing from scratch starts from the chosen shape at its typical size.
-  const scratchOutline = useMemo(() => {
-    if (shape === "rectangle") return undefined;
-    const { width, depth } = SHAPE_DEFAULT_SIZE[shape];
-    return presetOutline(shape, defaultShapeParams(shape, width, depth));
-  }, [shape]);
   const chooseShape = (next: ShapePreset) => {
     setShape(next);
     const d = shapeDefaults(next);
@@ -129,10 +121,10 @@ function NewProjectForm({ initialMethod, onCreated }: { initialMethod: StartMeth
       const plan = (p.plans.find((v) => v.id === p.activePlanId) ?? p.plans[0]).document;
       return { plan, wallHeight: plan.levels[0].defaultWallHeight };
     }
-    if (method === "dimensions" && !parsedDims.ok) return null;
+    if (!parsedDims.ok) return null;
     try {
-      const values = method === "dimensions" && parsedDims.ok ? parsedDims.values : DEFAULT_HOUSE;
-      const outline = method === "dimensions" && parsedDims.ok ? parsedDims.values.outline : scratchOutline;
+      const { values } = parsedDims;
+      const { outline } = values;
       const plan = createPlanDocument({
         id: "preview",
         width: values.width,
@@ -145,7 +137,7 @@ function NewProjectForm({ initialMethod, onCreated }: { initialMethod: StartMeth
     } catch {
       return null;
     }
-  }, [method, imported, parsedDims, scratchOutline]);
+  }, [method, imported, parsedDims]);
 
   const readFile = async (file: File) => {
     setError(null);
@@ -159,7 +151,8 @@ function NewProjectForm({ initialMethod, onCreated }: { initialMethod: StartMeth
     if (!nameTouched.current) setName(loaded.project.name || "Imported plan");
   };
 
-  const submit = async () => {
+  /** Makes the project and opens it on its rooms, or on its empty plan when that's wanted. */
+  const submit = async (empty = false) => {
     setError(null);
     const details: ProjectDetails = { location: location || null, type };
     const projectName = name.trim();
@@ -169,17 +162,15 @@ function NewProjectForm({ initialMethod, onCreated }: { initialMethod: StartMeth
       if (!parsedDims.ok) return setError(parsedDims.error);
       const values = parsedDims.values;
       create = () => createProjectFromDimensions(values, details);
-    } else if (method === "import") {
+    } else {
       if (imported.status !== "ready") return setError("Choose a project file to import.");
       const project = imported.project;
       create = () => createProjectFromImport(project, projectName, details);
-    } else {
-      create = () => createBlankProject(projectName, details, scratchOutline);
     }
     setBusy(true);
     try {
       const id = await create();
-      router.push(editorHref(id, method === "scratch" ? "draw" : undefined));
+      router.push(editorHref(id, method === "dimensions" && !empty ? "rooms" : undefined));
       onCreated();
     } catch (e) {
       setBusy(false);
@@ -217,7 +208,15 @@ function NewProjectForm({ initialMethod, onCreated }: { initialMethod: StartMeth
             <p className="new-lead">Choose how you&rsquo;d like to begin. Everything can be changed later.</p>
           </header>
 
-          <div className="method-list" role="radiogroup" aria-label="How to start">
+          <Link href={drawHref()} className="method-option" data-testid="method-draw">
+            <MethodArt method="draw" />
+            <span className="method-text">
+              <span className="method-title">Draw your house</span>
+              <span className="method-desc">Any shape, walls at any angle. Say how many of each room and they&rsquo;re laid out inside it.</span>
+            </span>
+            <ChevronRightIcon width={18} height={18} aria-hidden />
+          </Link>
+          <div className="method-list" role="radiogroup" aria-label="Other ways to start">
             {METHODS.map(({ id, title, text }) => (
               <button
                 key={id}
@@ -260,11 +259,10 @@ function NewProjectForm({ initialMethod, onCreated }: { initialMethod: StartMeth
               />
             </div>
 
-            {(method === "scratch" || method === "dimensions") && (
+            {method === "dimensions" && (
               <fieldset className="dims-fieldset" data-testid="new-shape">
                 <legend>House shape</legend>
                 <ShapePicker value={shape} onChange={chooseShape} />
-                {method === "scratch" && shape !== "rectangle" && <p className="field-hint">Starts at a typical size; drag its walls or enter dimensions to change it.</p>}
               </fieldset>
             )}
 
@@ -355,10 +353,15 @@ function NewProjectForm({ initialMethod, onCreated }: { initialMethod: StartMeth
                 {error}
               </p>
             )}
-            <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={busy} data-testid="new-project-submit">
+            <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={busy} data-testid={method === "dimensions" ? "new-project-rooms" : "new-project-submit"}>
               {busy ? "Creating project…" : SUBMIT_LABEL[method]}
               {!busy && <ArrowRightIcon width={18} height={18} />}
             </button>
+            {method === "dimensions" && (
+              <button type="button" className="btn btn-ghost btn-md btn-block" disabled={busy} onClick={() => void submit(true)} data-testid="new-project-submit">
+                Start with an empty plan instead
+              </button>
+            )}
             <Link href="/templates" className="new-alt">
               Or start from a template
               <ChevronRightIcon width={15} height={15} />
@@ -407,11 +410,11 @@ function NumberField({
 }
 
 /** A small picture of each way to start. */
-function MethodArt({ method }: { method: StartMethod }) {
+function MethodArt({ method }: { method: StartMethod | "draw" }) {
   return (
     <span className="method-art" aria-hidden>
       <svg viewBox="0 0 80 64" width="80" height="64">
-        {method === "scratch" && (
+        {method === "draw" && (
           <>
             <path d="M18 48V16h30v14" fill="none" stroke="#1c1a17" strokeWidth="3" strokeLinejoin="miter" />
             <path d="M48 30v18H18" fill="none" stroke="#2f6f5e" strokeWidth="2" strokeDasharray="3 3" />

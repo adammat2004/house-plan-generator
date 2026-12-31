@@ -93,7 +93,7 @@ type Phase = { kind: "loading" } | { kind: "ready" } | { kind: "unavailable"; me
 interface EditorAppProps {
   /** The library project to open; edits autosave back to it. */
   projectId: string | null;
-  /** "draw" starts with the wall tool, for projects begun from scratch; "refine" opens the active plan. */
+  /** "refine" opens the active plan. */
   start?: string | null;
 }
 
@@ -185,8 +185,7 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
       const hasLayouts = result.project.plans.some((p) => p.origin.kind === "generated");
       // A drawn house, or a layout sent from another device, opens in Refine on the 2D plan.
       editor.setView("plan");
-      if (start === "draw") selectTool("wall");
-      else if (start === "map") editor.setWorkspace("site");
+      if (start === "map") editor.setWorkspace("site");
       else if (start === "rooms" || start === "requirements" || start === "generate") editor.setWorkspace("brief");
       else if (start === "review" && stepAvailable(editorStores.project.getState(), "review")) editor.setWorkspace("review");
       else if (start === "concepts" || start === "explore" || (!start && roomsFirst && hasLayouts)) {

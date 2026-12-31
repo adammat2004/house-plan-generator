@@ -2,11 +2,11 @@ import { normaliseBrief, type HouseBrief } from "../brief/schema";
 import { createPlanDocument } from "../commands/factory";
 import { footprintsFor, type PlotLimits } from "../design/footprint";
 import { programFromBrief } from "../design/program";
-import { layoutNames } from "../design/layoutNames";
 import { planLayouts } from "../design/stripPlanner";
 import { ARRANGEMENTS, hallWidthFor } from "../design/zoning";
 import { DEFAULT_HOUSE } from "../plan/defaults";
-import { nextPlanLabel, projectFromPlan, type PlanVariant, type ProjectDetails, type ProjectDocument } from "./schema";
+import { generatedPlans } from "./generatedPlans";
+import { projectFromPlan, type ProjectDetails, type ProjectDocument } from "./schema";
 
 /**
  * A project started from a list of rooms rather than a drawing: the house
@@ -47,33 +47,7 @@ export function projectFromRooms(
   });
   if (!result.candidates.length) return { ok: false, message: result.issues[0]?.message ?? "No layout fits these rooms." };
 
-  const titles = layoutNames(result.candidates.map((c) => c.document.levels[0]));
-  const labels = ["Shell"];
-  const plans: PlanVariant[] = result.candidates.map((c, i) => {
-    const label = nextPlanLabel(labels);
-    labels.push(label);
-    return {
-      id: `${options.id}-${i + 1}`,
-      label,
-      parentId: shell.id,
-      origin: {
-        kind: "generated",
-        requestId: options.idPrefix,
-        planner: "strip-planner-v1",
-        seed: c.seed,
-        summary: c.summary,
-        notes: c.notes,
-        ...(c.arrangement ? { arrangement: c.arrangement } : {}),
-        ...(c.variant ? { variant: c.variant } : {}),
-        title: titles[i],
-        brief: normalised,
-        at: options.now,
-      },
-      scope: { kind: "plan" },
-      createdAt: options.now,
-      document: { ...c.document, id: `${options.id}-${i + 1}`, name: options.name },
-    };
-  });
+  const plans = generatedPlans(result.candidates, { id: shell.id, label: "Shell" }, { ...options, brief: normalised });
   return {
     ok: true,
     project: {

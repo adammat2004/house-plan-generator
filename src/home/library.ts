@@ -3,7 +3,6 @@
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import { createPlanDocument } from "@/domain/commands";
-import type { Point2 } from "@/domain/plan/types";
 import { NEW_PROJECT_APPEARANCE, projectFromPlan, type ProjectDetails, type ProjectDocument } from "@/domain/project/schema";
 import type { HouseShape } from "@/domain/brief/schema";
 import type { PlotLimits } from "@/domain/design/footprint";
@@ -49,7 +48,7 @@ export async function refreshLibrary(): Promise<void> {
 const now = () => new Date().toISOString();
 
 /** The editor URL for a project; "rooms" opens on the room picker, "concepts" on generated layouts, "refine" on the active plan, "exterior" on its Exterior tab, "map" on the plot. */
-export const editorHref = (id: string, start?: "draw" | "concepts" | "rooms" | "refine" | "exterior" | "interior" | "map") => `/editor?project=${encodeURIComponent(id)}${start ? `&start=${start}` : ""}`;
+export const editorHref = (id: string, start?: "concepts" | "rooms" | "refine" | "exterior" | "interior" | "map") => `/editor?project=${encodeURIComponent(id)}${start ? `&start=${start}` : ""}`;
 
 async function add(project: ProjectDocument): Promise<string> {
   await browserLibrary().create(project);
@@ -61,6 +60,9 @@ async function add(project: ProjectDocument): Promise<string> {
 function addNew(project: ProjectDocument): Promise<string> {
   return add({ appearance: NEW_PROJECT_APPEARANCE, ...project });
 }
+
+/** Adds a house drawn on the "Draw your house" page, with the layouts made for it. */
+export const createDrawnProject = (project: ProjectDocument): Promise<string> => addNew(project);
 
 /** A new project with a rectangular house of the given dimensions. Throws with a readable message. */
 export async function createProjectFromDimensions(values: CreateHouseValues, details?: ProjectDetails): Promise<string> {
@@ -77,12 +79,6 @@ export async function createProjectFromDimensions(values: CreateHouseValues, det
   // The internal wall thickness is an editor default rather than part of the plan.
   editorStores.session.setState((s) => ({ settings: { ...s.settings, internalThickness: values.internalThickness } }));
   return addNew({ ...projectFromPlan(plan, { now: now() }), id, ...(details ? { details } : {}) });
-}
-
-/** A new project with the default house outline, or the given one, ready for drawing walls. */
-export async function createBlankProject(name = "Untitled house", details?: ProjectDetails, outline?: Point2[]): Promise<string> {
-  const plan = createPlanDocument({ id: newDocumentId(), name, ...(outline ? { outline } : {}) });
-  return addNew({ ...projectFromPlan(plan, { now: now() }), id: newDocumentId(), ...(details ? { details } : {}) });
 }
 
 /**

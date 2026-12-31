@@ -44,9 +44,12 @@ export interface OutlineEdge {
   max: number;
 }
 
+/** Whether a direction runs more across than up. One at 45° does, however its ends were rounded. */
+const across = (dx: number, dy: number) => Math.abs(dy) <= EPS || Math.abs(dx) >= Math.abs(dy) * 0.99;
+
 /** The outward normal of a direction on a counterclockwise ring is to its right. */
 function facingOf(dx: number, dy: number): EnvelopeSide {
-  if (Math.abs(dy) <= EPS || Math.abs(dx) >= Math.abs(dy) - EPS) return dx > 0 ? "south" : "north";
+  if (across(dx, dy)) return dx > 0 ? "south" : "north";
   return dy > 0 ? "east" : "west";
 }
 
@@ -84,7 +87,7 @@ export function outlineEdges(ring: Ring): OutlineEdge[] {
   return ring.map((start, index) => {
     const end = ring[(index + 1) % ring.length];
     const oblique = isOblique(start, end);
-    const horizontal = oblique ? Math.abs(end.x - start.x) >= Math.abs(end.y - start.y) - EPS : Math.abs(end.y - start.y) <= EPS;
+    const horizontal = oblique ? across(end.x - start.x, end.y - start.y) : Math.abs(end.y - start.y) <= EPS;
     return {
       index,
       start,
@@ -458,3 +461,9 @@ export const rectangleRing = (width: number, depth: number): Ring => [
   { x: width, y: depth },
   { x: 0, y: depth },
 ];
+
+/** The corners where two walls that are neither of them at an angle meet, as indices into the ring. */
+export function squareCorners(ring: Ring): number[] {
+  const edges = outlineEdges(ring);
+  return edges.filter((e) => !e.oblique && !edges[(e.index - 1 + edges.length) % edges.length].oblique).map((e) => e.index);
+}

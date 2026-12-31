@@ -47,19 +47,56 @@ function multiFromPc(mp: PcMultiPolygon): MultiPolygon {
   }));
 }
 
+/**
+ * Other ways to put the same question when the library loses its way. It
+ * does where lines at an angle nearly meet: an intersection it works out
+ * falls a hair off the point meant, and a side no longer closes. Turning
+ * everything first makes it work each one out afresh; failing that, rounding
+ * brings the points that nearly meet together (a millimetre at the most).
+ */
+const RETRIES: ReadonlyArray<{ turn: number; round: number }> = [
+  { turn: 0.61, round: 1e9 },
+  { turn: 1.13, round: 1e9 },
+  { turn: 0, round: 1e5 },
+  { turn: 0.29, round: 1e5 },
+  { turn: 0, round: 1e4 },
+  { turn: 0.83, round: 1e4 },
+  { turn: 0, round: 1e3 },
+  { turn: 0.47, round: 1e3 },
+];
+
+function clipped(run: (ready: (p: PcPolygon) => PcPolygon) => PcMultiPolygon): MultiPolygon {
+  try {
+    return multiFromPc(run((p) => p));
+  } catch (error) {
+    for (const { turn, round } of RETRIES) {
+      const [c, s] = [Math.cos(turn), Math.sin(turn)];
+      const to = (v: number) => Math.round(v * round) / round;
+      try {
+        const made = multiFromPc(run((p) => p.map((ring) => ring.map(([x, y]) => [to(x) * c - to(y) * s, to(x) * s + to(y) * c] as [number, number]))));
+        const back = (ring: Ring): Ring => ring.map(({ x, y }) => ({ x: Math.round((x * c + y * s) * 1e9) / 1e9, y: Math.round((y * c - x * s) * 1e9) / 1e9 }));
+        return made.map((p) => ({ outer: back(p.outer), holes: p.holes.map(back) }));
+      } catch {
+        // The next way, then.
+      }
+    }
+    throw error;
+  }
+}
+
 export function union(polygons: readonly PolygonWithHoles[]): MultiPolygon {
   if (polygons.length === 0) return [];
   const [first, ...rest] = polygons.map(polygonToPc);
-  return multiFromPc(pc.union(first, ...rest));
+  return clipped((ready) => pc.union(ready(first), ...rest.map(ready)));
 }
 
 export function difference(subject: PolygonWithHoles, clips: readonly PolygonWithHoles[]): MultiPolygon {
   if (clips.length === 0) return [subject];
-  return multiFromPc(pc.difference(polygonToPc(subject), ...clips.map(polygonToPc)));
+  return clipped((ready) => pc.difference(ready(polygonToPc(subject)), ...clips.map((c) => ready(polygonToPc(c)))));
 }
 
 export function intersection(a: PolygonWithHoles, b: PolygonWithHoles): MultiPolygon {
-  return multiFromPc(pc.intersection(polygonToPc(a), polygonToPc(b)));
+  return clipped((ready) => pc.intersection(ready(polygonToPc(a)), ready(polygonToPc(b))));
 }
 
 /** Signed area: positive for counterclockwise rings. */

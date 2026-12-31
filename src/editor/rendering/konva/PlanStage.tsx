@@ -7,6 +7,7 @@ import { createContext, memo, useContext, useEffect, useMemo, useState } from "r
 import { Circle, Group, Image as KonvaImage, Layer, Line, Path, Rect, Shape, Stage, Text } from "react-konva";
 import { deriveLevelGeometry, deriveWallMass, deriveWallMassCut } from "@/domain/geometry/derive";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
+import { isAngled, squareCorners } from "@/domain/geometry/outline";
 import { rectToPolygon, type MultiPolygon, type Ring } from "@/domain/geometry/polygons";
 import { furnitureIssues } from "@/domain/furniture/issues";
 import { levelKeepOut, staircasePlan } from "@/domain/geometry/stairs";
@@ -302,7 +303,7 @@ function HouseShadow({ rect, ring, viewport }: { rect: PlanScene["outsideRect"] 
     listening: false,
     perfectDrawEnabled: false,
   };
-  if (ring && ring.length > 4) {
+  if (ring && (ring.length !== 4 || isAngled(ring))) {
     const points = ring.flatMap((p) => {
       const q = worldToScreen(viewport, p);
       return [q.x, q.y];
@@ -826,6 +827,9 @@ function LengthPill({ at, text, tone }: { at: Point2; text: string; tone: "accen
 }
 
 /** The outline being drawn: corners so far, the next wall to the cursor, and a dashed line closing it. */
+/** How far a handle across a wall turns on screen, degrees. */
+const turnOf = (axis: { dir: { x: number; y: number } }) => (Math.atan2(-axis.dir.y, axis.dir.x) * 180) / Math.PI;
+
 function OutlineDraftShape({ draft, viewport }: { draft: OutlineDraft; viewport: Viewport }) {
   const corners = draft.cursor ? [...draft.points, draft.cursor] : draft.points;
   const screen = corners.map((p) => worldToScreen(viewport, p));
@@ -950,10 +954,11 @@ export function PlanStage({ width, height, look, onStage }: { width: number; hei
   // The outline is reshaped from its corners and by dragging its walls.
   const outlineSelected = editable && (selection?.kind === "house" || selectedAxis?.wall.role === "external");
   const outlineEnv = outlineSelected ? analyzeEnvelope(level) : null;
-  const cornerHandles = outlineEnv?.ok ? outlineEnv.info.axisRing.map((p) => worldToScreen(viewport, p)) : [];
+  // A corner cuts a square notch, which only square corners can take.
+  const cornerHandles = outlineEnv?.ok ? squareCorners(outlineEnv.info.axisRing).map((i) => worldToScreen(viewport, outlineEnv.info.axisRing[i])) : [];
   const grabBar =
     editable && selectedAxis?.wall.role === "external"
-      ? { p: worldToScreen(viewport, { x: (selectedAxis.start.x + selectedAxis.end.x) / 2, y: (selectedAxis.start.y + selectedAxis.end.y) / 2 }), rotation: selectedAxis.orientation === "vertical" ? 90 : 0 }
+      ? { p: worldToScreen(viewport, { x: (selectedAxis.start.x + selectedAxis.end.x) / 2, y: (selectedAxis.start.y + selectedAxis.end.y) / 2 }), rotation: turnOf(selectedAxis) }
       : null;
   // Grips on the picked room's sides that a single wall makes, and on the picked piece's corners.
   const roomGrips = editable && selection?.kind === "room" && level.rooms[selection.id] ? roomEdgeHandles(level, selection.id) : [];
@@ -975,7 +980,7 @@ export function PlanStage({ width, height, look, onStage }: { width: number; hei
       ? [selectedOpening.offset, selectedOpening.offset + selectedOpening.width].map((s) => {
           const p = worldToScreen(viewport, { x: openingAxis.start.x + openingAxis.dir.x * s, y: openingAxis.start.y + openingAxis.dir.y * s });
           // Handles sit across the wall, so rotate with it on screen.
-          return { p, rotation: openingAxis.orientation === "vertical" ? 90 : 0 };
+          return { p, rotation: turnOf(openingAxis) };
         })
       : [];
 
