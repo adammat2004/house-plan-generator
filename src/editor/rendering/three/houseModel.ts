@@ -3,7 +3,6 @@ import { roomAtPoint } from "@/domain/design/analysis";
 import { itemRoomStyles } from "@/domain/interior/itemStyles";
 import { deriveLevelGeometry, deriveRoomRegions, roomFaceIndices } from "@/domain/geometry/derive";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
-import { slabPartition } from "@/domain/geometry/outline";
 import type { PolygonWithHoles, Ring } from "@/domain/geometry/polygons";
 import type { Rect } from "@/domain/geometry/vector";
 import { pointAtParam, type WallAxis } from "@/domain/geometry/walls";
@@ -17,6 +16,7 @@ import { groundsGeometry } from "./groundsModel";
 import { furnitureBoxes, type FurnitureTone } from "./furnitureModel";
 import { ridgeAxis, rearSideOf } from "@/domain/exterior/facing";
 import { pitchRadians, roofTop, type RoofForm, type RoofPiece } from "./roofModel";
+import { platesOver, type Plate } from "./plates";
 import { floorRoof, PARAPET, ROOF_SLAB, type RoofSection } from "./roofSections";
 import { areaLabel, lengthText } from "@/components/units";
 
@@ -98,6 +98,8 @@ export interface Box {
    */
   buried?: [boolean, boolean];
   /** For the flat roof of a wing or extension with its own: which one, and its form and covering where that isn't the house's. */
+  /** For the floor and flat roof of a house with walls at an angle: its plan, in place of the box round it that `center`, `length` and `depth` give. */
+  shape?: PolygonWithHoles;
   section?: RoofSection;
   form?: SectionRoofForm;
   roofFinish?: RoofFinish;
@@ -145,7 +147,7 @@ export interface HouseModel {
   /** The plan's own patios and driveways, shown with or without the rest of the garden. */
   paving: Paving[];
   /** For a house of several floors: each floor's ceiling, at its height or of a house with extensions, whose ceilings have their own height (absent otherwise: ceilings sit under `slabs` at `wallHeight`). */
-  ceilings?: Array<{ rect: Rect; z: number }>;
+  ceilings?: Array<Plate & { z: number }>;
   /** Each piece of furniture, for drawing from its 3D model where there is one; its boxes above are the fallback. */
   furniture?: FurniturePlacement[];
   /** A pitched roof, in pieces (a flat roof is boxes). */
@@ -198,6 +200,8 @@ const DOOR_OPEN = Math.PI / 6;
  * crack opens where their faces meet the wall's and the reveal shows through.
  */
 const LAP = 0.002;
+/** Anything run on past its corner by less than this ends at it, m. */
+const TOUCH = 1e-4;
 
 const cache = new WeakMap<Level, Map<string, HouseModel>>();
 
@@ -264,7 +268,8 @@ function build(level: Level, options: HouseModelOptions): HouseModel {
   // A pitched roof, or a flat one with a parapet, sitting on the walls.
   const outline = env.ok ? env.info.outsideRing : null;
   const house = houseOutline(level);
-  const slabs = house ? slabPartition(house.ring) : [];
+  const plates = house ? platesOver(house.ring) : [];
+  const slabs = plates.map((p) => p.rect);
   const pitched = options.roofForm === "hipped" || options.roofForm === "gabled" ? options.roofForm : null;
   let roofs: RoofPiece[] | undefined;
   if (options.roof && outside && outline && !options.cutaway) {
@@ -305,7 +310,7 @@ function build(level: Level, options: HouseModelOptions): HouseModel {
   boxes.push(...garages.boxes);
   if (garages.roofs.length) elementRoofs = [...(elementRoofs ?? []), ...garages.roofs];
   const externalWallIds = new Set([...geometry.axes.values()].filter((a) => a.wall.role === "external").map((a) => a.wall.id));
-  return { boxes, floors, outside, outline, slabs, wallHeight, labels, ...(extensions.length ? { ceilings: [...slabs.map((rect) => ({ rect, z: wallHeight })), ...extensions.map((x) => ({ rect: x.rect, z: x.height }))] } : {}), externalWallIds, site: options.landscape && outside ? buildGarden(level, options.site) : null, paving: pavingOf(level), furniture, ...(roofs ? { roofs } : {}), ...(elementRoofs ? { elementRoofs } : {}), top };
+  return { boxes, floors, outside, outline, slabs, wallHeight, labels, ...(extensions.length || plates.some((p) => p.shape) ? { ceilings: [...plates.map((p) => ({ ...p, z: wallHeight })), ...extensions.map((x) => ({ rect: x.rect, z: x.height }))] } : {}), externalWallIds, site: options.landscape && outside ? buildGarden(level, options.site) : null, paving: pavingOf(level), furniture, ...(roofs ? { roofs } : {}), ...(elementRoofs ? { elementRoofs } : {}), top };
 }
 
 /** The highest point of a set of element boxes and roofs. */
@@ -358,6 +363,15 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
   const overlooks = behind ? (behind.height < full - 1e-6 ? { side: -1, of: behind.hostWallId } : { side: 1, of: behind.frontWallId }) : null;
   const over = overlooks ? { outward: { x: axis.normal.x * overlooks.side, y: axis.normal.y * overlooks.side }, wall: level.walls[overlooks.of] } : null;
   const reach = behind ? -t / 2 : t / 2;
+  // Where two outside walls meet at another angle than a right one, each runs just as far as the corner of their outside faces.
+  const corner = (vertexId: Id): number => {
+    if (!external || behind) return reach;
+    const next = [...deriveLevelGeometry(level).axes.values()].find((a) => a.wall.id !== wall.id && a.wall.role === "external" && (a.wall.startVertexId === vertexId || a.wall.endVertexId === vertexId));
+    if (!next || (next.orientation !== "oblique" && axis.orientation !== "oblique")) return reach;
+    const turn = Math.acos(Math.max(-1, Math.min(1, axis.dir.x * next.dir.x + axis.dir.y * next.dir.y)));
+    return (t / 2) * Math.tan(turn / 2);
+  };
+  const [reach0, reach1] = [corner(wall.startVertexId), corner(wall.endVertexId)];
   const piece = (kind: Box["kind"], s0: number, s1: number, z0: number, z1: number, depth = t, offset = 0, openingId?: Id) => {
     if (s1 - s0 < 1e-4 || z1 - z0 < 1e-4) return;
     const solid = kind === "wall" || kind === "lintel" || kind === "sill";
@@ -368,7 +382,7 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
     }
     const open = over && solid && z0 >= split - 1e-4 ? over : null;
     const faced = open ? { outward: open.outward, ...(open.wall.finish ? { finish: { exterior: open.wall.finish, ...(open.wall.finishColour ? { colour: open.wall.finishColour } : {}) } } : {}) } : null;
-    const buried: [boolean, boolean] = [ends[0] && s0 <= -t / 2 + 1e-6 && depth === t, ends[1] && s1 >= axis.length + t / 2 - 1e-6 && depth === t];
+    const buried: [boolean, boolean] = [ends[0] && s0 <= -Math.max(reach0, TOUCH) + 1e-6 && depth === t, ends[1] && s1 >= axis.length + Math.max(reach1, TOUCH) - 1e-6 && depth === t];
     const mid = pointAtParam(axis, (s0 + s1) / 2);
     const paint = solid && !open ? paintOf(mid) : undefined;
     out.push({
@@ -391,7 +405,7 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
     .filter((o) => o.wallId === wall.id)
     .sort((a, b) => a.offset - b.offset);
   // Runs extend half a thickness past each end so corners and junctions close up.
-  let cursor = -reach;
+  let cursor = -reach0;
   for (const o of openings) {
     const s0 = Math.max(o.offset, 0);
     const s1 = Math.min(o.offset + o.width, axis.length);
@@ -456,7 +470,7 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
     }
     piece("lintel", s0 - LAP, s1 + LAP, top, height);
   }
-  piece("wall", cursor, axis.length + reach, 0, height);
+  piece("wall", cursor, axis.length + reach1, 0, height);
 }
 
 /** The bars dividing a window's glass, in the wall's frame: along it from `s0` to `s1`, up from `z0` to `z1`; `depth` is a share of the wall's thickness. */

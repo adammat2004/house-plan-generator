@@ -8,7 +8,7 @@ import { groundsOf } from "@/domain/exterior/grounds";
 import { balconyRects, elementGeometry } from "../three/exteriorElements";
 import { glazingBars, type Box } from "../three/houseModel";
 import { PARAPET, ROOF_SLAB } from "../three/roofSections";
-import type { RoofForm, RoofPiece } from "../three/roofModel";
+import { roofTriangles, type RoofForm, type RoofPiece } from "../three/roofModel";
 
 /**
  * The house's four elevations as flat drawings: each outside wall facing
@@ -114,6 +114,14 @@ function sideTitles(front: EnvelopeSide): Record<EnvelopeSide, string> {
 function pieceProfile(piece: RoofPiece, side: EnvelopeSide): Array<{ u: number; z: number }> {
   const r = piece.rect;
   const view = VIEW[side];
+  if (piece.ring) {
+    // The outline of its faces: the highest point over each place across the view.
+    const points = roofTriangles(piece).flat().map((p) => ({ u: view.u(p), z: p.z }));
+    const us = [...new Set(points.map((p) => Math.round(p.u * 1e4) / 1e4))].sort((a, b) => a - b);
+    const edges = roofTriangles(piece).flatMap((t) => t.map((p, i) => [p, t[(i + 1) % 3]] as const)).map(([p, q]) => [{ u: view.u(p), z: p.z }, { u: view.u(q), z: q.z }]);
+    const over = (u: number) => Math.max(piece.z0, ...edges.flatMap(([p, q]) => (u < Math.min(p.u, q.u) - 1e-4 || u > Math.max(p.u, q.u) + 1e-4 ? [] : Math.abs(q.u - p.u) < 1e-6 ? [p.z, q.z] : [p.z + ((q.z - p.z) * (u - p.u)) / (q.u - p.u)])));
+    return withoutStraights([{ u: us[0], z: piece.z0 }, ...us.map((u) => ({ u, z: over(u) })), { u: us[us.length - 1], z: piece.z0 }]);
+  }
   // Which of the rect's sides run across the view (their distance varies with u) and which along it.
   const alongX = side === "south" || side === "north";
   const [uLoSide, uHiSide] = alongX ? (["minX", "maxX"] as const) : (["minY", "maxY"] as const);
