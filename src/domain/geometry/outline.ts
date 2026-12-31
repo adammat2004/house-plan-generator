@@ -5,10 +5,11 @@ import { ringSignedArea, type Ring } from "./polygons";
 import { pointsEqual, rectFromPoints, roundPoint, type Rect } from "./vector";
 
 /**
- * Pure helpers for right-angle house outlines: closed rings whose edges are
- * horizontal or vertical, alternating, counterclockwise. Used by the
- * envelope analysis, the outline commands, the planners, rendering and the
- * draw tool, so all of them agree on what a valid outline is.
+ * Pure helpers for house outlines: closed counterclockwise rings. Most have
+ * only horizontal and vertical edges; a drawn house may also have walls at
+ * any other angle (`oblique` edges). Used by the envelope analysis, the
+ * outline commands, the planners, rendering and the draw tool, so all of
+ * them agree on what a valid outline is.
  */
 
 /** Which way an outline edge faces (its outward normal). */
@@ -29,10 +30,14 @@ export interface OutlineEdge {
   index: number;
   start: Point2;
   end: Point2;
+  /** Runs along x; an oblique edge, more along x than y. */
   horizontal: boolean;
+  /** Neither horizontal nor vertical. */
+  oblique: boolean;
+  /** The side its outward normal points to, or nearest to. */
   facing: EnvelopeSide;
   length: number;
-  /** Constant coordinate: y for horizontal edges, x for vertical ones. */
+  /** Constant coordinate: y for horizontal edges, x for vertical ones. An oblique edge's is its middle's. */
   line: number;
   /** Range of the varying coordinate. */
   min: number;
@@ -41,8 +46,21 @@ export interface OutlineEdge {
 
 /** The outward normal of a direction on a counterclockwise ring is to its right. */
 function facingOf(dx: number, dy: number): EnvelopeSide {
-  if (Math.abs(dy) <= EPS) return dx > 0 ? "south" : "north";
+  if (Math.abs(dy) <= EPS || Math.abs(dx) >= Math.abs(dy) - EPS) return dx > 0 ? "south" : "north";
   return dy > 0 ? "east" : "west";
+}
+
+const isOblique = (a: Point2, b: Point2) => Math.abs(b.x - a.x) > EPS && Math.abs(b.y - a.y) > EPS;
+
+/** Whether any wall of the outline runs at an angle. */
+export const isAngled = (ring: Ring): boolean => ring.some((p, i) => isOblique(p, ring[(i + 1) % ring.length]));
+
+/** The outward unit normal of an edge of a counterclockwise ring, at whatever angle it runs. */
+export function edgeNormal(e: Pick<OutlineEdge, "start" | "end">): Point2 {
+  const dx = e.end.x - e.start.x;
+  const dy = e.end.y - e.start.y;
+  const len = Math.hypot(dx, dy) || 1;
+  return { x: dy / len, y: -dx / len };
 }
 
 export const SIDE_NORMAL: Record<EnvelopeSide, Point2> = {
@@ -65,22 +83,27 @@ export const rectRing = (r: Rect): Ring => [
 export function outlineEdges(ring: Ring): OutlineEdge[] {
   return ring.map((start, index) => {
     const end = ring[(index + 1) % ring.length];
-    const horizontal = Math.abs(end.y - start.y) <= EPS;
+    const oblique = isOblique(start, end);
+    const horizontal = oblique ? Math.abs(end.x - start.x) >= Math.abs(end.y - start.y) - EPS : Math.abs(end.y - start.y) <= EPS;
     return {
       index,
       start,
       end,
       horizontal,
+      oblique,
       facing: facingOf(end.x - start.x, end.y - start.y),
       length: Math.hypot(end.x - start.x, end.y - start.y),
-      line: horizontal ? start.y : start.x,
+      line: oblique ? (horizontal ? (start.y + end.y) / 2 : (start.x + end.x) / 2) : horizontal ? start.y : start.x,
       min: horizontal ? Math.min(start.x, end.x) : Math.min(start.y, end.y),
       max: horizontal ? Math.max(start.x, end.x) : Math.max(start.y, end.y),
     };
   });
 }
 
-const collinear = (a: Point2, b: Point2, c: Point2) =>
+/** Three points in a straight line, to within a millimetre where the line runs at an angle. */
+const collinear = (a: Point2, b: Point2, c: Point2) => alongAxis(a, b, c) || (isOblique(a, c) && Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) / Math.hypot(c.x - a.x, c.y - a.y) <= 0.0015);
+
+const alongAxis = (a: Point2, b: Point2, c: Point2) =>
   (Math.abs(a.x - b.x) <= EPS && Math.abs(b.x - c.x) <= EPS) || (Math.abs(a.y - b.y) <= EPS && Math.abs(b.y - c.y) <= EPS);
 
 /**
@@ -121,8 +144,8 @@ export function normalizeRing(points: readonly Point2[]): Ring {
 
 /**
  * Moves every edge along its outward normal (negative distances move it
- * inward). On a right-angle ring each corner is where the moved horizontal
- * and vertical edges meet, for convex and reflex corners alike. Not rounded:
+ * inward). Each corner is where the two moved edges meet, for convex and
+ * reflex corners alike. Not rounded:
  * callers that store the result round it to the edit precision.
  */
 export function offsetRing(ring: Ring, distance: number | readonly number[]): Ring {
@@ -132,6 +155,7 @@ export function offsetRing(ring: Ring, distance: number | readonly number[]): Ri
   return ring.map((p, i) => {
     const prev = edges[(i - 1 + n) % n];
     const cur = edges[i];
+    if (prev.oblique || cur.oblique) return meet(prev, d(prev.index), cur, d(cur.index), p);
     const h = cur.horizontal ? cur : prev;
     const v = cur.horizontal ? prev : cur;
     if (h.horizontal === v.horizontal) {
@@ -140,6 +164,20 @@ export function offsetRing(ring: Ring, distance: number | readonly number[]): Ri
     }
     return { x: p.x + SIDE_NORMAL[v.facing].x * d(v.index), y: p.y + SIDE_NORMAL[h.facing].y * d(h.index) };
   });
+}
+
+/** Where two neighbouring edges meet at `p` once each has moved out by its distance. A horizontal or vertical edge keeps its exact line. */
+function meet(a: OutlineEdge, da: number, b: OutlineEdge, db: number, p: Point2): Point2 {
+  const na = edgeNormal(a);
+  const nb = edgeNormal(b);
+  const cross = na.x * nb.y - na.y * nb.x;
+  if (Math.abs(cross) < 1e-6) return { x: p.x + nb.x * db, y: p.y + nb.y * db };
+  const x = p.x + (da * nb.y - db * na.y) / cross;
+  const y = p.y + (db * na.x - da * nb.x) / cross;
+  const straight = !a.oblique ? { e: a, d: da } : !b.oblique ? { e: b, d: db } : null;
+  if (!straight) return { x, y };
+  const n = SIDE_NORMAL[straight.e.facing];
+  return straight.e.horizontal ? { x, y: p.y + n.y * straight.d } : { x: p.x + n.x * straight.d, y };
 }
 
 /** Wall centrelines for an outline drawn on the outside faces. */
@@ -170,6 +208,7 @@ export function reflexVertices(ring: Ring): number[] {
  * outward corners a T (a bay or a wing off one side), by three a Z.
  */
 export function classifyOutline(ring: Ring): OutlineFamily {
+  if (isAngled(ring)) return "custom";
   const reflex = reflexVertices(ring);
   if (reflex.length === 0) return "rectangle";
   if (reflex.length === 1) return "L";
@@ -202,6 +241,35 @@ export interface OutlineProblem {
 
 const metres = (v: number) => `${Number(roundToPrecision(v).toFixed(2))} m`;
 
+/** The sharpest corner a house may have, degrees. */
+export const MIN_CORNER = 30;
+
+/** The angle inside the corner where edge `i` starts, degrees. */
+function cornerAngle(ring: Ring, i: number): number {
+  const n = ring.length;
+  const [a, b, c] = [ring[(i - 1 + n) % n], ring[i], ring[(i + 1) % n]];
+  const back = Math.atan2(a.y - b.y, a.x - b.x);
+  const on = Math.atan2(c.y - b.y, c.x - b.x);
+  return ((((back - on) * 180) / Math.PI) % 360 + 360) % 360;
+}
+
+/** Shortest distance between two segments, and the points it's between; 0 where they cross. */
+function segmentGap(a: OutlineEdge, b: OutlineEdge): { gap: number; at: Point2 } {
+  const cross = (o: Point2, p: Point2, q: Point2) => (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x);
+  const [d1, d2, d3, d4] = [cross(a.start, a.end, b.start), cross(a.start, a.end, b.end), cross(b.start, b.end, a.start), cross(b.start, b.end, a.end)];
+  if (d1 * d2 < 0 && d3 * d4 < 0) {
+    const t = d3 / (d3 - d4);
+    return { gap: 0, at: { x: a.start.x + (a.end.x - a.start.x) * t, y: a.start.y + (a.end.y - a.start.y) * t } };
+  }
+  const nearest = (e: OutlineEdge, p: Point2) => {
+    const [dx, dy] = [e.end.x - e.start.x, e.end.y - e.start.y];
+    const t = Math.max(0, Math.min(1, ((p.x - e.start.x) * dx + (p.y - e.start.y) * dy) / (dx * dx + dy * dy)));
+    const q = { x: e.start.x + dx * t, y: e.start.y + dy * t };
+    return { gap: Math.hypot(p.x - q.x, p.y - q.y), at: { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 } };
+  };
+  return [nearest(a, b.start), nearest(a, b.end), nearest(b, a.start), nearest(b, a.end)].reduce((m, x) => (x.gap < m.gap ? x : m));
+}
+
 /**
  * Checks a ring of wall centrelines (counterclockwise, as stored) against
  * every outline rule except wall existence. Null when it is a valid house
@@ -210,28 +278,38 @@ const metres = (v: number) => `${Number(roundToPrecision(v).toFixed(2))} m`;
 export function checkOutlineRing(ring: Ring, thickness: number | readonly number[]): OutlineProblem | null {
   const n = ring.length;
   const t = (i: number) => (typeof thickness === "number" ? thickness : thickness[i]);
-  if (n < 4) return { message: "The house outline needs at least four corners.", edges: [] };
+  if (n < 3) return { message: "The house outline needs at least three corners.", edges: [] };
   if (n > LIMITS.maxOutlineEdges) return { message: `The house outline can have at most ${LIMITS.maxOutlineEdges} walls.`, edges: [] };
   const edges = outlineEdges(ring);
   for (const e of edges) {
     const dx = Math.abs(e.end.x - e.start.x);
     const dy = Math.abs(e.end.y - e.start.y);
     if (dx <= EPS && dy <= EPS) return { message: "The house outline has a wall of zero length.", edges: [e.index] };
-    if (dx > EPS && dy > EPS) return { message: "House outline walls must be horizontal or vertical.", edges: [e.index] };
   }
+  const angled = edges.some((e) => e.oblique);
   for (const e of edges) {
     const next = edges[(e.index + 1) % n];
-    if (e.horizontal === next.horizontal) return { message: "Outline walls must alternate horizontal and vertical.", edges: [e.index, next.index] };
+    if (!e.oblique && !next.oblique && e.horizontal === next.horizontal) return { message: "Two outline walls run on in one straight line, or double back; each wall must turn a corner.", edges: [e.index, next.index] };
   }
-  if (n % 2 !== 0) return { message: "The house outline must have an even number of walls.", edges: [] };
   if (ringSignedArea(ring) <= EPS) return { message: "Outline walls must run counterclockwise.", edges: edges.map((e) => e.index) };
   const bounds = rectFromPoints(ring);
+  if (angled) {
+    for (let i = 0; i < n; i++) {
+      const angle = cornerAngle(ring, i);
+      if (angle < MIN_CORNER - 0.5 || angle > 360 - MIN_CORNER + 0.5) return { message: `The corner ${whereIn(bounds, ring[i])} is too sharp to build; open it out to at least ${MIN_CORNER}°.`, edges: [(i - 1 + n) % n, i] };
+    }
+  }
 
   for (let i = 0; i < n; i++) {
     for (let j = i + 2; j < n; j++) {
       if (i === 0 && j === n - 1) continue;
       const a = edges[i];
       const b = edges[j];
+      if (a.oblique || b.oblique) {
+        const { gap, at } = segmentGap(a, b);
+        if (gap <= 0.002) return { message: `The house outline touches itself ${whereIn(bounds, at)}.`, edges: [i, j] };
+        continue;
+      }
       let touch: Point2 | null = null;
       if (a.horizontal !== b.horizontal) {
         const h = a.horizontal ? a : b;
@@ -260,7 +338,7 @@ export function checkOutlineRing(ring: Ring, thickness: number | readonly number
     for (let j = i + 1; j < n; j++) {
       const a = edges[i];
       const b = edges[j];
-      if (a.horizontal !== b.horizontal) continue;
+      if (a.oblique || b.oblique || a.horizontal !== b.horizontal) continue;
       const nrm = SIDE_NORMAL[a.facing];
       const nb = SIDE_NORMAL[b.facing];
       if (nrm.x + nb.x !== 0 || nrm.y + nb.y !== 0) continue;
@@ -287,9 +365,25 @@ export function checkOutlineRing(ring: Ring, thickness: number | readonly number
   // clear of each other, corner to corner included.
   const box = (e: OutlineEdge) =>
     e.horizontal ? { minX: e.min, maxX: e.max, minY: e.line, maxY: e.line } : { minX: e.line, maxX: e.line, minY: e.min, maxY: e.max };
+  if (angled) {
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 2; j < n; j++) {
+        const a = edges[i];
+        const b = edges[j];
+        if ((!a.oblique && !b.oblique) || n - (j - i) < 2) continue;
+        // Walls either side of one short wall may come close where the house turns gently, but not where they face each other.
+        const [na, nb] = [edgeNormal(a), edgeNormal(b)];
+        if ((j - i < 3 || n - (j - i) < 3) && na.x * nb.x + na.y * nb.y > -0.5) continue;
+        const { gap, at } = segmentGap(a, b);
+        const clear = gap - (t(i) + t(j)) / 2;
+        if (clear >= LIMITS.minHouseClearSpan - EPS) continue;
+        return { message: `The house outline comes within ${metres(Math.max(0, clear))} of itself ${whereIn(bounds, at)}; keep its parts at least ${metres(LIMITS.minHouseClearSpan)} apart.`, edges: [i, j] };
+      }
+    }
+  }
   for (let i = 0; i < n; i++) {
     for (let j = i + 3; j < n; j++) {
-      if (n - (j - i) < 3) continue;
+      if (n - (j - i) < 3 || edges[i].oblique || edges[j].oblique) continue;
       const a = box(edges[i]);
       const b = box(edges[j]);
       const dx = Math.max(0, Math.max(a.minX, b.minX) - Math.min(a.maxX, b.maxX));
@@ -306,10 +400,19 @@ export function checkOutlineRing(ring: Ring, thickness: number | readonly number
   return null;
 }
 
+/** Distance from a point to an edge, end to end. */
+export function distanceToEdge(e: Pick<OutlineEdge, "start" | "end">, p: Point2): number {
+  const [dx, dy] = [e.end.x - e.start.x, e.end.y - e.start.y];
+  const t = Math.max(0, Math.min(1, ((p.x - e.start.x) * dx + (p.y - e.start.y) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(p.x - e.start.x - dx * t, p.y - e.start.y - dy * t);
+}
+
 /** True when p lies on the ring's boundary. */
 export function pointOnRing(ring: Ring, p: Point2, eps = EPS): boolean {
   return outlineEdges(ring).some((e) =>
-    e.horizontal
+    e.oblique
+      ? distanceToEdge(e, p) <= Math.max(eps, 0.0015)
+      : e.horizontal
       ? Math.abs(p.y - e.line) <= eps && p.x >= e.min - eps && p.x <= e.max + eps
       : Math.abs(p.x - e.line) <= eps && p.y >= e.min - eps && p.y <= e.max + eps,
   );

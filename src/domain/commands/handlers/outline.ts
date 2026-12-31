@@ -61,11 +61,11 @@ export function outlineLevel(previous: Level | null, axisRing: Ring, thickness: 
 export function createOutline(previous: Level | null, cmd: CreateOutline, ids: IdSource, opts: { asDrawn?: boolean } = {}): Level {
   const thickness = requireLength(cmd.externalThickness, "External wall thickness", LIMITS.minWallThickness, LIMITS.maxWallThickness);
   const height = requireLength(cmd.wallHeight, "Wall height", 1, LIMITS.maxWallHeight);
-  if (!Array.isArray(cmd.outline) || cmd.outline.length < 4) fail("envelope-invalid", "The house outline needs at least four corners.");
+  if (!Array.isArray(cmd.outline) || cmd.outline.length < 3) fail("envelope-invalid", "The house outline needs at least three corners.");
   if (cmd.outline.length > LIMITS.maxOutlineEdges * 4) fail("envelope-invalid", `The house outline can have at most ${LIMITS.maxOutlineEdges} walls.`);
   const points = cmd.outline.map((p, i) => ({ x: requireFinite(p?.x, `Corner ${i + 1} x`), y: requireFinite(p?.y, `Corner ${i + 1} y`) }));
   const outside = normalizeRing(points);
-  if (outside.length < 4) fail("envelope-invalid", "The house outline needs at least four corners.");
+  if (outside.length < 3) fail("envelope-invalid", "The house outline needs at least three corners.");
   const box = rectFromPoints(outside);
   if (box.maxX - box.minX > LIMITS.maxHouseSize + 1e-9) fail("invalid-value", `House width must be at most ${LIMITS.maxHouseSize} m.`);
   if (box.maxY - box.minY > LIMITS.maxHouseSize + 1e-9) fail("invalid-value", `House depth must be at most ${LIMITS.maxHouseSize} m.`);

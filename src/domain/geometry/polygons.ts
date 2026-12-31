@@ -174,7 +174,11 @@ export function simplifyRing(ring: Ring): Ring {
     const cur = ring[i];
     const next = ring[(i + 1) % n];
     const cross = (cur.x - prev.x) * (next.y - cur.y) - (cur.y - prev.y) * (next.x - cur.x);
-    if (Math.abs(cross) > EPS * EPS) out.push(cur);
+    if (Math.abs(cross) <= EPS * EPS) continue;
+    // A wall ending on one that runs at an angle is up to a millimetre off its line.
+    const slanted = Math.abs(next.x - prev.x) > 0.01 && Math.abs(next.y - prev.y) > 0.01;
+    if (slanted && (cur.x - prev.x) * (next.x - cur.x) + (cur.y - prev.y) * (next.y - cur.y) > 0 && Math.abs(cross) / Math.hypot(next.x - prev.x, next.y - prev.y) <= 0.0015) continue;
+    out.push(cur);
   }
   return out.length >= 3 ? out : ring;
 }

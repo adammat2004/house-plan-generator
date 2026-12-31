@@ -5,12 +5,13 @@ import { deriveLevelGeometry, openingHostIntervals, roomFaceIndices } from "../g
 import { analyzeEnvelope, type EnvelopeSide } from "../geometry/envelope";
 import { findFaceIndexContaining } from "../geometry/faces";
 import { EPS, roundToPrecision } from "../geometry/numeric";
-import { OPPOSITE_SIDE } from "../geometry/outline";
-import { pointInRing } from "../geometry/polygons";
+import { edgeNormal, OPPOSITE_SIDE, outlineEdges } from "../geometry/outline";
+import { interiorPoint, intersection, overlapArea, pointInRing, polygonArea, rectToPolygon } from "../geometry/polygons";
+import { insideSpans } from "../geometry/stepped";
 import { dot, sub, type Rect } from "../geometry/vector";
 import { axialParam, pointOnAxis } from "../geometry/walls";
-import { DEFAULT_HOUSE, DOOR_PRESET } from "../plan/defaults";
-import type { Level, Opening, PlanDocument, Point2 } from "../plan/types";
+import { DEFAULT_HOUSE, DOOR_PRESET, LIMITS } from "../plan/defaults";
+import type { Id, Level, Opening, PlanDocument, Point2 } from "../plan/types";
 import { floorFor, type WindowSize } from "./program";
 import { dressFront } from "./streetFront";
 import type { LayoutPlan } from "./wingLayout";
@@ -62,14 +63,19 @@ export interface Run {
   facing?: EnvelopeSide;
   /** A point just inside the room the run bounds. */
   inside: Point2;
+  /** On an outside wall of a house with walls at an angle: `lo` and `hi` run along this wall, from its start. */
+  wallId?: Id;
 }
 
 const key = (v: number) => Math.round(v * 1000);
+/** Less of a grid square than this inside a house with walls at an angle is nothing, m². */
+const SLIVER = 0.002;
 
 export function emitLayout(shell: PlanDocument, plan: LayoutPlan, opts: EmitOptions): EmitResult {
   const env = analyzeEnvelope(shell.levels[0]);
   if (!env.ok) return { ok: false, reason: "the house outline is invalid." };
   const ring = env.info.axisRing;
+  const angled = env.info.angled;
   const rear: EnvelopeSide = (shell.levels[0].rearWallId && env.info.sideOfWall[shell.levels[0].rearWallId]) || "north";
   const front = OPPOSITE_SIDE[rear];
 
@@ -85,7 +91,7 @@ export function emitLayout(shell: PlanDocument, plan: LayoutPlan, opts: EmitOpti
   for (let j = 0; j < ny; j++) {
     for (let i = 0; i < nx; i++) {
       const c = centre(i, j);
-      inside.push(pointInRing(ring, c));
+      inside.push(angled ? overlapArea(rectToPolygon({ minX: xs[i], maxX: xs[i + 1], minY: ys[j], maxY: ys[j + 1] }), { outer: ring, holes: [] }) > SLIVER : pointInRing(ring, c));
       label.push(plan.rooms.findIndex((r) => r.rects.some((q) => c.x > q.minX && c.x < q.maxX && c.y > q.minY && c.y < q.maxY)));
     }
   }
@@ -110,6 +116,30 @@ export function emitLayout(shell: PlanDocument, plan: LayoutPlan, opts: EmitOpti
       }
     }
   }
+  // Where the plan was made on a stepped stand-in for the outline, the corners outside its steps go to the room beside them.
+  for (let grew = angled; grew; ) {
+    grew = false;
+    const joins: Array<[number, number]> = [];
+    for (let k = 0; k < inside.length; k++) {
+      if (!inside[k] || label[k] >= 0) continue;
+      const [i, j] = [k % nx, Math.floor(k / nx)];
+      let best = { label: -1, reach: 0.05 };
+      for (const [a, b, horizontal, line, lo, hi] of [
+        [i - 1, j, false, xs[i], ys[j], ys[j + 1]],
+        [i + 1, j, false, xs[i + 1], ys[j], ys[j + 1]],
+        [i, j - 1, true, ys[j], xs[i], xs[i + 1]],
+        [i, j + 1, true, ys[j + 1], xs[i], xs[i + 1]],
+      ] as const) {
+        if (a < 0 || a >= nx || b < 0 || b >= ny || !inside[at(a, b)] || label[at(a, b)] < 0) continue;
+        const reach = insideSpans(ring, horizontal, line, lo, hi).reduce((sum, [p, q]) => sum + q - p, 0);
+        if (reach > best.reach + EPS) best = { label: label[at(a, b)], reach };
+      }
+      if (best.label >= 0) joins.push([k, best.label]);
+    }
+    for (const [k, l] of joins) label[k] = l;
+    grew = joins.length > 0;
+  }
+  if (angled) for (let k = 0; k < inside.length; k++) if (inside[k] && label[k] < 0) inside[k] = false;
   for (let k = 0; k < inside.length; k++) if (inside[k] && label[k] < 0) return { ok: false, reason: "part of the house belongs to no room." };
   for (let r = 0; r < plan.rooms.length; r++) {
     const cells = label.map((l, k) => (l === r && inside[k] ? k : -1)).filter((k) => k >= 0);
@@ -184,6 +214,37 @@ export function emitLayout(shell: PlanDocument, plan: LayoutPlan, opts: EmitOpti
     }
   }
 
+  // The real outline cuts the walls short, and its walls belong to whichever room is just inside them.
+  if (angled) {
+    const cut = <T extends Omit<Run, "inside">>(r: T): T[] =>
+      insideSpans(ring, r.horizontal, r.line, r.lo, r.hi).filter(([a, b]) => b - a >= LIMITS.minWallLength).map(([lo, hi]) => ({ ...r, lo, hi }));
+    walls.splice(0, walls.length, ...walls.flatMap(cut));
+    for (const [pair, runs] of between) between.set(pair, runs.flatMap(cut));
+    outside.clear();
+    const roomAt = (p: Point2) => {
+      const i = xs.findIndex((x, n) => n < nx && p.x >= x && p.x <= xs[n + 1]);
+      const j = ys.findIndex((y, n) => n < ny && p.y >= y && p.y <= ys[n + 1]);
+      return i >= 0 && j >= 0 && inside[at(i, j)] ? label[at(i, j)] : -1;
+    };
+    for (const e of outlineEdges(ring)) {
+      const [dx, dy] = [(e.end.x - e.start.x) / e.length, (e.end.y - e.start.y) / e.length];
+      const cuts = [0, e.length, ...(Math.abs(dx) > EPS ? xs.map((x) => (x - e.start.x) / dx) : []), ...(Math.abs(dy) > EPS ? ys.map((y) => (y - e.start.y) / dy) : [])].filter((s) => s >= -EPS && s <= e.length + EPS).sort((a, b) => a - b);
+      const n = edgeNormal(e);
+      for (let i = 0; i + 1 < cuts.length; i++) {
+        if (cuts[i + 1] - cuts[i] < 0.01) continue;
+        const s = (cuts[i] + cuts[i + 1]) / 2;
+        const p = { x: e.start.x + dx * s, y: e.start.y + dy * s };
+        const r = roomAt({ x: p.x - n.x * 0.02, y: p.y - n.y * 0.02 });
+        if (r < 0) continue;
+        if (!outside.has(r)) outside.set(r, []);
+        const list = outside.get(r)!;
+        const last = list[list.length - 1];
+        if (last?.wallId === shell.levels[0].envelope.wallIds[e.index] && Math.abs(last.hi - cuts[i]) < 0.02) last.hi = cuts[i + 1];
+        else list.push({ horizontal: e.horizontal, line: e.line, lo: cuts[i], hi: cuts[i + 1], facing: e.facing, inside: { x: p.x - n.x * 0.3, y: p.y - n.y * 0.3 }, wallId: shell.levels[0].envelope.wallIds[e.index] });
+      }
+    }
+  }
+
   let doc: PlanDocument = shell;
   const run = (command: PlanCommand): string | null => {
     const result = applyCommand(doc, command);
@@ -196,6 +257,7 @@ export function emitLayout(shell: PlanDocument, plan: LayoutPlan, opts: EmitOpti
     const wallId = `${opts.prefix}-w${++wallCount}`;
     const start = w.horizontal ? { x: w.lo, y: w.line } : { x: w.line, y: w.lo };
     const end = w.horizontal ? { x: w.hi, y: w.line } : { x: w.line, y: w.hi };
+    if (angled && Math.hypot(end.x - start.x, end.y - start.y) < LIMITS.minWallLength) continue;
     const problem = run({ type: "addWall", wallId, start, end, thickness: DEFAULT_HOUSE.internalThickness, idPrefix: wallId });
     if (problem) return { ok: false, reason: problem };
   }
@@ -207,10 +269,14 @@ export function emitLayout(shell: PlanDocument, plan: LayoutPlan, opts: EmitOpti
     label.forEach((l, k) => {
       if (l !== r || !inside[k]) return;
       const [i, j] = [k % nx, Math.floor(k / nx)];
-      const a = (xs[i + 1] - xs[i]) * (ys[j + 1] - ys[j]);
+      const cell = { minX: xs[i], maxX: xs[i + 1], minY: ys[j], maxY: ys[j + 1] };
+      const a = angled ? overlapArea(rectToPolygon(cell), { outer: ring, holes: [] }) : (xs[i + 1] - xs[i]) * (ys[j + 1] - ys[j]);
       if (a > bestArea) [best, bestArea] = [k, a];
     });
-    const point = centre(best % nx, Math.floor(best / nx));
+    const [bi, bj] = [best % nx, Math.floor(best / nx)];
+    // A square cut by a slanting wall: somewhere in the part that's inside.
+    const floor = angled ? intersection({ outer: ring, holes: [] }, rectToPolygon({ minX: xs[bi], maxX: xs[bi + 1], minY: ys[bj], maxY: ys[bj + 1] })) : [];
+    const point = floor.length ? interiorPoint(floor.reduce((a, b) => (polygonArea(b) > polygonArea(a) ? b : a))) : centre(bi, bj);
     const level = doc.levels[0];
     const face = findFaceIndexContaining(deriveLevelGeometry(level).faces, point);
     const roomId = [...roomFaceIndices(level)].find(([, f]) => f === face)?.[0];
@@ -327,10 +393,10 @@ export function fitOpening(level: Level, r: Run, kind: "door" | "window", width:
   const mid = (r.lo + r.hi) / 2;
   const p = r.horizontal ? { x: mid, y: r.line } : { x: r.line, y: mid };
   const geometry = deriveLevelGeometry(level);
-  const axis = [...geometry.axes.values()].find((a) => (a.orientation === "horizontal") === r.horizontal && pointOnAxis(a, p, 1e-6));
+  const axis = r.wallId ? geometry.axes.get(r.wallId) : [...geometry.axes.values()].find((a) => (a.orientation === "horizontal") === r.horizontal && pointOnAxis(a, p, 1e-6));
   if (!axis) return null;
-  const s0 = axialParam(axis, r.horizontal ? { x: r.lo, y: r.line } : { x: r.line, y: r.lo });
-  const s1 = axialParam(axis, r.horizontal ? { x: r.hi, y: r.line } : { x: r.line, y: r.hi });
+  const s0 = r.wallId ? r.lo : axialParam(axis, r.horizontal ? { x: r.lo, y: r.line } : { x: r.line, y: r.lo });
+  const s1 = r.wallId ? r.hi : axialParam(axis, r.horizontal ? { x: r.hi, y: r.line } : { x: r.line, y: r.hi });
   const [lo, hi] = [Math.min(s0, s1), Math.max(s0, s1)];
   // Stretches kept clear: anything to avoid within a door's swing of the wall.
   const blocked: Array<[number, number]> = [];
@@ -366,7 +432,7 @@ export function fitOpening(level: Level, r: Run, kind: "door" | "window", width:
       : { id, wallId: axis.wallId, kind, offset, width: w, height: size === "large" ? 1.5 : 1.2, sillHeight: size === "large" ? 0.6 : 0.9 };
 }
 
-const midpoint = (r: Run): Point2 => (r.horizontal ? { x: (r.lo + r.hi) / 2, y: r.line } : { x: r.line, y: (r.lo + r.hi) / 2 });
+const midpoint = (r: Run): Point2 => (r.wallId ? r.inside : r.horizontal ? { x: (r.lo + r.hi) / 2, y: r.line } : { x: r.line, y: (r.lo + r.hi) / 2 });
 
 /** The point on the other side of a run from its `inside`. */
 function flip(r: Run): Point2 {
