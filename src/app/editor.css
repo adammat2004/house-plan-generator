@@ -2733,7 +2733,6 @@
   }
 }
 
-<<<<<<< HEAD
 /* ── Refine, Simple mode ───────────────────────────────────────────────── */
 .right-stack > .refine-mode {
   position: relative;
@@ -2772,10 +2771,6 @@
   padding: var(--space-3) var(--space-4);
 }
 
-/* Parts are dragged out of the bar onto the house. */
-.add-part {
-  touch-action: none;
-=======
 /*
  * The tool rail and the floors share the left edge of the plan. With several
  * floors to choose from there isn't height for both at full size on a laptop,
@@ -2789,7 +2784,6 @@
   .canvas-area:has(.floor-row + .floor-row) .floor-row {
     padding: 7px 10px;
   }
->>>>>>> origin/main
 }
 
 @media (min-width: 1024px) and (max-height: 1030px) {
