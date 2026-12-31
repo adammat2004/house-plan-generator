@@ -73,7 +73,7 @@ The app has no accounts, so anyone who can reach a deployed copy can spend from 
 
 The plan fills the window. All controls float above it:
 
-- **Top bar:** project name and menu (house dimensions, new house, open or save a file, restore autosave), save status, the four places Layout / Outside / Inside / Finish, undo and redo, Versions, and **Next** (on to the next place). See ADR 0033.
+- **Top bar:** project name and menu (house dimensions, new house, open or save a file, restore autosave), save status, the four places Layout / Outside / Inside / Finish, undo and redo, Versions, and **Next** (on to the next place). See ADR 0033, and ADR 0034 for the Dusk look.
 - **Left:** the toolbar, with the active tool's options beside it.
 - **Right:** the inspector, which appears only when something is selected.
 - **Bottom right:** view controls.

@@ -5,37 +5,44 @@
  * each is used.
  */
 export const COLOR = {
-  bg: "#f8f7f3",
-  canvas: "#f2f0ea",
-  surface: "#ffffff",
-  "surface-2": "#f4f3ef",
-  "surface-3": "#ecebe5",
-  line: "#e6e3db",
-  "line-strong": "#d4d0c6",
-  ink: "#1c1a17",
-  "ink-2": "#57524a",
-  "ink-3": "#6b665e",
-  "ink-disabled": "#a8a39a",
-  "on-brand": "#ffffff",
-  brand: "#1c1a17",
-  "brand-hover": "#3a3733",
-  "brand-soft": "#efece6",
-  accent: "#2f6f5e",
-  "accent-ink": "#245848",
-  "accent-soft": "#e5efeb",
-  "accent-line": "#c5dcd4",
-  handle: "#2b7bf3",
-  danger: "#b8432f",
-  "danger-soft": "#f6e3df",
-  "danger-line": "#e9c4bb",
-  "danger-ink": "#86301f",
-  warning: "#9a5a10",
-  "warning-soft": "#fbf5ea",
-  "warning-line": "#eedcbc",
-  "warning-ink": "#6b4a12",
-  media: "#e7e0d2",
-  sky: "#e9eef1",
-  "grid-dot": "#d6dbcc",
+  bg: "#2b2148",
+  canvas: "#3a2d57",
+  surface: "#1d162f",
+  "surface-2": "#2a2042",
+  "surface-3": "#3a2d55",
+  paper: "#f6f1ea",
+  line: "#3f3259",
+  "line-strong": "#5b4a78",
+  ink: "#f9f4fb",
+  "ink-2": "#d2c7dd",
+  "ink-3": "#b3a5c4",
+  "ink-disabled": "#7d7092",
+  "on-brand": "#1c1430",
+  brand: "#ffffff",
+  "brand-hover": "#f3e3e8",
+  "brand-soft": "#3a2d55",
+  accent: "#ffb08c",
+  "accent-ink": "#ffc3a6",
+  "accent-soft": "#4b3049",
+  "accent-line": "#9a6467",
+  handle: "#4fa3ff",
+  danger: "#ff8f86",
+  "danger-soft": "#4c2338",
+  "danger-line": "#8a4152",
+  "danger-ink": "#ffb9b3",
+  warning: "#f7c46c",
+  "warning-soft": "#43321f",
+  "warning-line": "#7b5f35",
+  "warning-ink": "#fbdca6",
+  media: "#4b3b66",
+  sky: "#8a4f7d",
+  "dusk-top": "#2b2350",
+  "dusk-mid": "#8a4f7d",
+  "dusk-low": "#f0966f",
+  "plan-accent": "#c9471a",
+  "plan-ink": "#1c1430",
+  "plan-ink-2": "#55496b",
+  "grid-dot": "#54457a",
   "room-paper": "#f7f4ec",
   "room-living": "#f0dfc4",
   "room-kitchen": "#f4dd97",
@@ -51,10 +58,13 @@ export const COLOR = {
   "room-other": "#e8e5dd",
 } as const;
 
+/** The evening sky, top to horizon (--dusk in tokens.css). */
+export const DUSK_SKY = [COLOR["dusk-top"], COLOR["dusk-mid"], COLOR["dusk-low"]] as const;
+
 export type ColorToken = keyof typeof COLOR;
 
 /** The UI typeface stack before next/font's family name is known (server, tests). */
 export const FALLBACK_SANS = "Inter, ui-sans-serif, system-ui, sans-serif";
 
-/** The small-size serif (plan labels) before next/font's family name is known. */
-export const FALLBACK_SERIF_TEXT = "\"DM Serif Text\", Georgia, serif";
+/** The display face (room names on a plan, titles on saved pictures) before next/font's family name is known. */
+export const FALLBACK_DISPLAY = "Sora, ui-sans-serif, system-ui, sans-serif";

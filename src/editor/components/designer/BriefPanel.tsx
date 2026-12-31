@@ -486,7 +486,7 @@ function RoomsPreview({ preview, highlight, history }: { preview: Preview; highl
                 // eslint-disable-next-line @next/next/no-img-element -- an object URL made in the browser
                 <img className="rooms-photo" src={shownPhoto} alt="Photo render of the layout from above" data-testid="rooms-photo" />
               ) : (
-                <LevelView level={plan ?? level} display={display} appearance={appearance} lighting="midday" camera="orbit" cameraKey={sizeKey} />
+                <LevelView level={plan ?? level} display={display} appearance={appearance} lighting="evening" camera="orbit" cameraKey={sizeKey} />
               ))}
           </div>
         ) : (
@@ -531,7 +531,7 @@ function RoomsPreview({ preview, highlight, history }: { preview: Preview; highl
         <StudioControls zoom={zoom} onZoom={setZoom} history={history} brief={brief} plan={mode === "2d"} />
         {mode === "2d" && level ? (
           <button type="button" className="studio-three-card" onClick={() => setMode("3d")} aria-label="Open the 3D view" data-testid="studio-three-card">
-            <LevelView level={plan ?? level} display={cardDisplay} appearance={appearance} lighting="midday" camera="orbit" cameraKey={sizeKey} />
+            <LevelView level={plan ?? level} display={cardDisplay} appearance={appearance} lighting="evening" camera="orbit" cameraKey={sizeKey} />
             <span className="studio-three-chip">
               <CubeIcon width={14} height={14} /> 3D
             </span>

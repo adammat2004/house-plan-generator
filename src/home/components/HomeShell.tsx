@@ -5,21 +5,19 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { Menu, MenuItem } from "@/components/ui/controls";
 import { BRAND, Logo } from "@/components/brand";
-import { ChevronDownIcon, CloseIcon, FolderIcon, GridIcon, HelpIcon, PlusIcon, SearchIcon, SettingsIcon, TemplateIcon } from "@/components/ui/icons";
+import { CloseIcon, PlusIcon, SearchIcon } from "@/components/ui/icons";
 import { refreshLibrary } from "../library";
 import { initials, useProfileName } from "../profile";
 import { homeUi, newProjectHref, useHomeUi } from "../ui";
 
 const NAV = [
-  { href: "/", label: "Projects", Icon: FolderIcon, match: (p: string) => p === "/" || p.startsWith("/projects") },
-  { href: "/new", label: "New project", Icon: PlusIcon, match: (p: string) => p.startsWith("/new") },
-  { href: "/house-plans", label: "House plans", Icon: GridIcon, match: (p: string) => p.startsWith("/house-plans") },
-  { href: "/templates", label: "Templates", Icon: TemplateIcon, match: (p: string) => p.startsWith("/templates") },
-  { href: "/help", label: "Help", Icon: HelpIcon, match: (p: string) => p.startsWith("/help") },
-  { href: "/settings", label: "Settings", Icon: SettingsIcon, match: (p: string) => p.startsWith("/settings") },
+  { href: "/projects", label: "My houses" },
+  { href: "/house-plans", label: "House plans" },
+  { href: "/templates", label: "Templates" },
+  { href: "/help", label: "Help" },
 ] as const;
 
-/** Sidebar, header and notices shared by every home page. */
+/** The header and notices shared by every home page. */
 export function HomeShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
 
@@ -32,11 +30,10 @@ export function HomeShell({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <div className="home-shell">
+    <div className={`home-shell${pathname === "/" ? " is-home" : ""}`}>
       <a href="#content" className="skip-link">
         Skip to content
       </a>
-      <Sidebar />
       <div className="home-main">
         {/* The new-project page has its own breadcrumb and close button instead. */}
         {!pathname.startsWith("/new") && <HomeHeader />}
@@ -46,29 +43,6 @@ export function HomeShell({ children }: { children: ReactNode }) {
       </div>
       <HomeNotice />
     </div>
-  );
-}
-
-function Sidebar() {
-  const pathname = usePathname();
-  return (
-    <aside className="home-sidebar">
-      <Link href="/" className="home-brand">
-        <Logo withName />
-      </Link>
-      <nav className="home-nav" aria-label="Main">
-        {NAV.map(({ href, label, Icon, match }) => {
-          const active = match(pathname);
-          return (
-            <Link key={href} href={href} className={active ? "is-active" : undefined} aria-current={active ? "page" : undefined}>
-              <Icon width={20} height={20} />
-              {label}
-            </Link>
-          );
-        })}
-      </nav>
-      <ProfileMenu />
-    </aside>
   );
 }
 
@@ -84,8 +58,6 @@ function ProfileMenu() {
           <span className="avatar" aria-hidden>
             {initials(name) || <Logo size={16} />}
           </span>
-          <span className="home-profile-name">{name || "Your workspace"}</span>
-          <ChevronDownIcon width={16} height={16} />
         </span>
       }
     >
@@ -95,38 +67,53 @@ function ProfileMenu() {
   );
 }
 
+/** Over every page: the app's name, where else to go, and a new project. */
 function HomeHeader() {
-  const router = useRouter();
   const pathname = usePathname();
-  const query = useHomeUi((s) => s.query);
-  const searchable = pathname === "/" || pathname.startsWith("/projects");
   return (
     <header className="home-header">
-      <Link href="/" className="home-brand home-brand-compact" aria-label={`${BRAND.name} home`}>
-        <Logo size={24} />
+      <Link href="/" className="home-brand" aria-label={`${BRAND.name} home`}>
+        <Logo withName />
       </Link>
-      <div className="home-search">
-        <SearchIcon width={18} height={18} />
-        <input
-          type="search"
-          placeholder="Search projects…"
-          aria-label="Search projects"
-          value={query}
-          data-testid="project-search"
-          onChange={(e) => {
-            homeUi.setState({ query: e.target.value });
-            if (!searchable) router.push("/projects");
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") homeUi.setState({ query: "" });
-          }}
-        />
+      <nav className="home-nav" aria-label="Main">
+        {NAV.map(({ href, label }) => {
+          const active = pathname.startsWith(href);
+          return (
+            <Link key={href} href={href} className={active ? "is-active" : undefined} aria-current={active ? "page" : undefined}>
+              {label}
+            </Link>
+          );
+        })}
+      </nav>
+      <div className="home-header-end">
+        <ProfileMenu />
+        <Link href={newProjectHref()} className="btn btn-primary btn-md" data-testid="new-project">
+          <PlusIcon width={18} height={18} />
+          <span>New project</span>
+        </Link>
       </div>
-      <Link href={newProjectHref()} className="btn btn-primary btn-md" data-testid="new-project">
-        <PlusIcon width={18} height={18} />
-        New project
-      </Link>
     </header>
+  );
+}
+
+/** Finds one of your houses by name; it filters the list it stands over. */
+export function ProjectSearch() {
+  const query = useHomeUi((s) => s.query);
+  return (
+    <div className="home-search">
+      <SearchIcon width={18} height={18} />
+      <input
+        type="search"
+        placeholder="Search your houses…"
+        aria-label="Search your houses"
+        value={query}
+        data-testid="project-search"
+        onChange={(e) => homeUi.setState({ query: e.target.value })}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") homeUi.setState({ query: "" });
+        }}
+      />
+    </div>
   );
 }
 

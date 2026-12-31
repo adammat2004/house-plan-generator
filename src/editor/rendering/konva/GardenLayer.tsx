@@ -8,7 +8,7 @@ import type { DetachedGarage } from "@/domain/plan/types";
 import type { Garden, GardenTree } from "../scene/garden";
 import { finishPattern } from "./patterns";
 import { Poly, ringsOf } from "./Poly";
-import { PLAN_THEME, SITE_THEME as S } from "./theme";
+import { SITE_THEME as S } from "./theme";
 
 /** Where shadows fall, m per metre of height: to the south-east, down and right on screen. */
 const SHADOW = { x: 0.25, y: -0.25 };
@@ -125,7 +125,7 @@ function GardenFade({ plot, paper }: { plot: Garden["plot"]; paper: string }) {
  * driveways and garages: a handful of shapes in all.
  * Plain plan images leave it out; presentation images keep it.
  */
-export const GardenLayer = memo(function GardenLayer({ garden, density }: { garden: Garden; density: number }) {
+export const GardenLayer = memo(function GardenLayer({ garden, density, paper }: { garden: Garden; density: number; paper: string }) {
   // The garden is seen from further off than the floors; half their density is plenty.
   const d = Math.max(32, density / 2);
   return (
@@ -151,7 +151,7 @@ export const GardenLayer = memo(function GardenLayer({ garden, density }: { gard
       {garden.garages.map((g) => (
         <Outbuilding key={g.id} garage={g} />
       ))}
-      {!garden.fromSite && <GardenFade plot={garden.plot} paper={PLAN_THEME.paper} />}
+      {!garden.fromSite && <GardenFade plot={garden.plot} paper={paper} />}
     </Group>
   );
 });

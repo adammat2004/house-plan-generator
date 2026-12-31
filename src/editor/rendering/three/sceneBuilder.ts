@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
-import { COLOR } from "@/design/tokens";
+import { DUSK_SKY } from "@/design/tokens";
 import { OPPOSITE_SIDE } from "@/domain/geometry/outline";
 import { difference, rectToPolygon, type MultiPolygon } from "@/domain/geometry/polygons";
 import type { Rect } from "@/domain/geometry/vector";
@@ -223,10 +223,30 @@ const FURNITURE: Record<FurnitureTone, { color: string; roughness: number }> = {
 
 const LIGHTS: Record<Lighting, { azimuth: number; elevation: number; sun: string; sunPower: number; sky: string; ground: string; hemi: number; background: string }> = {
   morning: { azimuth: 100, elevation: 20, sun: "#ffdcb0", sunPower: 2.3, sky: "#d6e4f1", ground: "#c9bea9", hemi: 1.15, background: "#dfe8ee" },
-  midday: { azimuth: 160, elevation: 58, sun: "#fff4e3", sunPower: 2.8, sky: "#d8e6f2", ground: "#bfb39c", hemi: 1.1, background: COLOR.sky },
-  evening: { azimuth: 250, elevation: 12, sun: "#ffbf8c", sunPower: 2, sky: "#ecd9ca", ground: "#bba98f", hemi: 1, background: "#efdccd" },
+  midday: { azimuth: 160, elevation: 58, sun: "#fff4e3", sunPower: 2.8, sky: "#d8e6f2", ground: "#bfb39c", hemi: 1.1, background: "#dfe8f0" },
+  evening: { azimuth: 236, elevation: 14, sun: "#ffd3b0", sunPower: 2.2, sky: "#cfc4ee", ground: "#8f8398", hemi: 1.25, background: "#b4668a" },
   night: { azimuth: 210, elevation: 40, sun: "#9fb4d8", sunPower: 0.35, sky: "#2a3550", ground: "#141821", hemi: 0.35, background: "#1c2230" },
 };
+
+let duskSky: THREE.CanvasTexture | null = null;
+
+/** The evening sky behind the simpler scene: the same colours, top to horizon, as Home's (--dusk). One for every scene. */
+function duskBackground(): THREE.Texture | null {
+  if (duskSky || typeof document === "undefined") return duskSky;
+  const canvas = document.createElement("canvas");
+  canvas.width = 2;
+  canvas.height = 512;
+  const g = canvas.getContext("2d");
+  if (!g) return null;
+  const gradient = g.createLinearGradient(0, 0, 0, 512);
+  // The ground covers the lower part of most views, so the horizon's colour is reached above the bottom.
+  DUSK_SKY.forEach((colour, i) => gradient.addColorStop([0, 0.34, 0.66][i], colour));
+  g.fillStyle = gradient;
+  g.fillRect(0, 0, 2, 512);
+  duskSky = new THREE.CanvasTexture(canvas);
+  duskSky.colorSpace = THREE.SRGBColorSpace;
+  return duskSky;
+}
 
 /** Opaque in the middle, clear at the rim: the ground's alpha map, so the site melts into the sky. */
 function fadeTexture(): THREE.CanvasTexture | null {
@@ -1061,8 +1081,8 @@ const DAYLIGHT: Record<Lighting, { look: SkyLook; fill: number; sun: string; sun
     fill: 0.85, sun: "#fff0da", sunPower: 4, haze: [80, 370], exposure: 1,
   },
   evening: {
-    look: { zenith: "#6d8fc2", horizon: "#f7d0a6", trees: "#4a4d42", ground: "#8c8468", sun: "#ffb277", cloud: 0.5, cloudColour: "#ffe3cc", glow: 1.1, power: 1 },
-    fill: 1, sun: "#ffc08a", sunPower: 4.4, haze: [60, 370], exposure: 1.2,
+    look: { zenith: "#3a2f6b", horizon: "#f3a07a", trees: "#3d3550", ground: "#6d5a62", sun: "#ffb277", cloud: 0.45, cloudColour: "#e58fa0", glow: 1.1, power: 1 },
+    fill: 1.5, sun: "#ffb98a", sunPower: 4.4, haze: [60, 370], exposure: 1.2,
   },
   night: {
     look: { zenith: "#1b2539", horizon: "#4d5a72", trees: "#161c22", ground: "#22272c", sun: "#b9c6dc", cloud: 0.4, cloudColour: "#434d62", glow: 0.15, power: 1 },
@@ -1084,7 +1104,7 @@ export function applyLighting(target: LightTarget, model: HouseModel | null, sta
   target.sun.castShadow = state.shadows && !overcast;
   const background = new THREE.Color(overcast ? "#d9dcdf" : preset.background);
   if (overcast && state.lighting === "night") background.set("#1a1d24");
-  target.scene.background = background;
+  target.scene.background = (state.lighting === "evening" && !overcast && duskBackground()) || background;
   target.scene.fog = new THREE.Fog(background, 45, 140);
   target.renderer.toneMappingExposure = state.lighting === "night" ? 0.9 : 1.05;
 
@@ -1119,9 +1139,9 @@ export function applyLighting(target: LightTarget, model: HouseModel | null, sta
   cam.far = r * 2.5;
   cam.updateProjectionMatrix();
 
-  // At night, rooms glow with a warm light each.
+  // Once it's getting dark, rooms glow with a warm light each.
   clearGroup(target.nightLights, textures);
-  if (state.lighting === "night" && model) {
+  if ((state.lighting === "night" || state.lighting === "evening") && model) {
     for (const floor of model.floors) {
       if (floor.area < 3) continue;
       const lamp = new THREE.PointLight("#ffcf8a", textures.detail ? 7 : 4, 7, 1.6);

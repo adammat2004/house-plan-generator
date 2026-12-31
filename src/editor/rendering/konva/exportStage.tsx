@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { PlanStage, type PlanLook } from "./PlanStage";
 import { spritesSettled } from "./sprites";
 import { captureStage, planStageSize, type PlanImageOptions } from "./stageRegistry";
-import { loadPlanSerif } from "./theme";
+import { loadPlanFont } from "./theme";
 
 const frames = (n: number) => new Promise<void>((resolve) => {
   const step = (left: number) => (left ? requestAnimationFrame(() => step(left - 1)) : resolve());
@@ -32,7 +32,7 @@ export async function exportPlanLook(look: PlanLook, options: PlanImageOptions =
   let stage: Stage | null = null;
   try {
     root.render(<PlanStage width={size.width} height={size.height} look={look} onStage={(s) => (stage = s)} />);
-    await Promise.all([document.fonts?.ready, loadPlanSerif()]);
+    await Promise.all([document.fonts?.ready, loadPlanFont()]);
     if (look === "furnished") await spritesSettled();
     await frames(2);
     return stage ? captureStage(stage, options) : null;
