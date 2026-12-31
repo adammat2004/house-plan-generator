@@ -2274,7 +2274,7 @@
   flex-direction: column;
   width: 324px;
   height: fit-content;
-  max-height: calc(100% - 88px - 250px);
+  max-height: calc(100% - 88px - 292px);
   overflow-y: auto;
   border: 1px solid var(--line);
   border-radius: var(--r-xl);
