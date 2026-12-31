@@ -12,7 +12,7 @@ import { buildBuildingModel, planOf } from "./buildingModel";
 import { ensureFurnitureModels, furnitureModels, furnitureModelsGeneration } from "./furnitureAssets";
 import type { HouseModel } from "./houseModel";
 import { Picture } from "./picture";
-import { applyLighting, buildHouse, clearGroup, disposeEnvironments, disposeSky, softwareRenderer, TextureCache, type LightTarget } from "./sceneBuilder";
+import { applyLighting, buildHouse, clearGroup, disposeEnvironments, disposeSky, softwareRenderer, TextureCache, type LightOptions, type LightTarget } from "./sceneBuilder";
 import { clearGlass, InteriorLook, lightGarden, sealWalls } from "./interiorLook";
 import { buildInteriors, roomAround, type RoomInterior } from "./interiorModel";
 import { buildInteriorScene, shutDoorsOf } from "./interiorScene";
@@ -34,6 +34,8 @@ export interface StillOptions {
   quality?: number;
   /** How many samples of a room's light to gather: more is smoother and slower. */
   samples?: number;
+  /** The house in the evening, as the app shows it; otherwise by day, for documents and photo renders. */
+  dusk?: boolean;
 }
 
 interface Prepared extends LightTarget {
@@ -48,7 +50,8 @@ interface Prepared extends LightTarget {
 const CACHE_SIZE = 3;
 /** Enough for a small picture to look clean, and a page of them still quick. */
 const STILL_SAMPLES = 32;
-const LIGHT = { lighting: "midday", sky: "clear", shadows: true, sunAzimuth: 0 } as const;
+const LIGHT: LightOptions = { lighting: "midday", sky: "clear", shadows: true, sunAzimuth: 0 };
+const DUSK: LightOptions = { ...LIGHT, lighting: "evening" };
 let look: InteriorLook | null = null;
 const textures = new TextureCache();
 let renderer: THREE.WebGLRenderer | null = null;
@@ -83,10 +86,10 @@ function getRenderer(): THREE.WebGLRenderer | null {
   }
 }
 
-function prepare(plan: PlanDocument, appearance: Appearance, mode: StillView["kind"], r: THREE.WebGLRenderer): Prepared {
+function prepare(plan: PlanDocument, appearance: Appearance, mode: StillView["kind"], r: THREE.WebGLRenderer, dusk = false): Prepared {
   const interior = mode === "room";
   // Scenes built while furniture models were still loading are built again once they've come.
-  const key = JSON.stringify([appearance, mode, furnitureModelsGeneration()]);
+  const key = JSON.stringify([appearance, mode, dusk, furnitureModelsGeneration()]);
   const hit = prepared.find((p) => p.plan === plan && p.key === key);
   if (hit) {
     // Most recently used last.
@@ -118,7 +121,7 @@ function prepare(plan: PlanDocument, appearance: Appearance, mode: StillView["ki
     sealWalls(group, true);
   }
   const entry: Prepared = { plan, model, key, group, scene, renderer: r, hemi, sun, nightLights, exposure: 1, rooms };
-  applyLighting(entry, model, LIGHT, textures);
+  applyLighting(entry, model, dusk ? DUSK : LIGHT, textures);
   entry.exposure = r.toneMappingExposure;
   prepared.push(entry);
   while (prepared.length > CACHE_SIZE) {
@@ -193,7 +196,7 @@ function draw(source: Level | PlanDocument, view: StillView, opts: StillOptions)
   if (!r) return null;
   const plan = planOf(source);
   try {
-    const entry = prepare(plan, opts.appearance, view.kind, r);
+    const entry = prepare(plan, opts.appearance, view.kind, r, opts.dusk && view.kind !== "room");
     const { scene, exposure, model } = entry;
     const pose = poseFor(plan, model, view, opts.width / opts.height);
     if (!pose) return null;

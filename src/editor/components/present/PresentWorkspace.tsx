@@ -10,7 +10,7 @@ import { set3d } from "./actions";
 import { ElevationsView } from "./ElevationsView";
 import { ExteriorGallery } from "./ExteriorGallery";
 import { PresentPanel } from "./PresentPanel";
-import { OutsideViews, PlacingNote, SketchMenu } from "../workspace/ExteriorChrome";
+import { OutsideViews, OutsidePrompt, SketchMenu } from "../workspace/ExteriorChrome";
 import { usePresentTab } from "./presentTabs";
 
 /** three.js loads only when the 3D view is first opened. */
@@ -41,7 +41,7 @@ export function ThreeStage() {
       <ThreeView active={shown && tab === "3d"} />
       {shown && exterior && (
         <div className="three-chrome is-exterior">
-          <PlacingNote />
+          <OutsidePrompt />
           <OutsideViews />
           <SketchMenu />
         </div>

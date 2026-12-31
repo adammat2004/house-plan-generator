@@ -27,7 +27,7 @@ const EXAMPLES: Record<Mode, string[]> = {
 
 const PLACEHOLDER: Record<Mode, string> = {
   plan: "Ask for a change, or pick a room first",
-  exterior: "Try: stone on the front, render on the sides",
+  exterior: "Or say it: stone on the front, sash windows…",
   interior: "Ask for a change to a room",
 };
 
@@ -65,7 +65,9 @@ function sendFrom(reach: Reach, send: (text: string, photo?: AgentPhoto) => void
  * at once as one undo step, listed under the reply with Keep (which saves a
  * version) and Undo. Without it, the built-in quick chat offers options to
  * apply. Changes are made to an open plan, so asking from another step opens
- * the plan in focus first; before there are layouts, a note says so.
+ * the plan in focus first; before there are layouts, a note says so. In
+ * Outside the message box is in the bar under the house (OutsideAsk) and this
+ * is a card over the view, shown once something's been said.
  */
 export function ChatColumn() {
   const mode = useSessionState((s) => s.mode);
@@ -79,8 +81,10 @@ export function ChatColumn() {
   }, []);
   const quick = available === "no";
   const folded = useSessionState(chatFolded);
-  const setFolded = (on: boolean) => editorStores.session.setState({ chatFolded: on });
+  const setFolded = (on: boolean) => editorStores.session.setState(mode === "exterior" ? { outsideChat: !on } : { chatFolded: on });
   if (folded) {
+    // Outside, the bar under the house opens it.
+    if (mode === "exterior") return null;
     return (
       <aside className="chat-column is-folded" aria-label="Design chat" data-testid="chat-column-folded">
         <button type="button" className="chat-rail-open" aria-label="Open the design chat" data-tooltip="Design with AI" data-tooltip-side="right" onClick={() => setFolded(false)} data-testid="open-chat">
@@ -124,16 +128,53 @@ function AssistantChat({ mode, reach }: { mode: Mode; reach: Reach }) {
           <Turn key={turn.id} turn={turn} />
         ))}
       </div>
-      <Composer
-        mode={mode}
-        reach={reach}
-        busy={running}
-        examples={EXAMPLES[mode]}
-        label="Ask the assistant"
-        testIds={{ input: "assistant-input", send: "assistant-send" }}
-        onSend={sendFrom(reach, (text, photo) => void askWithPhoto(text, photo))}
-        photos
-      />
+      {mode === "exterior" ? !turns.length && <Examples examples={EXAMPLES.exterior} busy={running} onSend={(text) => void askWithPhoto(text)} /> : <AssistantComposer mode={mode} reach={reach} />}
+    </>
+  );
+}
+
+function AssistantComposer({ mode, reach }: { mode: Mode; reach: Reach }) {
+  const running = useAssistantState((s) => s.running);
+  return (
+    <Composer
+      mode={mode}
+      reach={reach}
+      busy={running}
+      examples={EXAMPLES[mode]}
+      label="Ask the assistant"
+      testIds={{ input: "assistant-input", send: "assistant-send" }}
+      onSend={sendFrom(reach, (text, photo) => void askWithPhoto(text, photo))}
+      photos
+    />
+  );
+}
+
+/**
+ * The message box in Outside's bar. What's said and done shows in a card over
+ * the house, which opens when a message goes and from the button here.
+ */
+export function OutsideAsk() {
+  const quick = useAssistantState((s) => s.available === "no");
+  const turns = useAssistantState((s) => s.turns.length);
+  const folded = useSessionState(chatFolded);
+  const setFolded = (on: boolean) => editorStores.session.setState({ outsideChat: !on });
+  return (
+    <>
+      <button
+        type="button"
+        className={`dock-chat${folded ? "" : " is-active"}`}
+        aria-label={folded ? "Open the design chat" : "Close the design chat"}
+        aria-expanded={!folded}
+        data-tooltip={folded ? (turns ? "What you've asked for" : "Design with AI") : "Close the chat"}
+        data-tooltip-side="top"
+        onClick={() => setFolded(!folded)}
+        data-testid={folded ? "open-chat" : "close-chat"}
+      >
+        <SparkleIcon width={18} height={18} />
+      </button>
+      <div className="dock-composer" onSubmit={() => setFolded(false)}>
+        {quick ? <QuickComposer mode="exterior" reach="open" /> : <AssistantComposer mode="exterior" reach="open" />}
+      </div>
     </>
   );
 }
@@ -170,16 +211,37 @@ function QuickChat({ mode, reach }: { mode: Mode; reach: Reach }) {
         ))}
         {running && <p className="ai-thinking">Working on it…</p>}
       </div>
-      <Composer
-        mode={mode}
-        reach={reach}
-        busy={running}
-        examples={mode === "plan" && reach === "open" ? planSuggestions(plan).slice(0, 3) : []}
-        label="Tell me what you want to change"
-        testIds={{ input: "ai-input", send: "ai-send" }}
-        onSend={sendFrom(reach, (text) => void design.ask(text))}
-      />
+      {mode !== "exterior" && <QuickComposer mode={mode} reach={reach} />}
     </>
+  );
+}
+
+function QuickComposer({ mode, reach }: { mode: Mode; reach: Reach }) {
+  const running = useSessionState((s) => s.designer.status === "running");
+  const plan = useDocumentState((s) => s.history.present);
+  return (
+    <Composer
+      mode={mode}
+      reach={reach}
+      busy={running}
+      examples={mode === "plan" && reach === "open" ? planSuggestions(plan).slice(0, 3) : []}
+      label="Tell me what you want to change"
+      testIds={{ input: "ai-input", send: "ai-send" }}
+      onSend={sendFrom(reach, (text) => void design.ask(text))}
+    />
+  );
+}
+
+/** Things to try, each sent as it's picked. */
+function Examples({ examples, busy, onSend }: { examples: string[]; busy: boolean; onSend: (text: string) => void }) {
+  return (
+    <div className="chat-chips" data-testid="chat-examples">
+      {examples.map((e) => (
+        <button key={e} type="button" className="chat-chip" disabled={busy} onClick={() => onSend(e)}>
+          {e}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -270,15 +332,7 @@ function Composer({
   };
   return (
     <div className="chat-footer">
-      {!disabled && examples.length > 0 && (
-        <div className="chat-chips" data-testid="chat-examples">
-          {examples.map((e) => (
-            <button key={e} type="button" className="chat-chip" disabled={busy} onClick={() => send(e)}>
-              {e}
-            </button>
-          ))}
-        </div>
-      )}
+      {!disabled && mode !== "exterior" && examples.length > 0 && <Examples examples={examples} busy={busy} onSend={send} />}
       <TalkingAbout />
       {photo && (
         <div className="chat-photo" data-testid="chat-photo">
@@ -314,7 +368,7 @@ function Composer({
         <textarea
           aria-label={label}
           placeholder={disabled ? "Generate layouts to make changes" : reach === "opens" ? "Ask for a change to the plan" : PLACEHOLDER[mode]}
-          rows={2}
+          rows={mode === "exterior" ? 1 : 2}
           value={text}
           maxLength={1000}
           disabled={disabled}

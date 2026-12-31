@@ -152,7 +152,7 @@ test("Exterior: pick a wall, add a porch, and the assistant hears about the wall
   });
   await openRefine(page);
   await page.getByTestId("mode-exterior").click();
-  await expect(page.getByTestId("exterior-panel")).toBeVisible();
+  await expect(page.getByTestId("add-outside")).toBeVisible();
   await expect(page.getByTestId("three-pane")).toBeVisible();
   // The tools and Plan's steps belong to Plan.
   await expect(page.getByTestId("plan-bar")).toHaveCount(0);

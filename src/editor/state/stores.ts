@@ -120,7 +120,7 @@ export const DEFAULT_VIEW3D: View3DState = {
   interiorRoomId: null,
   display: { roof: false, cutaway: false, dimensions: false, landscape: true, furniture: true },
   upTo: null,
-  lighting: "midday",
+  lighting: "evening",
   shadows: true,
   sunAzimuth: 0,
   ground: "lawn",
@@ -362,6 +362,8 @@ export interface SessionState {
    * open everywhere except room variations and side-by-side 3D, whose panels need the width.
    */
   chatFolded: boolean | null;
+  /** Whether what's been said shows over the house in Outside. It starts closed there, and doesn't follow the column. */
+  outsideChat: boolean;
   workspace: Workspace;
   designView: DesignView;
   /** Refine's view of the plan; see PlanView. */
@@ -470,6 +472,7 @@ export function createEditorStores(initial: PlanDocument | ProjectDocument): Edi
     activeLevelId: null,
     mode: "plan",
     chatFolded: null,
+    outsideChat: false,
     workspace: "design",
     designView: "plan",
     view: "plan",
@@ -552,11 +555,13 @@ let noticeCounter = 0;
 
 /**
  * Whether the chat column is folded to a rail: as the user left it, else
- * folded where the canvas needs all its width (a room's variations, two
+ * folded where the house fills the screen (Outside) or the canvas needs all its width (a room's variations, two
  * plans compared, the plan and 3D side by side).
  */
-export const chatFolded = (s: Pick<SessionState, "chatFolded" | "workspace" | "designView" | "show3d" | "view3d">) =>
-  s.chatFolded ?? (s.workspace === "design" && (s.designView === "variations" || (s.designView === "plan" && s.show3d && s.view3d.split)));
+export const chatFolded = (s: Pick<SessionState, "chatFolded" | "outsideChat" | "mode" | "workspace" | "designView" | "show3d" | "view3d">) =>
+  s.mode === "exterior" && inRefine(s)
+    ? !s.outsideChat
+    : (s.chatFolded ?? (s.workspace === "design" && (s.designView === "variations" || (s.designView === "plan" && s.show3d && s.view3d.split))));
 
 /** Whether a version is what's on show: its plan, and its look when it has one. */
 export const versionOnShow = (version: PlanVersion, document: PlanDocument, appearance: Appearance | undefined) =>

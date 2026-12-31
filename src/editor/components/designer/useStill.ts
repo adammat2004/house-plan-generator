@@ -57,7 +57,7 @@ export function useStill(level: Level | PlanDocument, view: StillView, size: Siz
       observer.disconnect();
       queued = () => {
         if (cancelled) return;
-        const still = renderStill(level, shown, { ...size, appearance });
+        const still = renderStill(level, shown, { ...size, appearance, dusk: true });
         if (!cache.has(level)) cache.set(level, new Map());
         cache.get(level)!.set(key, still);
         setResult({ level, key, url: still });
