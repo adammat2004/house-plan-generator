@@ -6,6 +6,8 @@ import type { ExteriorElement, Ground, NewGround, PlanDocument, PorchStyle, Wind
 import { buildElevations } from "@/editor/rendering/drawing/elevations";
 import { buildGarden } from "@/editor/rendering/scene/garden";
 import { intersection } from "@/domain/geometry/polygons";
+import { toPlot } from "@/domain/exterior/plotLay";
+import { siteFromLimits, type Site } from "@/domain/project/site";
 import { gardenMarks, plantedTrees } from "@/editor/rendering/scene/gardenDrawing";
 import { poolRing, type PoolShape } from "@/editor/rendering/scene/poolShape";
 import { archRise, buildHouseModel, windowOutline, type HouseModelOptions } from "@/editor/rendering/three/houseModel";
@@ -52,6 +54,24 @@ describe("the garden of a dream home", () => {
     const at = groundRect(level(gated).grounds!.gates);
     const tree = put(gated, { id: "t", kind: "tree", position: { x: at.maxX + 3, y: at.maxY + 1.9 }, facing: "south", width: 3.6, depth: 3.6 } as NewGround);
     expect(through(tree, "t")).toBeGreaterThan(0);
+  });
+
+  it("puts gates on the street and the pool in the garden, however the house is turned", () => {
+    for (const turn of [90, 180, 270, 30]) {
+      const site: Site = { ...siteFromLimits(undefined), place: { turn } };
+      let doc = house();
+      for (const kind of ["gates", "pool"] as const) {
+        const spot = placeGround(level(doc), kind, { site });
+        if (typeof spot === "string") throw new Error(spot);
+        doc = put(doc, { ...spot, id: kind });
+      }
+      const round = plotRound(level(doc), site)!;
+      const [gates, pool] = ["gates", "pool"].map((id) => toPlot(round.lay, level(doc).grounds![id].position));
+      // In the plot's own directions the street is to the south.
+      expect(gates.y, `${turn}`).toBeLessThan(round.lay.house.minY);
+      expect(pool.y, `${turn}`).toBeGreaterThan(round.lay.about.y);
+      if (turn % 90 === 0) expect(level(doc).grounds!.gates.facing).toBe(round.street);
+    }
   });
 
   it("keeps a pool out of the house and out of a garden room", () => {

@@ -1,4 +1,4 @@
-# ADR 0036: A dream home's outside
+# ADR 0037: A dream home's outside
 
 - Status: accepted. Implemented 2026-12-31.
 - Builds on: [ADR 0020](0020-exterior-model.md), [ADR 0029](0029-garden-and-balconies.md), [ADR 0033](0033-four-places.md), [ADR 0034](0034-dusk.md)

@@ -7,7 +7,7 @@ import { axialParam, pointAtParam } from "@/domain/geometry/walls";
 import { DEFAULT_HOUSE, LIMITS } from "@/domain/plan/defaults";
 import { staircasePlan } from "@/domain/geometry/stairs";
 import { groundLevel, levelIndex } from "@/domain/plan/levels";
-import { sitePlot } from "@/domain/project/site";
+import { plotRound } from "@/domain/exterior/grounds";
 import type { Id, Opening, Point2, Staircase } from "@/domain/plan/types";
 import { activeLevelOf, inRefine, type EditorActions, type EditorStores, type Selection, type SnapIndicator } from "../state/stores";
 import { newIdPrefix } from "../state/ids";
@@ -1031,8 +1031,8 @@ export function createToolController(stores: EditorStores, actions: EditorAction
       if (!env.ok) return;
       const r = env.info.outsideRect;
       // On Map, the whole plot when there is one.
-      const rear = (level.rearWallId && env.info.sideOfWall[level.rearWallId]) || "north";
-      const plot = session.getState().workspace === "site" ? sitePlot(r, rear, stores.project.getState().site) : null;
+      const round = session.getState().workspace === "site" ? plotRound(level, stores.project.getState().site) : null;
+      const plot = round?.given ? round.plot : null;
       // Leave room for the overall dimension lines (north and west) and the GARDEN / STREET labels (either end).
       const pad = 1.2;
       const frame = plot ? { minX: Math.min(plot.minX, r.minX) - 0.6, minY: Math.min(plot.minY, r.minY) - 0.6, maxX: Math.max(plot.maxX, r.maxX) + 0.6, maxY: Math.max(plot.maxY, r.maxY) + 0.6 } : { minX: r.minX - pad, minY: r.minY - pad, maxX: r.maxX + pad * 0.4, maxY: r.maxY + pad };

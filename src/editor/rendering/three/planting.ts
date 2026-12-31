@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { streetward } from "@/domain/exterior/plotLay";
+import { OPPOSITE_SIDE, SIDE_NORMAL } from "@/domain/geometry/outline";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { pointInPolygon, type MultiPolygon } from "@/domain/geometry/polygons";
 import type { Garden } from "../scene/garden";
@@ -534,7 +536,7 @@ export class Planting {
 
   /** Where the beds are: `hold` keeps the last ones, as for hedges. */
   beds(site: Garden, built: readonly Rect[], hold = false): MultiPolygon {
-    const key = JSON.stringify([site.plot, site.rear, site.lawn, built]);
+    const key = JSON.stringify([site.plot, site.rear, site.lay.turn, site.lay.garden, site.lawn, built]);
     if (!this.dug || (!hold && this.dug.key !== key)) {
       this.dug?.soil.forEach((g) => g.dispose());
       const beds = gardenBeds(site, built);
@@ -641,7 +643,7 @@ export class Planting {
 
   /** The fields' hedgerows and their trees, and stands of trees further off, so the garden sits in a countryside and not on an empty plain. */
   beyond(garden: Garden, fields: Fields, inStreet: (x: number, y: number) => boolean): THREE.Object3D {
-    const key = JSON.stringify([garden.plot, garden.rear]);
+    const key = JSON.stringify([garden.plot, garden.rear, garden.lay.turn]);
     if (this.yonder?.key !== key) this.yonder = { key, sets: this.sowFields(garden, fields, inStreet) };
     const group = new THREE.Group();
     for (const { geometry, material, matrices, colours } of this.yonder.sets) {
@@ -662,12 +664,14 @@ export class Planting {
     const sets: NonNullable<Planting["yonder"]>["sets"] = [];
     const [cx, cy] = [(plot.minX + plot.maxX) / 2, (plot.minY + plot.maxY) / 2];
     const half = Math.max(plot.maxX - plot.minX, plot.maxY - plot.minY) / 2;
-    const street = { north: { x: 0, y: -1 }, south: { x: 0, y: 1 }, east: { x: -1, y: 0 }, west: { x: 1, y: 0 } }[rear];
+    // The way to the street, and the way the front of the house looks when that's another.
+    const ways = [streetward(garden.lay), ...(garden.lay.turn ? [SIDE_NORMAL[OPPOSITE_SIDE[rear]]] : [])];
     // Across the street they stand further off, clear of where the house is looked at from.
-    const inView = (x: number, y: number) => {
-      const facing = (x - cx) * street.x + (y - cy) * street.y;
-      return facing > 0.2 * Math.hypot(x - cx, y - cy) && facing < half + 44;
-    };
+    const inView = (x: number, y: number) =>
+      ways.some((way) => {
+        const facing = (x - cx) * way.x + (y - cy) * way.y;
+        return facing > 0.2 * Math.hypot(x - cx, y - cy) && facing < half + 44;
+      });
     const spots: THREE.Matrix4[][] = this.farTrees.map(() => []);
     const tree = (i: number, x: number, y: number, s: number) => {
       if (inView(x, y) || inStreet(x, y)) return;

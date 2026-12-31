@@ -4,7 +4,7 @@ import { rearSideOf } from "@/domain/exterior/facing";
 import { facingOn, groundOver, groundRect, groundsOf, placeGround, plotRound, sideOfGround } from "@/domain/exterior/grounds";
 import { analyzeEnvelope, type EnvelopeSide } from "@/domain/geometry/envelope";
 import { roundToPrecision } from "@/domain/geometry/numeric";
-import { SIDE_NORMAL } from "@/domain/geometry/outline";
+import { OPPOSITE_SIDE, SIDE_NORMAL } from "@/domain/geometry/outline";
 import { overlapArea, rectToPolygon } from "@/domain/geometry/polygons";
 import type { Rect } from "@/domain/geometry/vector";
 import type { Ground, GroundKind, Level, NewGround, Point2 } from "@/domain/plan/types";
@@ -179,7 +179,9 @@ export function newGroundAt(level: Level, kind: GroundKind, to: Point2, site?: S
   const env = analyzeEnvelope(level);
   if (!env.ok) return null;
   const side = sideOfGround(level, { position: to });
-  const facing = facingOn(kind, side, rearSideOf(level));
+  // What looks to the street looks to it wherever the house is turned.
+  const street = plotRound(level, site)?.street;
+  const facing = facingOn(kind, side, street ? OPPOSITE_SIDE[street] : rearSideOf(level));
   const { position } = clearOfHouse(level, { kind, ...groundMoved(level, { kind, facing, width, depth }, to, site) }, side);
   const placed = { position, facing, width, depth };
   // As the usual one is made, but here.

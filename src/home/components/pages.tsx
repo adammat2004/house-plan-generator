@@ -280,6 +280,7 @@ const OUTSIDE_TOOLS: Array<[string, string]> = [
   ["More space", "Garages, carports and garden rooms. A garden room can be a studio, a pool house, a summer house or a greenhouse."],
   ["Pool and leisure", "Pools in five shapes, hot tubs, outdoor kitchens, fire pits, and tennis, basketball or putting."],
   ["Garden", "Patios, driveways, pergolas, trees, flower beds, fountains, walls, hedges and gates. Most come in several types: pick one and change its Type. Pull the handles to resize it, or drag it about. The terrace and drive already there can be changed or removed too."],
+  ["Plot", "Turn the house on its plot, slide it, or drag the boundaries. Say which side the street and garden are on. Rooms and everything on the house stay as they are, and paths and drives find the street again."],
   ["Draw it", "Mark a box on a wall, then choose what goes there or ask for it in words."],
 ];
 

@@ -4,10 +4,11 @@ import { OPPOSITE_SIDE, SIDE_NORMAL } from "../geometry/outline";
 import { overlapArea, rectToPolygon } from "../geometry/polygons";
 import type { Rect } from "../geometry/vector";
 import type { Ground, GroundKind, Id, Level, NewGround, Opening, PlanDocument, Point2, Window } from "../plan/types";
-import { gardenPlot, sitePlot, type Site } from "../project/site";
+import type { Site } from "../project/site";
 import { DRIVEWAY_SURFACES, GROUND_LABEL, GROUND_LAYER, GROUND_LIMITS, GROUND_STYLE_LABEL, GROUND_STYLE_SIZE, GROUND_STYLES, isStyledGround, PATIO_SURFACES, POOL_SURROUND, type GroundStyle } from "./catalog";
 import { elementRect } from "./elementRect";
-import { compassSide, rearSideOf, type StreetSide } from "./facing";
+import { compassSide, rearSideOf, streetSide, type StreetSide } from "./facing";
+import { boundsOnPlan, boundsOnPlot, gapsOf, houseSideFacing, layOf, LEAST_GAP, type Gaps, type PlotLay } from "./plotLay";
 
 /**
  * Patios, driveways, detached garages, pools, planting and the rest: the
@@ -87,37 +88,69 @@ const HEDGE = 0.7;
  * size, which reaches out to take in what's in the garden. A driveway may
  * run right to the street, so it only counts sideways and to the back.
  */
-export function plotRound(level: Level, site: Site | undefined): { plot: Rect; given: boolean } | null {
-  const env = analyzeEnvelope(level);
-  if (!env.ok) return null;
-  const rear = rearSideOf(level);
-  const house = env.info.outsideRect;
-  const own = sitePlot(house, rear, site);
-  if (own) return { plot: own, given: true };
-  const plot = gardenPlot(house, rear);
-  const front = OPPOSITE_SIDE[rear];
-  for (const g of groundsOf(level)) {
-    const r = wholeRect(g);
-    // A wall or gate stands on the edge of the plot, and doesn't push it out.
-    const past = (side: EnvelopeSide) => ((side === front && g.kind === "driveway") || GROUND_LAYER[g.kind] === "edge" ? 0 : PAST);
-    plot.minX = Math.min(plot.minX, r.minX - past("west"));
-    plot.maxX = Math.max(plot.maxX, r.maxX + past("east"));
-    plot.minY = Math.min(plot.minY, r.minY - past("south"));
-    plot.maxY = Math.max(plot.maxY, r.maxY + past("north"));
+export function plotRound(level: Level, site: Site | undefined): PlotRound | null {
+  const lay = layOf(level, site);
+  if (!lay) return null;
+  if (!lay.given) {
+    const { plot, rear } = lay;
+    const front = OPPOSITE_SIDE[rear];
+    for (const g of groundsOf(level)) {
+      const r = boundsOnPlot(lay, wholeRect(g));
+      // A drive that ran to the street before the house was turned doesn't push the plot out.
+      if (g.kind === "driveway" && lay.turn) continue;
+      // A wall or gate stands on the edge of the plot, and doesn't push it out.
+      const past = (side: EnvelopeSide) => ((side === front && g.kind === "driveway") || GROUND_LAYER[g.kind] === "edge" ? 0 : PAST);
+      plot.minX = Math.min(plot.minX, r.minX - past("west"));
+      plot.maxX = Math.max(plot.maxX, r.maxX + past("east"));
+      plot.minY = Math.min(plot.minY, r.minY - past("south"));
+      plot.maxY = Math.max(plot.maxY, r.maxY + past("north"));
+    }
+    // Askew, what stands square to the house can't run along the edge.
+    if (lay.turn % 90 === 0) keepToWalls(lay, level);
   }
-  keepToWalls(plot, level);
-  return { plot, given: false };
+  return { plot: boundsOnPlan(lay, lay.plot), given: lay.given, lay, street: houseSideFacing(lay, "front") };
+}
+
+export interface PlotRound {
+  /** The plot on the plan: its bounds, where it lies askew. */
+  plot: Rect;
+  given: boolean;
+  /** How it lies, with the plot in its own directions. */
+  lay: PlotLay;
+  /** The side of the house the street is on, or most nearly. */
+  street: EnvelopeSide;
+}
+
+/** Whether something on the plan stands on the plot, this far in from its edges. */
+export function onPlot({ lay }: PlotRound, r: Rect, inside = 0): boolean {
+  const b = boundsOnPlot(lay, r);
+  return b.minX >= lay.plot.minX + inside && b.maxX <= lay.plot.maxX - inside && b.minY >= lay.plot.minY + inside && b.maxY <= lay.plot.maxY - inside;
+}
+
+/** The least each edge of the plot can stand from the house, for what's in the garden to stay on it. A driveway is laid to wherever the street is, so it doesn't count. */
+export function leastGaps(level: Level, lay: PlotLay): Gaps {
+  const plot = groundsOf(level)
+    .filter((g) => g.kind !== "driveway")
+    .map((g) => ({ r: boundsOnPlot(lay, wholeRect(g)), past: GROUND_LAYER[g.kind] === "edge" ? 0 : PAST }))
+    .reduce((a, { r, past }) => ({ minX: Math.min(a.minX, r.minX - past), maxX: Math.max(a.maxX, r.maxX + past), minY: Math.min(a.minY, r.minY - past), maxY: Math.max(a.maxY, r.maxY + past) }), {
+      minX: lay.house.minX - LEAST_GAP,
+      maxX: lay.house.maxX + LEAST_GAP,
+      minY: lay.house.minY - LEAST_GAP,
+      maxY: lay.house.maxY + LEAST_GAP,
+    });
+  return gapsOf({ ...lay, plot });
 }
 
 /** How near the edge of a made-up plot a wall or gates stand to be on it, m. */
 const ON_EDGE = 4;
 
 /** Walls and gates put along the edge of a made-up plot say where it is: nothing planted inside them later pushes the hedge out in front. */
-function keepToWalls(plot: Rect, level: Level) {
+function keepToWalls(lay: PlotLay, level: Level) {
+  const { plot } = lay;
   const all = groundsOf(level);
-  const walls = all.filter((g) => GROUND_LAYER[g.kind] === "edge").map(groundRect);
+  const walls = all.filter((g) => GROUND_LAYER[g.kind] === "edge").map((g) => boundsOnPlot(lay, groundRect(g)));
   if (!walls.length) return;
-  const rest = all.filter((g) => GROUND_LAYER[g.kind] !== "edge" && g.kind !== "driveway").map((g) => (g.kind === "tree" ? solidRect(g) : wholeRect(g)));
+  const rest = all.filter((g) => GROUND_LAYER[g.kind] !== "edge" && g.kind !== "driveway").map((g) => boundsOnPlot(lay, g.kind === "tree" ? solidRect(g) : wholeRect(g)));
   const [wide, tall] = [walls.filter((r) => r.maxX - r.minX > r.maxY - r.minY), walls.filter((r) => r.maxX - r.minX <= r.maxY - r.minY)];
   const settle = (side: "minX" | "maxX" | "minY" | "maxY", on: Rect[]) => {
     if (!on.length) return;
@@ -198,10 +231,9 @@ export function windowsFaced(level: Level, r: Rect): Array<{ window: Window; gap
 }
 
 /** Where garages open onto the street with nothing of the house in the way: those standing on their own, then those built on. Along the front of the house from the left, and how far out. */
-export function garageFronts(level: Level, except?: Id): Array<{ u0: number; u1: number; v1: number }> {
+export function garageFronts(level: Level, except?: Id, front: EnvelopeSide = OPPOSITE_SIDE[rearSideOf(level)]): Array<{ u0: number; u1: number; v1: number }> {
   const env = analyzeEnvelope(level);
   if (!env.ok) return [];
-  const front = OPPOSITE_SIDE[rearSideOf(level)];
   const frame = sideFrame(front);
   const street = frame.span(env.info.outsideRect).v1;
   const house = { outer: env.info.outsideRing, holes: [] };
@@ -229,14 +261,17 @@ export function placeGround(level: Level, kind: GroundKind, ask: GroundAsk = {})
   const others = groundsOf(level).filter((g) => g.id !== ask.moving);
   const limits = GROUND_LIMITS[kind];
   const width = clamp(ask.width ?? limits.width.default, limits.width);
-  const site = { env: env.info, plot: round.plot, given: round.given, others, rear: rearSideOf(level) };
+  const site: Around = { env: env.info, plot: round.plot, given: round.given, others, rear: rearSideOf(level), round };
   if (kind === "patio") return { kind, ...placePatio(level, site, ask, width) };
+  // Garages and drives go by the street, whichever side of the house it's on.
+  const byStreet: Around = { ...site, rear: OPPOSITE_SIDE[round.street] };
+  const asked: GroundAsk = ask.side ? { ...ask, side: streetSide(compassSide(ask.side, site.rear), byStreet.rear) } : ask;
   if (kind === "garage") {
-    const spot = placeGarage(level, site, ask, width);
+    const spot = placeGarage(level, byStreet, asked, width);
     return spot ? { kind, ...spot, roof: "gabled" } : `There's no room${ask.side ? ` at the ${ask.side}` : ""} on the plot for a garage ${width.toFixed(1)} m wide.`;
   }
-  if (kind !== "driveway") return placeThing(level, kind, site, ask);
-  const spot = placeDrive(level, site, ask, width);
+  if (kind !== "driveway") return placeThing(level, kind, byStreet, asked);
+  const spot = placeDrive(level, byStreet, asked, width);
   return spot ? { kind, ...spot } : "There's no room between the house and the street for a driveway.";
 }
 
@@ -246,6 +281,7 @@ interface Around {
   given: boolean;
   others: Ground[];
   rear: EnvelopeSide;
+  round: PlotRound;
 }
 
 function placePatio(level: Level, around: Around, ask: GroundAsk, width: number): Placed {
@@ -294,6 +330,7 @@ function placeGarage(level: Level, around: Around, ask: GroundAsk, width: number
   const fits = (r: Rect) => {
     const s = frame.span(r);
     if (around.given && (s.u0 < p.u0 + HEDGE || s.u1 > p.u1 - HEDGE || s.v0 < p.v0 + HEDGE || s.v1 > p.v1 - HEDGE)) return false;
+    if (around.round.lay.turn % 90 && !onPlot(around.round, r, HEDGE)) return false;
     return overlapArea(rectToPolygon(r), house) < 1e-3 && taken.every((t) => rectOverlap(t, r) < 1e-3);
   };
   // Set back a little from the front of the house, or farther where something's in the way.
@@ -338,7 +375,7 @@ function placeDrive(level: Level, around: Around, ask: GroundAsk, width: number)
   const free = (u0: number, wide: number) => drives.every((d) => d.u1 < u0 + 0.05 || d.u0 > u0 + wide - 0.05);
   if (!ask.side && !ask.at) {
     // To a garage that has none yet: one standing on its own, then one built on.
-    for (const d of garageFronts(level, ask.moving)) {
+    for (const d of garageFronts(level, ask.moving, front)) {
       const wide = clamp(Math.max(ask.width ?? 0, d.u1 - d.u0), GROUND_LIMITS.driveway.width);
       const u0 = (d.u0 + d.u1 - wide) / 2;
       const made = free(u0, wide) ? lane(u0, wide, d.v1) : null;
@@ -449,11 +486,13 @@ function placeThing(level: Level, kind: Thing, around: Around, ask: GroundAsk): 
   const paving = around.others.filter((g) => GROUND_LAYER[g.kind] === "paving").map(groundRect);
   const doors = edge || kind === "pergola" ? [] : doorways(level, around);
   const hanging = [...Object.values(level.elements ?? {}).flatMap((e) => elementRect(level, e) ?? []), ...(ask.avoid ?? [])];
+  const askew = around.round.lay.turn % 90 !== 0;
   const base = { ...(ask.style && ask.style !== GROUND_STYLES[kind][0] ? { style: ask.style } : {}), ...(kind === "garden_room" || kind === "carport" ? { roof: "flat" as const } : {}) };
   const make = (placed: Placed) => ({ kind, ...base, ...placed }) as NewGround;
   const fits = (g: NewGround): boolean => {
     const whole = wholeRect(g as Ground);
     if (around.given && !edge && (whole.minX < around.plot.minX + HEDGE || whole.maxX > around.plot.maxX - HEDGE || whole.minY < around.plot.minY + HEDGE || whole.maxY > around.plot.maxY - HEDGE)) return false;
+    if (askew && !edge && !onPlot(around.round, whole, HEDGE)) return false;
     const solid = groundRect(g);
     return (
       overlapArea(rectToPolygon(solid), house) < 1e-3 &&
@@ -463,7 +502,10 @@ function placeThing(level: Level, kind: Thing, around: Around, ask: GroundAsk): 
       around.others.every((o) => !groundsClash({ ...g, id: "new" } as Ground, o) && (GROUND_LAYER[o.kind] === "paving" || kind === "pergola" || o.kind === "pergola" || rectOverlap(wholeRect(o), solid) < 1e-3 || edge || GROUND_LAYER[o.kind] === "edge"))
     );
   };
-  const sides = ask.side ? [ask.side] : usual.sides;
+  // What goes behind the house goes where the garden is, when that's to one side of it.
+  const { lay } = around.round;
+  const garden = streetSide(houseSideFacing(lay, lay.garden), around.rear);
+  const sides = ask.side ? [ask.side] : usual.sides[0] === "back" && !edge ? [garden, ...usual.sides.filter((s) => s !== garden)] : usual.sides;
   for (const street of sides) {
     const side = compassSide(street, around.rear);
     const frame = sideFrame(side);
@@ -482,7 +524,10 @@ function placeThing(level: Level, kind: Thing, around: Around, ask: GroundAsk): 
         for (const m of [mid + step, mid - step]) {
           const [u0, u1] = [m - wide / 2, m + wide / 2];
           if (u0 < p.u0 - 0.01 || u1 > p.u1 + 0.01 || taken.some((t) => t.v1 > p.v1 - 1 && Math.min(t.u1, u1) - Math.max(t.u0, u0) > 0.05)) continue;
-          return make(groundOver(frame.rect(u0, u1, p.v1 - out, p.v1), kind === "garden_wall" ? side : facing));
+          // On a boundary that runs askew, as near it as it goes.
+          let v1 = p.v1;
+          while (askew && v1 > h.v1 + out && !onPlot(around.round, frame.rect(u0, u1, v1 - out, v1))) v1 -= 0.25;
+          return make(groundOver(frame.rect(u0, u1, v1 - out, v1), kind === "garden_wall" ? side : facing));
         }
       continue;
     }

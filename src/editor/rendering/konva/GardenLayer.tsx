@@ -107,7 +107,8 @@ const FADE = 3;
  * at a hard line: a band along each side of the plot, paper at the edge and
  * clear by FADE inside it. A site's own plot keeps its hedges crisp.
  */
-function GardenFade({ plot, paper }: { plot: Garden["plot"]; paper: string }) {
+function GardenFade({ lay, paper }: { lay: Garden["lay"]; paper: string }) {
+  const { plot, about, turn } = lay;
   return (
     <Shape
       name="garden-fade"
@@ -122,6 +123,12 @@ function GardenFade({ plot, paper }: { plot: Garden["plot"]; paper: string }) {
           ctx.setAttr("fillStyle", g);
           ctx.fillRect(...rect);
         };
+        // The plot may lie turned round the house.
+        if (turn) {
+          ctx.translate(about.x, about.y);
+          ctx.rotate((turn * Math.PI) / 180);
+          ctx.translate(-about.x, -about.y);
+        }
         // A little past the plot too, so no sliver of the lawn's anti-aliased edge shows.
         const o = 0.1;
         const [minX, minY, maxX, maxY] = [plot.minX - o, plot.minY - o, plot.maxX + o, plot.maxY + o];
@@ -168,7 +175,7 @@ export const GardenLayer = memo(function GardenLayer({ garden, density, paper }:
       {garden.garages.map((g) => (
         <Outbuilding key={g.id} garage={g} />
       ))}
-      {!garden.fromSite && <GardenFade plot={garden.plot} paper={paper} />}
+      {!garden.fromSite && <GardenFade lay={garden.lay} paper={paper} />}
     </Group>
   );
 });
