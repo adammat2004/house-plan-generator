@@ -95,6 +95,7 @@ test("opening the kitchen up to the living room leaves a kitchen that works", as
   const plan = async () => (await getDoc(page)) as unknown as PlanDocument;
   const before = await plan();
   await ask(page, "make the floor plan more open plan");
+  await page.getByTestId("assistant-accept").click();
   const after = await plan();
   const [ground] = after.levels;
   expect(Object.keys(ground.rooms)).toHaveLength(Object.keys(before.levels[0].rooms).length - 1);
