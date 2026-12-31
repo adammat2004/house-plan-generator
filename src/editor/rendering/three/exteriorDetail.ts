@@ -72,7 +72,7 @@ export function dressWall(out: Details, box: Box, dressing: Dressing, atWindow: 
     const top = box.z0 + box.height;
     out.box(dressing.sill, box.length + 0.12, 0.055, 0.17, place(0, top + 0.006, face - 0.03));
   }
-  if (box.kind === "lintel" && dressing.lintel && box.height > 0.12) {
+  if (box.kind === "lintel" && !box.plain && dressing.lintel && box.height > 0.12) {
     const { material, size, upright } = dressing.lintel;
     const h = Math.min(0.215, box.height);
     const [w, d] = [box.length + 0.2, 0.03];

@@ -2,7 +2,7 @@
 
 import { useRef, useState, type ReactNode } from "react";
 import { extensionParts, extensionWallIds, openWingsOf } from "@/domain/exterior/extensions";
-import { ELEMENT_LABEL, EXTERIOR_FINISH_LABEL, GROUND_LABEL, GROUND_SURFACE_LABEL, SECTION_ROOF_LABEL, WINDOW_STYLE_LABEL, WINDOW_STYLES } from "@/domain/exterior/catalog";
+import { ELEMENT_LABEL, EXTERIOR_FINISH_LABEL, GROUND_LABEL, GROUND_SURFACE_LABEL, inRoof, SECTION_ROOF_LABEL, WINDOW_STYLE_LABEL, WINDOW_STYLES } from "@/domain/exterior/catalog";
 import { groundsOf, groundStyleName, groundSurface } from "@/domain/exterior/grounds";
 import { LIMITS } from "@/domain/plan/defaults";
 import { describeEntity } from "@/domain/commands";
@@ -16,7 +16,7 @@ import { ElementSettings, WallExterior } from "../inspector/ExteriorSection";
 import { usePhoneLayout } from "../shell/phone";
 import { ExteriorLook } from "../present/ExteriorLook";
 import { OpeningInspector } from "../inspector/OpeningInspector";
-import { addExtensionOutside, addGround, addOpeningOutside, addStorey, dormerShowsAt, drawnGrounds, pickElement, pickExtension, pickGround, pickWall, pickWing, removeStorey } from "./outsideParts";
+import { addExtensionOutside, addGround, addOpeningOutside, addStorey, showsOnRoof, drawnGrounds, pickElement, pickExtension, pickGround, pickWall, pickWing, removeStorey } from "./outsideParts";
 import { setDrawing, useDrawing } from "./drawOnHouse";
 import { OutsideArt } from "./outsideArt";
 import { placeAt, placeOver, placingStore, startPlacing, stopPlacing, usePlacing, type AddKind } from "./placing";
@@ -194,10 +194,14 @@ const TILES: Record<Group, readonly Tile[]> = {
   house: [
     { kind: "window", label: "Window" },
     { kind: "door", label: "Door" },
+    { kind: "glass_doors", label: "Glass doors" },
+    { kind: "glass_wall", label: "Glass wall" },
     { kind: "balcony", label: ELEMENT_LABEL.balcony },
     { kind: "porch", label: ELEMENT_LABEL.porch },
     { kind: "dormer", label: ELEMENT_LABEL.dormer },
     { kind: "chimney", label: ELEMENT_LABEL.chimney },
+    { kind: "rooflight", label: ELEMENT_LABEL.rooflight },
+    { kind: "solar", label: ELEMENT_LABEL.solar },
   ],
   rooms: [{ kind: "extension", label: "Extension" }, ground("garage"), ground("carport"), ground("garden_room")],
   garden: [ground("patio"), ground("driveway"), ground("pergola"), ground("tree"), ground("flower_bed"), ground("garden_wall"), ground("gates"), ground("fountain")],
@@ -323,7 +327,7 @@ function OutsideList({ plan }: { plan: PlanDocument }) {
                             data-testid="outside-element"
                           >
                             <span>{elementName(e)}</span>
-                            <span className="tree-meta">{e.kind === "dormer" && !dormerShowsAt(e) ? "Not showing" : "roof" in e ? (e.roof === "gabled" ? "Gabled" : "Flat") : `${e.width.toFixed(1)} m`}</span>
+                            <span className="tree-meta">{inRoof(e.kind) && !showsOnRoof(e.kind, e) ? "Not showing" : "roof" in e ? (e.roof === "gabled" ? "Gabled" : "Flat") : `${e.width.toFixed(1)} m`}</span>
                           </button>
                         </li>
                       ))}

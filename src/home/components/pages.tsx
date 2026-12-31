@@ -268,14 +268,18 @@ const PLAN_STEPS: Array<[string, string]> = [
 ];
 
 const OUTSIDE_TOOLS: Array<[string, string]> = [
-  ["Add something", "Pick it, and the walls that can take it glow. Click one to put it there. You can also drag it onto the house, or have a spot chosen for you."],
+  ["Add something", "The bar has four groups: On the house, More space, Garden, and Pool and leisure. Pick something, and the places that can take it glow. Click one to put it there. You can also drag it onto the house, or have a spot chosen for you."],
   ["Change something", "Click it on the house. Its settings show on the right, with nothing else in the way. Drag it to move it."],
   ["Look round", "The arrows beside the house turn it. Front, Back and Above go straight there. Or drag to turn it yourself. Day shows it in daylight."],
   ["Storeys", "Plus adds a floor on top with its rooms, stairs and windows. Minus takes it off."],
   ["Extension", "Pull its handles to resize it, or drag it to another wall. It can have its own roof and walls. Whatever it hides comes back when you move or remove it."],
-  ["Dormer", "Goes in a hipped or gabled roof, above a wall the roof slopes down to."],
+  ["Porch", "Choose plain posts, columns, a canopy, or a grand portico as tall as the house."],
+  ["Windows and glass", "Windows can be square, arched or round, with five ways to divide the glass. A glass wall goes from floor to ceiling, and glass doors open a room to the garden."],
+  ["In the roof", "Dormers go in a hipped or gabled roof, above a wall the roof slopes down to. Solar panels and rooflights go in any roof."],
   ["Balcony", "Goes upstairs, off a bedroom where there is one, with glass doors. Take it away and the window comes back."],
-  ["Garden", "Patios, driveways and garages. Pull their handles to resize them, or drag them about. The terrace and drive already there can be changed or removed too."],
+  ["More space", "Garages, carports and garden rooms. A garden room can be a studio, a pool house, a summer house or a greenhouse."],
+  ["Pool and leisure", "Pools in five shapes, hot tubs, outdoor kitchens, fire pits, and tennis, basketball or putting."],
+  ["Garden", "Patios, driveways, pergolas, trees, flower beds, fountains, walls, hedges and gates. Most come in several types: pick one and change its Type. Pull the handles to resize it, or drag it about. The terrace and drive already there can be changed or removed too."],
   ["Draw it", "Mark a box on a wall, then choose what goes there or ask for it in words."],
 ];
 

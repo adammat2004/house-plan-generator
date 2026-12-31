@@ -3,12 +3,12 @@ import { pointAtParam, type WallAxis } from "@/domain/geometry/walls";
 import { elementRect } from "@/domain/exterior/elementRect";
 import { rectOverlap } from "@/domain/exterior/grounds";
 import type { Rect } from "@/domain/geometry/vector";
-import type { Balcony, Chimney, Dormer, Level, Point2, Porch } from "@/domain/plan/types";
+import type { Balcony, Chimney, Dormer, Level, Point2, Porch, Rooflight, Solar } from "@/domain/plan/types";
 import type { Box } from "./houseModel";
 import { roofHeight, type RoofPiece } from "./roofModel";
 
 /**
- * Porches, chimneys, dormers and balconies as plain 3D data: boxes and small roof
+ * Porches, chimneys, dormers, balconies, solar panels and rooflights as plain 3D data: boxes and small roof
  * pieces, placed from the wall each one stands against and the roof it
  * meets. World metres, plan x and y, z up. No WebGL here.
  */
@@ -39,6 +39,7 @@ export const balconyRects = (levels: readonly Level[]): Rect[] => levels.flatMap
 const POST = 0.12;
 const PORCH_FLOOR = 0.15;
 const PORCH_PITCH = Math.tan((35 * Math.PI) / 180);
+const PEDIMENT = Math.tan((24 * Math.PI) / 180);
 const DORMER_PITCH = Math.tan((40 * Math.PI) / 180);
 /** A dormer's front stands this far in from the wall's outside face. */
 const DORMER_SETBACK = 0.3;
@@ -77,7 +78,8 @@ export function elementGeometry(level: Level, context: ElementContext): ElementG
     if (element.kind === "porch") porch(element, frame, context, out);
     else if (element.kind === "chimney") chimney(element, frame, context, out);
     else if (element.kind === "balcony") balcony(element, frame, context, out);
-    else dormer(element, frame, context, out);
+    else if (element.kind === "dormer") dormer(element, frame, context, out);
+    else inRoof(element, frame, context, out);
     // Tagged, so the 3D view can pick and move each one as a whole.
     for (let i = boxes; i < out.boxes.length; i++) out.boxes[i].elementId = element.id;
     for (let i = roofs; i < out.roofs.length; i++) out.roofs[i].elementId = element.id;
@@ -128,13 +130,21 @@ function sideEaves(f: WallFrame) {
 }
 
 function porch(p: Porch, f: WallFrame, c: ElementContext, out: ElementGeometry) {
+  if (p.style === "canopy") return canopy(p, f, c, out);
+  if (p.style === "portico") return portico(p, f, c, out);
   const wallTop = c.z + f.axis.wall.height;
   const s0 = p.offset;
   const s1 = p.offset + p.width;
   const top = c.z + Math.min(2.5, Math.max(2.2, f.axis.wall.height - 0.1));
   out.boxes.push(box(f, "deck", s0, s1, 0, p.depth, c.z, c.z + PORCH_FLOOR));
-  for (const s of [s0 + 0.08, s1 - 0.08 - POST]) out.boxes.push(box(f, "trim", s, s + POST, p.depth - 0.08 - POST, p.depth - 0.08, c.z + PORCH_FLOOR, top - 0.2));
-  out.boxes.push(box(f, "trim", s0, s1, p.depth - 0.2, p.depth, top - 0.2, top));
+  if (p.style === "columns") {
+    const across = 0.26;
+    for (const s of spread(s0 + 0.06 + across / 2, s1 - 0.06 - across / 2, 2.6)) column(f, out, s, p.depth - 0.06 - across / 2, across, c.z + PORCH_FLOOR, top - 0.26);
+    out.boxes.push(box(f, "cladding", s0, s1, 0, p.depth, top - 0.26, top, { finish: STUCCO }));
+  } else {
+    for (const s of spread(s0 + 0.08 + POST / 2, s1 - 0.08 - POST / 2, 3.4)) out.boxes.push(box(f, "trim", s - POST / 2, s + POST / 2, p.depth - 0.08 - POST, p.depth - 0.08, c.z + PORCH_FLOOR, top - 0.2));
+    out.boxes.push(box(f, "trim", s0, s1, p.depth - 0.2, p.depth, top - 0.2, top));
+  }
   const under = rectOf(f, s0, s1, 0, p.depth);
   if (p.roof === "gabled" && !c.balconies?.some((r) => rectOverlap(r, under) > 1e-3)) {
     // A ridge running out from the wall, kept under the floor above's windows.
@@ -147,6 +157,62 @@ function porch(p: Porch, f: WallFrame, c: ElementContext, out: ElementGeometry) 
     }
   }
   out.boxes.push(box(f, "roof", s0 - 0.1, s1 + 0.1, 0, p.depth + 0.1, top, top + 0.15));
+}
+
+/** Smooth painted plaster, as columns and what they carry are finished whatever the walls are. */
+const STUCCO = { exterior: "white_render" } as const;
+
+/** Places from one end to the other, both included, no more than `gap` apart. */
+const spread = (from: number, to: number, gap: number) => {
+  const n = Math.max(1, Math.ceil((to - from) / gap));
+  return Array.from({ length: n + 1 }, (_, i) => from + ((to - from) * i) / n);
+};
+
+/** A round column on a square base, with a square block for its head; `s` along the wall and `d` out from it at its middle. */
+function column(f: WallFrame, out: ElementGeometry, s: number, d: number, across: number, z0: number, z1: number) {
+  const r = across / 2;
+  const block = across * 0.35;
+  const put = (half: number, from: number, to: number, extra: Partial<Box> = {}) => out.boxes.push(box(f, "cladding", s - half, s + half, d - half, d + half, from, to, { finish: STUCCO, ...extra }));
+  put(r * 1.25, z0, z0 + block);
+  put(r * 1.12, z0 + block, z0 + block * 1.45, { round: 0.95 });
+  put(r, z0 + block * 1.45, z1 - block, { round: 0.86 });
+  put(r * 1.08, z1 - block, z1 - block * 0.6, { round: 1 });
+  put(r * 1.25, z1 - block * 0.6, z1);
+}
+
+/** A flat canopy standing out from the wall with nothing under it, and a broad step. */
+function canopy(p: Porch, f: WallFrame, c: ElementContext, out: ElementGeometry) {
+  const [s0, s1] = [p.offset, p.offset + p.width];
+  const top = c.z + Math.min(2.62, Math.max(2.3, f.axis.wall.height));
+  out.boxes.push(box(f, "deck", s0, s1, 0, p.depth, c.z, c.z + PORCH_FLOOR), box(f, "trim", s0, s1, 0, p.depth, top - 0.16, top), box(f, "timber", s0 + 0.05, s1 - 0.05, 0, p.depth - 0.05, top - 0.18, top - 0.16));
+}
+
+/** Columns the full height of the house under a pediment that runs back into its roof. */
+function portico(p: Porch, f: WallFrame, c: ElementContext, out: ElementGeometry) {
+  const [s0, s1] = [p.offset, p.offset + p.width];
+  const mid = (s0 + s1) / 2;
+  // As high as the eaves over it; under a flat roof, as the walls.
+  const top = Math.max(c.z + 2.4, roofAt(c.roofs, f.at(mid, -0.05)) ?? c.wallsTop);
+  const beam = Math.min(0.5, (top - c.z) * 0.12);
+  const across = Math.min(0.5, Math.max(0.28, (top - c.z) * 0.085));
+  // Two broad steps up to it.
+  out.boxes.push(box(f, "deck", s0 - 0.3, s1 + 0.3, 0, p.depth + 0.3, c.z, c.z + PORCH_FLOOR / 2), box(f, "deck", s0, s1, 0, p.depth, c.z, c.z + PORCH_FLOOR));
+  const inset = 0.1 + across * 0.62;
+  for (const s of spread(s0 + inset, s1 - inset, 2.4)) column(f, out, s, p.depth - inset, across, c.z + PORCH_FLOOR, top - beam);
+  // Half in the wall at the back, where the beam comes home.
+  for (const s of [s0 + inset, s1 - inset]) out.boxes.push(box(f, "cladding", s - across / 2, s + across / 2, 0, 0.1, c.z + PORCH_FLOOR, top - beam, { finish: STUCCO }));
+  out.boxes.push(box(f, "cladding", s0, s1, 0, p.depth, top - beam, top, { finish: STUCCO }));
+  if (p.roof === "flat") {
+    out.boxes.push(box(f, "cladding", s0 - 0.12, s1 + 0.12, 0, p.depth + 0.12, top, top + 0.16, { finish: STUCCO }));
+    return;
+  }
+  const slope = PEDIMENT;
+  const ridge = top + 0.12 + slope * (p.width / 2 + 0.15);
+  let back = 0;
+  if (c.roofs.length) while (back > -8 && (roofAt(c.roofs, f.at(mid, back)) ?? -Infinity) < ridge) back -= 0.1;
+  // Where the roof behind never gets that high it stops at the wall.
+  if (back <= -8) back = 0;
+  out.roofs.push({ rect: rectOf(f, s0 - 0.15, s1 + 0.15, back, p.depth + 0.2), z0: top, skirt: 0.12, slope, eaves: sideEaves(f), gable: true, finish: STUCCO });
 }
 
 /** A slab level with the floor inside, a balustrade on its three open sides, and brackets or posts to hold it up. */
@@ -229,6 +295,78 @@ function dormerBase(dm: { offset: number; width: number }, f: WallFrame, c: Pick
   const further = roofAt(c.roofs, f.at(mid, -DORMER_SETBACK - 0.5));
   if (base === null || further === null || further - base < 0.1 || base > c.z + f.axis.wall.height + 1.2) return null;
   return base;
+}
+
+/** How far in from the wall's face what lies in the roof starts, m, and how proud of the roof it is. */
+const IN_ROOF = 0.55;
+
+/** The slope something lies on above a wall: how high the roof is in from the face, its pitch, and how far up it there's roof to lie on. */
+function slopeOver(at: { offset: number; width: number }, f: WallFrame, c: Pick<ElementContext, "roofs">): { z: number; pitch: number; room: number } | null {
+  const mid = at.offset + at.width / 2;
+  const [low, high] = [roofAt(c.roofs, f.at(mid, -IN_ROOF)), roofAt(c.roofs, f.at(mid, -IN_ROOF - 0.4))];
+  if (low === null || high === null || high - low < 0.02) return null;
+  const rise = (high - low) / 0.4;
+  let run = 0;
+  // Up to the ridge, or where a hip or a valley cuts in at either end.
+  const on = (s: number, d: number) => Math.abs((roofAt(c.roofs, f.at(s, -IN_ROOF - d)) ?? Infinity) - (low + rise * d)) < 0.06;
+  while (run < 12 && on(at.offset, run + 0.1) && on(at.offset + at.width, run + 0.1)) run += 0.1;
+  return { z: low, pitch: Math.atan(rise), room: run / Math.cos(Math.atan(rise)) };
+}
+
+/** Whether solar panels or a rooflight here would show: the roof slopes up from this wall, and there's room before it turns. */
+export function inRoofFits(level: Level, roofs: readonly RoofPiece[], at: { wallId: string; offset: number; width: number }, least: number): boolean {
+  const axis = deriveLevelGeometry(level).axes.get(at.wallId);
+  const slope = axis && axis.wall.role === "external" ? slopeOver(at, wallFrame(axis), { roofs }) : null;
+  return !!slope && slope.room >= least - 0.05;
+}
+
+/** One solar panel, m, and the gap between two. */
+const PANEL = { across: 1.05, up: 1.75, gap: 0.03 };
+
+/** Solar panels in rows, or a rooflight, lying in the slope above a wall, or standing on a flat roof. */
+function inRoof(e: Solar | Rooflight, f: WallFrame, c: ElementContext, out: ElementGeometry) {
+  const slope = slopeOver(e, f, c);
+  const flat = !slope && !c.roofs.length && c.flatTop !== null;
+  if (!slope && !flat) return;
+  // On a flat roof panels are tipped up on frames, and a rooflight stands on a kerb.
+  const pitch = slope ? slope.pitch : e.kind === "solar" ? 0.2 : 0;
+  const base = slope ? slope.z : c.flatTop! - (e.kind === "solar" ? 0.12 : 0.18);
+  const depth = slope ? Math.min(e.depth, slope.room) : e.depth;
+  const start = slope ? IN_ROOF : 1;
+  /** A piece lying on the slope: `u0`–`u1` up it, `h0`–`h1` out from it. */
+  const lay = (kind: Kind, a0: number, a1: number, u0: number, u1: number, h0: number, h1: number, back = 0) => {
+    const [u, h] = [(u0 + u1) / 2, (h0 + h1) / 2];
+    const run = start + back + u * Math.cos(pitch) - h * Math.sin(pitch);
+    const z = base + u * Math.sin(pitch) + h * Math.cos(pitch);
+    out.boxes.push({ kind, center: f.at((a0 + a1) / 2, -run), length: a1 - a0, depth: u1 - u0, z0: z - (h1 - h0) / 2, height: h1 - h0, angle: f.angle, ...(pitch ? { tilt: pitch } : {}) });
+  };
+  // Panels keep a little clear of whatever is beside them.
+  const clear = e.kind === "solar" ? 0.1 : 0;
+  const [s0, s1] = [e.offset + clear, e.offset + e.width - clear];
+  if (e.kind === "solar") {
+    const cols = Math.max(1, Math.floor((s1 - s0 + PANEL.gap + 1e-6) / (PANEL.across + PANEL.gap)));
+    // On a flat roof each row is tipped up on its own, clear of the shadow of the one in front.
+    const between = slope ? PANEL.gap : 0.45;
+    const rows = Math.max(1, Math.floor((depth + PANEL.gap + 1e-6) / (PANEL.up + PANEL.gap)));
+    const [across, up] = [(s1 - s0 - (cols - 1) * PANEL.gap) / cols, Math.min(PANEL.up, (depth - (rows - 1) * PANEL.gap) / rows)];
+    if (up < 0.8) return;
+    for (let r = 0; r < rows; r++)
+      for (let k = 0; k < cols; k++) {
+        const [s, u, back] = [s0 + k * (across + PANEL.gap), slope ? r * (up + between) : 0, slope ? 0 : r * (up + between)];
+        lay("solar", s, s + across, u, u + up, 0.06, 0.1, back);
+      }
+    return;
+  }
+  if (depth < 0.4) return;
+  const edge = 0.07;
+  const kerb = slope ? 0.1 : 0.34;
+  lay("frame", s0, s1, 0, edge, -0.05, kerb);
+  lay("frame", s0, s1, depth - edge, depth, -0.05, kerb);
+  lay("frame", s0, s0 + edge, edge, depth - edge, -0.05, kerb);
+  lay("frame", s1 - edge, s1, edge, depth - edge, -0.05, kerb);
+  // A wide one is several side by side.
+  for (const s of spread(s0, s1, 1.2).slice(1, -1)) lay("frame", s - 0.03, s + 0.03, edge, depth - edge, -0.05, kerb);
+  lay("skylight", s0 + edge, s1 - edge, edge, depth - edge, kerb - 0.05, kerb - 0.03);
 }
 
 /** Whether a dormer here would be drawn: false on a gable end, under a flat roof, or where a wall above covers the eave. */

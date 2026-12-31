@@ -13,6 +13,7 @@ import { levelKeepOut, staircasePlan } from "@/domain/geometry/stairs";
 import { levelIndex } from "@/domain/plan/levels";
 import { roomEdgeHandles } from "@/domain/design/analysis";
 import { furnitureRect } from "@/domain/furniture/geometry";
+import { inRoof } from "@/domain/exterior/catalog";
 import { groundRect } from "@/domain/exterior/grounds";
 import type { Level, Point2 } from "@/domain/plan/types";
 import { useActiveLevel, useDocumentState, useProjectState, useSessionState } from "../../state/editor";
@@ -233,7 +234,7 @@ function ElementShapes({ level }: { level: Level }) {
         o.kind === "chimney" ? (
           <Poly key={o.id} rings={[o.ring]} fill={T.wallFill} stroke={T.wallFill} strokeWidth={1} />
         ) : (
-          <Poly key={o.id} rings={[o.ring]} stroke={o.kind === "dormer" ? T.siteOutline : S.siteOutline} strokeWidth={1.2} dash={o.kind === "dormer" ? [3, 3] : [6, 4]} />
+          <Poly key={o.id} rings={[o.ring]} stroke={inRoof(o.kind) ? T.siteOutline : S.siteOutline} strokeWidth={1.2} dash={inRoof(o.kind) ? [3, 3] : [6, 4]} />
         ),
       )}
     </Group>

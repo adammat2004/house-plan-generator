@@ -89,9 +89,10 @@ Home and editor share them. Keep every `data-testid` when replacing markup.
 - **Layout's pages** are a row under the bar, in Layout only: **Plot** (the plot, and which side the garden is), **Rooms** (what the house needs), **Layouts** (side by side) and **Floor plan** (one plan, every part of it editable). In code they are still map, requirements, explore and refine, and Finish is review.
 - **Views** belong to their place. Inside has Plan and 3D. Finish has Plan, 3D, Photos and Drawings. Layout and Outside each have one. Shift+1, 2 and 3 switch the plan, furnished and 3D views.
 - **Outside** is for adding things to the house. The house fills the screen and everything else floats:
-  - **One bar at the bottom** has a tile for each thing that can be added, the number of storeys, a box to say what you want instead, and Draw, Style and List. It's always there.
+  - **One bar at the bottom** has a tile for each thing that can be added, in four groups (On the house, More space, Garden, Pool and leisure) so no more than a dozen show at once, the number of storeys, a box to say what you want instead, and Draw, Style and List. It's always there.
   - **Choosing a tile** turns the house to a side that can take it and makes every wall that can (or the garden) glow. The big line at the top left says what to do. A click puts it there. "Choose a spot for me" and Cancel (or Escape) are under the line. If nothing can take it, the line says why and, where one step would fix it, offers that step.
   - **A panel opens at the right** only for what's picked, or for Style or List, and Close puts it away. Nothing about the rest of the house shows in it.
+  - **One tile, several types.** A pool is one tile. Whether it's oval or freeform is the Type in its panel, and changing it brings that type's usual size. New kinds of thing go in as types before they get a tile.
   - **The corner stack** shows the front, back and above, undoes and redoes, and switches between dusk and day. What was said in the chat opens from the spark in the bar.
   - On a phone the house can be looked at and restyled, not built on.
 - **Home** is the same house at sunset with one box ("Build it") and four ways to start: describe it, use a photo, just the outside, or start from the rooms.

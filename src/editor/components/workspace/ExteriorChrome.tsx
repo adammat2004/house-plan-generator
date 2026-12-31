@@ -12,7 +12,7 @@ import type { CameraMode } from "../../state/stores";
 import { aim, set3d } from "../present/actions";
 import { setDrawing, setSketch, useDrawing, useSketch } from "./drawOnHouse";
 import { commitPart } from "./outsideParts";
-import { ADD_NAME, fixAndPlace, isGardenKind, placeForMe, stopPlacing, usePlacing } from "./placing";
+import { ADD_NAME, fixAndPlace, isGardenKind, isPlural, placeForMe, stopPlacing, usePlacing } from "./placing";
 
 const VIEWS: ReadonlyArray<{ id: CameraMode; label: string }> = [
   { id: "front", label: "Front" },
@@ -100,7 +100,7 @@ export function OutsidePrompt() {
     const garden = isGardenKind(placing);
     return (
       <Prompt
-        title={garden ? "Click in the garden" : "Click the glowing wall"}
+        title={garden ? "Click in the garden" : placing === "solar" || placing === "rooflight" || placing === "dormer" ? "Click the roof" : "Click the glowing wall"}
         problem={!!problem}
         actions={
           <>
@@ -113,7 +113,7 @@ export function OutsidePrompt() {
           </>
         }
       >
-        {problem ?? `Your ${name} ${placing === "gates" ? "go" : "goes"} where you click. You can move ${placing === "gates" ? "them" : "it"} afterwards.`}
+        {problem ?? `Your ${name} ${isPlural(placing) ? "go" : "goes"} where you click. You can move ${isPlural(placing) ? "them" : "it"} afterwards.`}
       </Prompt>
     );
   }

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BALUSTRADES, DRIVEWAY_SURFACES, ELEMENT_LIMITS, ELEMENT_ROOFS, EXTERIOR_FINISHES, GARAGE_ROOFS, GROUND_LIMITS, GROUND_STYLES, PATIO_SURFACES, POOL_SURROUNDS, ROOF_FINISHES, SECTION_ROOF_FORMS, WALL_COLOURS, WINDOW_STYLES } from "../exterior/catalog";
+import { BALUSTRADES, DRIVEWAY_SURFACES, ELEMENT_LIMITS, ELEMENT_ROOFS, PORCH_STYLES, EXTERIOR_FINISHES, GARAGE_ROOFS, GROUND_LIMITS, GROUND_STYLES, PATIO_SURFACES, POOL_SURROUNDS, ROOF_FINISHES, SECTION_ROOF_FORMS, WALL_COLOURS, WINDOW_SHAPES, WINDOW_STYLES } from "../exterior/catalog";
 
 /**
  * Runtime schema for the native PlanDocument format.
@@ -63,6 +63,8 @@ export const windowSchema = z.object({
   shutters: z.boolean().optional(),
   /** A bay: the window stands out from its wall. Outside walls only. */
   bay: z.boolean().optional(),
+  /** Its outline; absent means square. Outside walls only, and not a bay. */
+  shape: z.enum(WINDOW_SHAPES).optional(),
 });
 
 export const openingSchema = z.discriminatedUnion("kind", [doorSchema, windowSchema]);
@@ -214,6 +216,8 @@ export const porchSchema = z.object({
   /** How far it stands out from the wall's outside face. */
   depth: z.number().min(ELEMENT_LIMITS.porch.depth.min).max(ELEMENT_LIMITS.porch.depth.max),
   roof: z.enum(ELEMENT_ROOFS),
+  /** How it's held up; absent means posts. */
+  style: z.enum(PORCH_STYLES).optional(),
 });
 
 /** A chimney stack built against an outside wall, rising clear of the roof. Ground floor only. */
@@ -232,6 +236,17 @@ export const dormerSchema = z.object({
   kind: z.literal("dormer"),
   roof: z.enum(ELEMENT_ROOFS),
 });
+
+const inRoofShape = <K extends "solar" | "rooflight">(kind: K) =>
+  z.object({
+    ...hostedShape,
+    kind: z.literal(kind),
+    /** Up the slope of the roof, above the wall it's hosted on; on a flat roof, in from the edge. */
+    depth: z.number().min(ELEMENT_LIMITS[kind].depth.min).max(ELEMENT_LIMITS[kind].depth.max),
+  });
+/** Solar panels on the roof, and a window lying in it. Top floor only. */
+export const solarSchema = inRoofShape("solar");
+export const rooflightSchema = inRoofShape("rooflight");
 
 /** A balcony: a floor and a balustrade standing out from an outside wall of an upper floor. */
 export const balconySchema = z.object({
@@ -252,7 +267,7 @@ export const balconySchema = z.object({
  * Further kinds (later services such as
  * wiring and pipe runs) join this union.
  */
-export const elementSchema = z.discriminatedUnion("kind", [porchSchema, chimneySchema, dormerSchema, balconySchema]);
+export const elementSchema = z.discriminatedUnion("kind", [porchSchema, chimneySchema, dormerSchema, balconySchema, solarSchema, rooflightSchema]);
 
 const groundShape = <K extends keyof typeof GROUND_LIMITS>(kind: K) => ({
   id: idSchema,

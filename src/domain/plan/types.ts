@@ -1,6 +1,8 @@
 import type { z } from "zod";
 import type { GROUND_SURFACES, StyledGround } from "../exterior/catalog";
 import type {
+  rooflightSchema,
+  solarSchema,
   doorSchema,
   elementSchema,
   porchSchema,
@@ -60,6 +62,9 @@ export type Staircase = z.infer<typeof staircaseSchema>;
 export type StairShape = (typeof STAIR_SHAPES)[number];
 export type ExteriorElement = z.infer<typeof elementSchema>;
 export type ElementKind = ExteriorElement["kind"];
+export type Solar = z.infer<typeof solarSchema>;
+export type Rooflight = z.infer<typeof rooflightSchema>;
+export type PorchStyle = NonNullable<z.infer<typeof porchSchema>["style"]>;
 export type Porch = z.infer<typeof porchSchema>;
 export type Chimney = z.infer<typeof chimneySchema>;
 export type Dormer = z.infer<typeof dormerSchema>;
@@ -76,6 +81,7 @@ export type Extension = z.infer<typeof extensionSchema>;
 export type SectionRoof = z.infer<typeof sectionRoofSchema>;
 export type SectionRoofForm = SectionRoof["form"];
 export type WallFinish = NonNullable<Wall["finish"]>;
+export type WindowShape = NonNullable<Window["shape"]>;
 export type WindowStyle = NonNullable<Window["style"]>;
 export type WallColour = NonNullable<Wall["finishColour"]>;
 /** An element as given to `addElement`: the id is made when absent. */

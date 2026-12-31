@@ -1,4 +1,5 @@
 import { buildBays } from "../three/bayWindow";
+import { GLAZED_DOOR } from "@/domain/exterior/catalog";
 import { extensionParts } from "@/domain/exterior/extensions";
 import { analyzeEnvelope, type EnvelopeSide } from "@/domain/geometry/envelope";
 import type { ElementKind as ElementKindName, Id, Level, PlanDocument, Point2, WallColour, WallFinish as ExteriorFinish, WindowStyle } from "@/domain/plan/types";
@@ -6,7 +7,7 @@ import { buildBuildingModel } from "../three/buildingModel";
 import { groundsGeometry } from "../three/groundsModel";
 import { groundsOf } from "@/domain/exterior/grounds";
 import { balconyRects, elementGeometry } from "../three/exteriorElements";
-import { glazingBars, type Box } from "../three/houseModel";
+import { windowBars, windowOutline, type Box } from "../three/houseModel";
 import { PARAPET, ROOF_SLAB } from "../three/roofSections";
 import type { RoofForm, RoofPiece } from "../three/roofModel";
 
@@ -48,14 +49,16 @@ export interface ElevationOpening extends ElevationRect {
   bars: FaceRect[];
   /** A pair of shutters either side, when it has them. */
   shutters: FaceRect[];
+  /** A window that isn't square: its outline. */
+  outline?: Array<{ u: number; z: number }>;
   /** A garage door: its sections are its bars. */
   garage?: boolean;
-  /** A glass door onto a balcony. */
+  /** Glass doors, onto a balcony or the garden. */
   glazed?: boolean;
 }
 
 /** What a piece of a porch, chimney or dormer is made of, which decides its fill. */
-export type ElementPaint = "deck" | "trim" | "cladding" | "pot" | "glass" | "frame" | "roof";
+export type ElementPaint = "deck" | "trim" | "cladding" | "pot" | "glass" | "frame" | "roof" | "solar";
 
 export interface ElementPiece extends ElevationRect {
   element: ElementKindName | "bay" | "garage";
@@ -159,7 +162,7 @@ function withoutStraights(points: Array<{ u: number; z: number }>): Array<{ u: n
 const FRAME = 0.06;
 
 /** The element pieces an elevation shows, by what they're made of. Shutters are drawn from the windows. */
-const PAINT: Partial<Record<Box["kind"], ElementPaint>> = { deck: "deck", trim: "trim", cladding: "cladding", pot: "pot", glass: "glass", frame: "frame", roof: "roof", balustrade: "frame", timber: "trim", pane: "glass", garage: "trim" };
+const PAINT: Partial<Record<Box["kind"], ElementPaint>> = { deck: "deck", trim: "trim", cladding: "cladding", pot: "pot", glass: "glass", frame: "frame", roof: "roof", balustrade: "frame", timber: "trim", pane: "glass", garage: "trim", solar: "solar", skylight: "glass" };
 
 /** A box seen side on from one side: its extent along the face and up, and its nearest point. */
 function project(box: Box, side: EnvelopeSide): ElevationRect {
@@ -176,6 +179,11 @@ function project(box: Box, side: EnvelopeSide): ElevationRect {
     [-hx, hy],
   ].map(([x, y]) => ({ x: box.center.x + x * c - y * s, y: box.center.y + x * s + y * c }));
   const us = pts.map(view.u);
+  if (box.tilt) {
+    // Lying on a slope: as tall as it climbs.
+    const [tall, middle] = [box.height * Math.cos(box.tilt) + box.depth * Math.sin(Math.abs(box.tilt)), box.z0 + box.height / 2];
+    return { u0: Math.min(...us), u1: Math.max(...us), z0: middle - tall / 2, z1: middle + tall / 2, depth: Math.min(...pts.map(view.d)) };
+  }
   return { u0: Math.min(...us), u1: Math.max(...us), z0: box.z0, z1: box.z0 + box.height, depth: Math.min(...pts.map(view.d)) };
 }
 
@@ -272,15 +280,20 @@ export function buildElevations(plan: PlanDocument, roofForm: RoofForm | undefin
           const rect = { u0: Math.min(p, q), u1: Math.max(p, q), z0: level.elevation + sill, z1: level.elevation + sill + o.height };
           if (o.kind === "door") {
             const seams = o.garage ? [1, 2, 3].map((k) => rect.z0 + (o.height * k) / 4) : [];
-            openings.push({ kind: "door", ...rect, depth: depth - 0.01, bars: seams.map((z) => ({ u0: rect.u0, u1: rect.u1, z0: z - 0.015, z1: z + 0.015 })), shutters: [], ...(o.garage ? { garage: true } : {}), ...(level !== plan.levels[0] ? { glazed: true } : {}) });
+            const glazed = !o.garage && (level !== plan.levels[0] || o.width > GLAZED_DOOR);
+            // Glass doors a metre or so each.
+            const leaves = glazed && o.width > GLAZED_DOOR ? Math.max(2, Math.round(o.width / 0.95)) : 1;
+            const uprights = Array.from({ length: leaves - 1 }, (_, k) => rect.u0 + (o.width * (k + 1)) / leaves);
+            openings.push({ kind: "door", ...rect, depth: depth - 0.01, bars: [...seams.map((z) => ({ u0: rect.u0, u1: rect.u1, z0: z - 0.015, z1: z + 0.015 })), ...uprights.map((u) => ({ u0: u - 0.035, u1: u + 0.035, z0: rect.z0, z1: rect.z1 }))], shutters: [], ...(o.garage ? { garage: true } : {}), ...(glazed ? { glazed: true } : {}) });
             continue;
           }
           const style = o.style ?? "casement";
           // The same bars as in 3D, inside the frame; u runs the same way as s here or the other way, which a symmetric set of bars doesn't mind.
-          const bars = glazingBars(style, rect.u0 + FRAME, rect.u1 - FRAME, rect.z0 + FRAME, rect.z1 - FRAME).map((b) => ({ u0: b.s0, u1: b.s1, z0: b.z0, z1: b.z1 }));
+          const shape = o.bay ? undefined : o.shape;
+          const bars = windowBars(style, shape, rect.u0 + FRAME, rect.u1 - FRAME, rect.z0 + FRAME, rect.z1 - FRAME).map((b) => ({ u0: b.s0, u1: b.s1, z0: b.z0, z1: b.z1 }));
           const leaf = Math.min(o.width / 2, 0.8);
           const shutters = o.shutters && !o.bay ? [{ u0: rect.u0 - 0.06 - leaf, u1: rect.u0 - 0.06, z0: rect.z0, z1: rect.z1 }, { u0: rect.u1 + 0.06, u1: rect.u1 + 0.06 + leaf, z0: rect.z0, z1: rect.z1 }] : [];
-          openings.push({ kind: "window", style, ...rect, depth: depth - 0.01, bars, shutters });
+          openings.push({ kind: "window", style, ...rect, depth: depth - 0.01, bars, shutters, ...(shape ? { outline: windowOutline(shape, rect.u0, rect.u1, rect.z0, rect.z1).map((p) => ({ u: p.s, z: p.z })) } : {}) });
         }
       }
     }

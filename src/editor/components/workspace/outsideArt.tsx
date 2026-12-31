@@ -49,6 +49,33 @@ const ART: Record<AddKind, ReactNode> = {
       <path className="art-new" d="M27 22v-5l5-4 5 4v5z" />
     </>
   ),
+  solar: (
+    <>
+      <House low />
+      <path className="art-new" d="m24 13-6 9h9l5-9zM34 13l5 9h9l-6-9z" />
+      <path className="art-line" d="M21 17.5h22" />
+    </>
+  ),
+  rooflight: (
+    <>
+      <House low />
+      <path className="art-new" d="m27 14-4 8h12l2-8z" />
+    </>
+  ),
+  glass_doors: (
+    <>
+      <House />
+      <path className="art-new" d="M22 24h20v16H22z" />
+      <path className="art-line" d="M28.7 24v16M35.3 24v16" />
+    </>
+  ),
+  glass_wall: (
+    <>
+      <House />
+      <path className="art-new" d="M20 21h24v19H20z" />
+      <path className="art-line" d="M26 21v19M32 21v19M38 21v19" />
+    </>
+  ),
   balcony: (
     <>
       <House />

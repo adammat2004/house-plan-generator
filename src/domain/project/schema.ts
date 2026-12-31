@@ -2,7 +2,7 @@ import { z } from "zod";
 import { DEFAULT_BRIEF, houseBriefSchema, normaliseBrief, type HouseBrief } from "../brief/schema";
 import type { PlanIssue } from "../commands/types";
 import { loadPlanDocument } from "../commands/serialization";
-import { EXTERIOR_FINISHES, GABLE_FACINGS, ROOF_FINISHES, WALL_COLOURS } from "../exterior/catalog";
+import { EXTERIOR_FINISHES, GABLE_FACINGS, ROOF_FINISHES, SECTION_ROOF_FINISHES, WALL_COLOURS } from "../exterior/catalog";
 import { INTERIOR_STYLES } from "../plan/schema";
 import type { Id, PlanDocument } from "../plan/types";
 import { siteSchema, type Site } from "./site";
@@ -69,8 +69,8 @@ export const FRAME_FINISHES = ["black", "white", "oak", "grey", "bronze"] as con
 export const DOOR_COLOURS = ["white", "black", "navy", "green", "red", "yellow", "oak"] as const;
 export { ROOF_FINISHES };
 export const ROOF_FORMS = ["hipped", "gabled", "flat"] as const;
-/** The finishes each roof shape can take: a membrane only lies flat, slate and tile only on a slope. */
-export const ROOF_FINISHES_FOR: Record<(typeof ROOF_FORMS)[number], readonly (typeof ROOF_FINISHES)[number][]> = { flat: ["membrane", "zinc"], hipped: ["slate", "tile", "shingle", "zinc"], gabled: ["slate", "tile", "shingle", "zinc"] };
+/** The finishes each roof shape can take: a membrane or a living roof only lies flat, slate, tile and thatch only on a slope. */
+export const ROOF_FINISHES_FOR: Record<(typeof ROOF_FORMS)[number], readonly (typeof ROOF_FINISHES)[number][]> = { flat: SECTION_ROOF_FINISHES.flat, hipped: SECTION_ROOF_FINISHES.hipped, gabled: SECTION_ROOF_FINISHES.gabled };
 
 /** How rooms are furnished and finished in photo renders. */
 export { INTERIOR_STYLES };
@@ -84,7 +84,7 @@ export const INTERIOR_STYLE_LABEL: Record<InteriorStyle, string> = {
 };
 
 /** The house's architectural style in exterior photo renders. */
-export const EXTERIOR_STYLES = ["contemporary", "farmhouse", "cottage", "craftsman", "scandinavian", "mediterranean", "traditional", "coastal"] as const;
+export const EXTERIOR_STYLES = ["contemporary", "farmhouse", "cottage", "craftsman", "scandinavian", "mediterranean", "traditional", "coastal", "georgian", "barn"] as const;
 export const EXTERIOR_STYLE_LABEL: Record<(typeof EXTERIOR_STYLES)[number], string> = {
   contemporary: "Contemporary",
   farmhouse: "Modern farmhouse",
@@ -94,6 +94,8 @@ export const EXTERIOR_STYLE_LABEL: Record<(typeof EXTERIOR_STYLES)[number], stri
   mediterranean: "Mediterranean",
   traditional: "Traditional brick",
   coastal: "Coastal",
+  georgian: "Georgian",
+  barn: "Barn",
 };
 
 /** Roof pitch in degrees, per pitched form. A flat roof has none. */

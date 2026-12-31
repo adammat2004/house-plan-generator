@@ -1,6 +1,6 @@
 import type { PlanCommand } from "../commands";
 import { floorFor } from "../design/program";
-import { ELEMENT_LABEL, ELEMENT_LIMITS, WINDOW_STYLE_LABEL } from "../exterior/catalog";
+import { ELEMENT_LABEL, ELEMENT_LIMITS, WINDOW_STYLE_LABEL, inRoof } from "../exterior/catalog";
 import { extensionById, extensionParts, extensionSetback, extensionWallIds, wingsOf, type ExtensionParts } from "../exterior/extensions";
 import { compassSide, rearSideOf, type StreetSide } from "../exterior/facing";
 import { furnishRoom } from "../furniture/furnish";
@@ -201,7 +201,7 @@ export function carryExterior(from: PlanDocument, to: PlanDocument, idPrefix: st
       const label = ELEMENT_LABEL[element.kind].toLowerCase();
       const entry = tally.get(element.kind) ?? { label, kept: 0, lost: new Map<string, number>() };
       tally.set(element.kind, entry);
-      const onTop = element.kind === "dormer";
+      const onTop = inRoof(element.kind);
       const target = onTop ? doc.levels.length - 1 : i;
       const why = side
         ? placeElement(level, element, compassSide(side, was), doc, target, compassSide(side, now), run, `${idPrefix}b${step++}-`)
@@ -318,7 +318,7 @@ function placeElement(old: Level, element: ExteriorElement, oldSide: EnvelopeSid
       share = shareAlong(face, door.wallId, door.offset + door.width / 2);
     }
   }
-  const standing = Object.values(level.elements ?? {}).filter((e) => (e.kind === "dormer") === (element.kind === "dormer"));
+  const standing = Object.values(level.elements ?? {}).filter((e) => (inRoof(e.kind)) === (inRoof(element.kind)));
   const taken = (wallId: Id) => [
     ...standing.filter((e) => e.wallId === wallId).map((e) => [e.offset, e.offset + e.width] as const),
     ...(element.kind === "chimney" ? Object.values(level.openings).filter((o) => o.wallId === wallId).map((o) => [o.offset, o.offset + o.width] as const) : []),

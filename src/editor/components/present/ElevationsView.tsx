@@ -53,8 +53,9 @@ function FinishPatterns({ prefix }: { prefix: string }) {
 
 /** A garage door, and the lines between its sections. */
 const GARAGE = "#efede7";
+const SOLAR = "#1f2b45";
 const GARAGE_SEAM = "#b9b6ae";
-const PATTERNED: Partial<Record<Finish, "brick" | "timber" | "stone" | "boards">> = { brick: "brick", painted_brick: "brick", timber: "timber", stone: "stone", weatherboard: "boards" };
+const PATTERNED: Partial<Record<Finish, "brick" | "timber" | "stone" | "boards">> = { brick: "brick", painted_brick: "brick", timber: "timber", stone: "stone", weatherboard: "boards", limestone: "stone", charred_timber: "timber", metal: "timber" };
 
 function ElevationDrawing({ elevation, palette }: { elevation: Elevation; palette: Palette }) {
   const prefix = useId().replace(/:/g, "");
@@ -69,7 +70,7 @@ function ElevationDrawing({ elevation, palette }: { elevation: Elevation; palett
   const piece = (p: ElementPiece, i: number) => {
     const facing = p.finish ?? ((p.element === "dormer" || p.element === "bay") && lightFacing(palette.houseFinish) !== palette.houseFinish ? lightFacing(palette.houseFinish) : undefined);
     const fill =
-      p.paint === "cladding" ? palette.facing(facing) : p.paint === "deck" ? DECK : p.paint === "pot" ? POT : p.paint === "glass" ? GLASS : p.paint === "roof" ? palette.roof : palette.frame;
+      p.paint === "cladding" ? palette.facing(facing) : p.paint === "deck" ? DECK : p.paint === "pot" ? POT : p.paint === "glass" ? GLASS : p.paint === "roof" ? palette.roof : p.paint === "solar" ? SOLAR : palette.frame;
     const finish = p.paint === "cladding" ? (facing ?? palette.houseFinish) : null;
     const pattern = finish && texture(finish);
     return (
@@ -112,7 +113,7 @@ function ElevationDrawing({ elevation, palette }: { elevation: Elevation; palett
             {o.shutters.map((s, j) => (
               <rect key={j} {...rect(s)} fill={palette.door} className="elevation-shutter" />
             ))}
-            <rect {...rect(o)} fill={o.garage ? GARAGE : o.kind === "door" && !o.glazed ? palette.door : GLASS} stroke={palette.frame} strokeWidth={0.06} className={`elevation-${o.kind}`} data-style={o.style} />
+            {o.outline ? <polygon points={o.outline.map((p) => `${x(p.u)},${y(p.z)}`).join(" ")} fill={GLASS} stroke={palette.frame} strokeWidth={0.06} className="elevation-window" data-style={o.style} /> : <rect {...rect(o)} fill={o.garage ? GARAGE : o.kind === "door" && !o.glazed ? palette.door : GLASS} stroke={palette.frame} strokeWidth={0.06} className={`elevation-${o.kind}`} data-style={o.style} />}
             {o.bars.map((b, j) => (
               <rect key={`bar${j}`} {...rect(b)} fill={o.garage ? GARAGE_SEAM : palette.frame} className="elevation-bar" />
             ))}

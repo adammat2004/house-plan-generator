@@ -7,7 +7,7 @@ import { groundLevel, levelOf } from "@/domain/plan/levels";
 import type { Id, PlanDocument, RoomType } from "@/domain/plan/types";
 import type { ExtensionChanges } from "@/domain/commands";
 import { extensionById, extensionParts, extensionReach, extensionSetback, openWingsOf, type ExtensionParts } from "@/domain/exterior/extensions";
-import { ELEMENT_LIMITS, EXTENSION_LIMITS } from "@/domain/exterior/catalog";
+import { ELEMENT_LIMITS, EXTENSION_LIMITS, inRoof } from "@/domain/exterior/catalog";
 import type { Ground as GardenItem, ElementKind, GroundKind, Level, NewGround, Opening } from "@/domain/plan/types";
 import { effectiveRoofPitch } from "@/domain/project/exterior";
 import type { Appearance } from "@/domain/project/schema";
@@ -1155,7 +1155,7 @@ export class HouseViewer {
     if (kind === "extension") return inside && plan ? this.previewExtension(clientX, clientY) : (this.endPreview(), null);
     if (isGround(kind)) return inside && plan ? this.previewGround(kind, clientX, clientY) : (this.endPreview(), null);
     if (isOpeningKind(kind)) return inside && plan ? this.previewOpening(kind, size ?? OPENING_SIZE[kind], clientX, clientY) : (this.endPreview(), null);
-    const level = plan ? (kind === "dormer" ? plan.levels[plan.levels.length - 1] : kind === "balcony" ? this.upperLevelAt(clientX, clientY) : plan.levels[0]) : null;
+    const level = plan ? (inRoof(kind) ? plan.levels[plan.levels.length - 1] : kind === "balcony" ? this.upperLevelAt(clientX, clientY) : plan.levels[0]) : null;
     const width = ELEMENT_LIMITS[kind].width.default;
     const spot = inside && level ? this.spotAt(clientX, clientY, level, kind, width) : null;
     const axis = spot && level ? outsideAxes(level).get(spot.wallId) : undefined;
@@ -1174,7 +1174,9 @@ export class HouseViewer {
           ? [0, ELEMENT_LIMITS.chimney.depth.default, z, wallTop + 1.5]
           : kind === "balcony"
             ? [0, ELEMENT_LIMITS.balcony.depth.default, z - 0.18, z + 1.05]
-            : [-1.6, -0.3, wallTop - 0.2, wallTop + 1.4];
+            : kind === "dormer"
+              ? [-1.6, -0.3, wallTop - 0.2, wallTop + 1.4]
+              : [-0.5 - ELEMENT_LIMITS[kind].depth.default * 0.8, -0.5, wallTop, wallTop + (this.model?.roofs?.length ? 1.6 : 0.6)];
     this.showGhost(axis, spot.offset, width, d0, d1, z0, z1, !!problem);
     return { spot, problem };
   }

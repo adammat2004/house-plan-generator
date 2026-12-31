@@ -2,7 +2,7 @@ import { deriveLevelGeometry } from "@/domain/geometry/derive";
 import { roundToPrecision } from "@/domain/geometry/numeric";
 import type { WallAxis } from "@/domain/geometry/walls";
 import { DOOR_PRESET, WINDOW_PRESET } from "@/domain/plan/defaults";
-import type { ElementKind, Id, Level, Point2 } from "@/domain/plan/types";
+import type { ElementKind, Id, Level, Point2, WindowStyle } from "@/domain/plan/types";
 
 /** What can be put on the outside of the house: a porch, chimney or dormer, or a door or window. */
 export type PartKind = ElementKind | "window" | "door";
@@ -12,6 +12,8 @@ export interface OpeningSize {
   width: number;
   height: number;
   sill: number;
+  /** How a window of this size is divided, where it isn't the usual way. */
+  style?: WindowStyle;
 }
 /** The usual size of a new door or window. */
 export const OPENING_SIZE: Record<"window" | "door", OpeningSize> = {

@@ -1,6 +1,6 @@
 import { DRIVEWAY_SURFACES, EXTERIOR_FINISHES, GARAGE_ROOFS, GROUND_KINDS, GROUND_LABEL, GROUND_LAYER, GROUND_LIMITS, GROUND_STYLES, isStyledGround, PATIO_SURFACES, POOL_SURROUNDS } from "../../exterior/catalog";
 import { elementRect } from "../../exterior/elementRect";
-import { groundsClash, solidRect, groundRect, rectOverlap } from "../../exterior/grounds";
+import { groundsClash, solidRect, rectOverlap } from "../../exterior/grounds";
 import { analyzeEnvelope } from "../../geometry/envelope";
 import { EPS, roundToPrecision } from "../../geometry/numeric";
 import { difference, polygonArea, rectToPolygon } from "../../geometry/polygons";

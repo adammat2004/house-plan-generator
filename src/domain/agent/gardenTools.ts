@@ -1,23 +1,23 @@
 import { z } from "zod";
 import type { GroundChanges, PlanCommand } from "../commands";
-import { BALUSTRADES, DRIVEWAY_SURFACES, ELEMENT_LABEL, elementGroup, ELEMENT_LIMITS, ELEMENT_ROOFS, EXTERIOR_FINISHES, GARAGE_DOUBLE, GARAGE_ROOFS, GROUND_KINDS, GROUND_LABEL, GROUND_LIMITS, GROUND_SURFACE_LABEL, GROUND_SURFACES, PATIO_SURFACES } from "../exterior/catalog";
+import { BALUSTRADES, DRIVEWAY_SURFACES, ELEMENT_LABEL, elementGroup, ELEMENT_LIMITS, ELEMENT_ROOFS, EXTERIOR_FINISHES, GARAGE_DOUBLE, GARAGE_ROOFS, GROUND_KINDS, GROUND_LABEL, GROUND_LIMITS, GROUND_STYLES, GROUND_SURFACE_LABEL, GROUND_SURFACES, isStyledGround, PATIO_SURFACES, POOL_SURROUNDS, PORCH_STYLES, type GroundStyle } from "../exterior/catalog";
 import { balconyChange, balconyCommands, nameBehind, placeBalcony, roomFronts } from "../exterior/balcony";
 import { closeWindowNote } from "../exterior/closeWindows";
 import { compassSide, rearSideOf, streetSide } from "../exterior/facing";
 import { extensionWallIds } from "../exterior/extensions";
-import { balconiesOf, groundsOf, groundSurface, placeGround, resizeGround, sideOfGround } from "../exterior/grounds";
+import { balconiesOf, groundsOf, groundStyle, groundStyleName, groundSurface, placeGround, resizeGround, restyleGround, sideOfGround, styleSize } from "../exterior/grounds";
 import { deriveLevelGeometry } from "../geometry/derive";
 import { analyzeEnvelope } from "../geometry/envelope";
 import { roundToPrecision } from "../geometry/numeric";
 import { storeyName } from "../plan/levels";
-import type { Ground, Id, Level, PlanDocument } from "../plan/types";
+import type { Ground, GroundKind, Id, Level, PlanDocument } from "../plan/types";
 import { withKnockOns } from "./knockOns";
-import { fitOn, floorSchema, m, place, round1, runAll, sideSchema, wallsFacing } from "./exteriorTools";
+import { fitOn, floorSchema, m, place, PORCH_WORDS, round1, runAll, sideSchema, wallsFacing } from "./exteriorTools";
 import type { AgentTool, ToolOutcome } from "./types";
 
 /**
  * The assistant's tools for balconies and for what's in the garden: patios,
- * driveways and garages standing apart from the house. Sides are the plan's,
+ * driveways, garages, pools, garden buildings, planting and the rest. Sides are the plan's,
  * as in the other outside tools; the tools find the place.
  */
 
@@ -103,23 +103,25 @@ const addBalcony = tool({
 
 const updateElement = tool({
   name: "update_exterior_element",
-  description: "Resize, move or restyle a porch, chimney, dormer or balcony by its id. Only give what should change. A width or depth is in metres; roof is for porches and dormers, balustrade for balconies, finish for chimneys.",
+  description: "Resize, move or restyle a porch, chimney, dormer, balcony, solar panels or rooflight by its id. Only give what should change. A width or depth is in metres; roof is for porches and dormers, porchStyle for porches, balustrade for balconies, finish for chimneys.",
   input: z.object({
     elementId: z.string().min(1),
-    widthM: z.number().positive().max(20).optional(),
+    widthM: z.number().positive().max(30).optional(),
     depthM: z.number().positive().max(10).optional(),
     side: sideSchema.optional(),
     place: place.optional(),
     roof: z.enum(ELEMENT_ROOFS).optional(),
+    porchStyle: z.enum(PORCH_STYLES).optional().describe(PORCH_WORDS),
     balustrade: z.enum(BALUSTRADES).optional(),
     finish: z.enum(EXTERIOR_FINISHES).optional(),
   }),
-  run({ document, idPrefix }, { elementId, widthM, depthM, side, place: at, roof, balustrade, finish }) {
+  run({ document, idPrefix }, { elementId, widthM, depthM, side, place: at, roof, porchStyle, balustrade, finish }) {
     const level = document.levels.find((l) => l.elements?.[elementId]);
     const element = level?.elements?.[elementId];
-    if (!level || !element) return fail("not-found", `There is no porch, chimney, dormer or balcony with id "${elementId}".`);
+    if (!level || !element) return fail("not-found", `There is nothing on the house with id "${elementId}".`);
     const label = ELEMENT_LABEL[element.kind].toLowerCase();
     if (roof && element.kind !== "porch" && element.kind !== "dormer") return fail("invalid", `A ${label} has no roof to change.`);
+    if (porchStyle && element.kind !== "porch") return fail("invalid", `A ${label} has no posts to change.`);
     if (balustrade && element.kind !== "balcony") return fail("invalid", "Only balconies have a balustrade.");
     if (finish && element.kind !== "chimney") return fail("invalid", `A ${label} takes the house's finish.`);
     if (depthM !== undefined && element.kind === "dormer") return fail("invalid", "A dormer's depth follows the roof.");
@@ -134,7 +136,7 @@ const updateElement = tool({
       const centre = at === "left" ? width / 2 : at === "right" ? length - width / 2 : at === "centre" || wallId !== element.wallId ? length / 2 : element.offset + element.width / 2;
       const offset = length < width ? null : fitOn(length, width, centre, taken);
       if (offset === null) continue;
-      const changes = { wallId, offset, width, ...(depthM !== undefined ? { depth: depthM } : {}), ...(roof ? { roof } : {}), ...(balustrade ? { balustrade } : {}), ...(finish ? { finish } : {}) };
+      const changes = { wallId, offset, width, ...(depthM !== undefined ? { depth: depthM } : {}), ...(roof ? { roof } : {}), ...(porchStyle ? { style: porchStyle } : {}), ...(balustrade ? { balustrade } : {}), ...(finish ? { finish } : {}) };
       // A balcony's own doors go with it.
       const commands = balconyChange(document, elementId, changes, idPrefix);
       if (typeof commands === "string") {
@@ -157,64 +159,81 @@ const updateElement = tool({
 const groundInput = {
   side: sideSchema.optional(),
   place: place.optional(),
-  widthM: z.number().positive().max(20).optional().describe("Across its front (along the house for a patio)."),
+  widthM: z.number().positive().max(60).optional().describe("Across its front (along the house for a patio, along itself for a wall or hedge)."),
   depthM: z.number().positive().max(40).optional().describe("From front to back."),
   surface: z.enum(GROUND_SURFACES).optional().describe("For a patio or driveway. Tarmac is for driveways and decking for patios."),
-  roof: z.enum(GARAGE_ROOFS).optional().describe("For a garage."),
+  style: z.string().max(20).optional().describe(`Which sort: ${Object.entries(GROUND_STYLES).map(([kind, styles]) => `${kind}: ${styles.join(", ")}`).join("; ")}. The first is the usual one.`),
+  surround: z.enum(POOL_SURROUNDS).optional().describe("What is laid round a pool; none leaves grass up to it."),
+  roof: z.enum(GARAGE_ROOFS).optional().describe("For a garage, garden room or carport."),
   cars: z.number().int().min(1).max(2).optional().describe("For a garage."),
 };
 
-const surfaceProblem = (kind: Ground["kind"], surface: (typeof GROUND_SURFACES)[number] | undefined, roof: unknown): string | null => {
-  if (kind === "garage") return surface ? "A garage has no paving of its own." : null;
-  if (roof) return `A ${kind} has no roof.`;
+const nameOf = (kind: GroundKind) => (kind === "garage" ? "detached garage" : GROUND_LABEL[kind].toLowerCase());
+const ROOFED: readonly GroundKind[] = ["garage", "garden_room", "carport"];
+const WALLED: readonly GroundKind[] = ["garage", "garden_room"];
+/** Why these can't go together, or null. */
+const lookProblem = (kind: GroundKind, { surface, roof, style, surround, finish, cars }: { surface?: (typeof GROUND_SURFACES)[number]; roof?: unknown; style?: string; surround?: unknown; finish?: unknown; cars?: unknown }): string | null => {
+  const name = nameOf(kind);
+  if (style !== undefined && !(isStyledGround(kind) && (GROUND_STYLES[kind] as readonly string[]).includes(style))) return isStyledGround(kind) ? `A ${name} can be ${GROUND_STYLES[kind].join(", ")}.` : `There's only one sort of ${name}.`;
+  if (surround && kind !== "pool") return "Only a pool has something laid round it.";
+  if (roof && !ROOFED.includes(kind)) return `A ${name} has no roof to change.`;
+  if (finish && !WALLED.includes(kind)) return `A ${name} has no walls to face${isStyledGround(kind) ? "; use style instead" : ""}.`;
+  if (cars && kind !== "garage") return `Give the ${name} a width instead of a number of cars.`;
+  if (kind !== "patio" && kind !== "driveway") return surface ? `A ${name} isn't laid in a surface of its own.` : null;
   const can: readonly string[] = kind === "patio" ? PATIO_SURFACES : DRIVEWAY_SURFACES;
   return surface && !can.includes(surface) ? `A ${kind} can be laid in ${can.join(", ")}.` : null;
 };
 const describe = (g: Ground) => `${m(g.width)} × ${m(g.depth)} m`;
-const laidIn = (g: Ground) => (g.kind === "garage" ? `, ${g.roof} roof` : ` in ${GROUND_SURFACE_LABEL[groundSurface(g)!].toLowerCase()}`);
+const laidIn = (g: Ground) => (g.kind === "garage" ? `, ${g.roof} roof` : g.kind === "patio" || g.kind === "driveway" ? ` in ${GROUND_SURFACE_LABEL[groundSurface(g)!].toLowerCase()}` : groundStyleName(g) ? ` (${groundStyleName(g)!.toLowerCase()})` : "");
 
 const addToGarden = tool({
   name: "add_to_garden",
   description:
-    "Add a patio, a driveway or a garage standing apart from the house. Leave out what the user didn't ask for: a patio goes by the garden doors at the back, a driveway runs from the street to the garage or beside the house, and a garage stands beside the house facing the street. A patio or driveway takes the place of the automatic terrace or drive.",
-  input: z.object({ kind: z.enum(GROUND_KINDS), ...groundInput, finish: z.enum(EXTERIOR_FINISHES).optional().describe("A garage's walls, when not the house's own.") }),
-  run({ document, idPrefix, site }, { kind, side, place: at, widthM, depthM, surface, roof, cars, finish }) {
-    const problem = surfaceProblem(kind, surface, roof);
+    "Add something to the garden: a patio, a driveway, a detached garage, a swimming pool, a hot tub, a garden room (also a pool house, summer house or greenhouse), a pergola, a carport, an outdoor kitchen, a fire pit, a fountain, a sports court, a tree, a flower bed, a garden wall (also a fence, railings or hedge) or entrance gates. One call adds one thing. Leave out what the user didn't ask for: the tool finds a sensible place, a pool or patio behind the house, a driveway from the street, gates across the drive. A patio or driveway takes the place of the automatic terrace or drive. A pool here is outdoors.",
+  input: z.object({ kind: z.enum(GROUND_KINDS), ...groundInput, finish: z.enum(EXTERIOR_FINISHES).optional().describe("The walls of a garage or garden room, when not the house's own.") }),
+  run({ document, idPrefix, site }, { kind, side, place: at, widthM, depthM, style, surround, surface, roof, cars, finish }) {
+    const problem = lookProblem(kind, { surface, roof, style, surround, finish, cars });
     if (problem) return fail("invalid", problem);
     const ground = document.levels[0];
-    const width = widthM ?? (kind === "garage" && cars === 2 ? GARAGE_DOUBLE : undefined);
+    const sort = style as GroundStyle | undefined;
+    const usual = sort && styleSize(kind, undefined, sort);
+    const width = widthM ?? (kind === "garage" && cars === 2 ? GARAGE_DOUBLE : usual?.width);
+    const depth = depthM ?? usual?.depth;
     const where = side ? streetSide(side, rearSideOf(ground)) : undefined;
-    const spot = placeGround(ground, kind, { avoid: balconiesOf(document), ...(where ? { side: where } : {}), ...(at ? { at } : {}), ...(width ? { width } : {}), ...(depthM ? { depth: depthM } : {}), ...(site ? { site } : {}) });
+    const spot = placeGround(ground, kind, { avoid: balconiesOf(document), ...(where ? { side: where } : {}), ...(at ? { at } : {}), ...(width ? { width } : {}), ...(depth ? { depth } : {}), ...(site ? { site } : {}) });
     if (typeof spot === "string") return fail("no-space", spot);
     const id = `${idPrefix}${kind}`;
-    const made = { ...spot, id, ...(kind === "garage" ? { ...(roof ? { roof } : {}), ...(finish ? { finish } : {}) } : surface ? { surface } : {}) } as typeof spot;
+    const made = { ...spot, id, ...(sort ? { style: sort } : {}), ...(surround ? { surround } : {}), ...(roof ? { roof } : {}), ...(finish ? { finish } : {}), ...(surface ? { surface } : {}) } as typeof spot;
     const result = runAll(document, [{ type: "addGround", ground: made }], idPrefix);
     if (!result.ok) return result;
     const g = result.document.levels[0].grounds![id];
-    return changed(result.document, `Added a ${describe(g)} ${kind === "garage" ? "detached garage" : kind}${laidIn(g)}.${g.kind === "garage" ? closeWindowNote(ground, g) : ""}`);
+    return changed(result.document, `Added ${kind === "gates" ? `${m(g.width)} m gates` : kind === "tree" ? `a tree, ${m(g.width)} m across` : `a ${describe(g)} ${nameOf(kind)}`}${laidIn(g)} on the ${sideOfGround(result.document.levels[0], g)} side.${WALLED.includes(g.kind) ? closeWindowNote(ground, g) : ""}`);
   },
 });
 
 const updateGardenItem = tool({
   name: "update_garden_item",
-  description: "Resize, move or restyle a patio, driveway or detached garage by its id (listed under garden in the summary). Only give what should change.",
-  input: z.object({ itemId: z.string().min(1), ...groundInput, finish: z.enum([...EXTERIOR_FINISHES, "house"]).optional().describe("A garage's walls.") }),
-  run({ document, idPrefix, site }, { itemId, side, place: at, widthM, depthM, surface, roof, cars, finish }) {
+  description: "Resize, move or restyle anything in the garden (a patio, driveway, pool, garden room, tree, wall and so on) by its id (listed under garden in the summary). Only give what should change.",
+  input: z.object({ itemId: z.string().min(1), ...groundInput, finish: z.enum([...EXTERIOR_FINISHES, "house"]).optional().describe("The walls of a garage or garden room.") }),
+  run({ document, idPrefix, site }, { itemId, side, place: at, widthM, depthM, style, surround, surface, roof, cars, finish }) {
     const ground = document.levels[0];
     const g = ground.grounds?.[itemId];
     if (!g) return fail("not-found", `There is nothing in the garden with id "${itemId}".`);
-    const problem = surfaceProblem(g.kind, surface, roof);
+    const problem = lookProblem(g.kind, { surface, roof, style, surround, finish, cars });
     if (problem) return fail("invalid", problem);
-    const width = widthM ?? (g.kind === "garage" && cars ? (cars === 2 ? GARAGE_DOUBLE : GROUND_LIMITS.garage.width.default) : g.width);
-    const depth = depthM ?? g.depth;
-    const look: GroundChanges = { ...(surface ? { surface } : {}), ...(roof ? { roof } : {}), ...(finish ? { finish: finish === "house" ? null : finish } : {}) };
+    const sort = style as GroundStyle | undefined;
+    // Another sort comes at its own size, unless the user gave one.
+    const usual = sort && sort !== groundStyle(g) ? styleSize(g.kind, groundStyle(g), sort) : undefined;
+    const width = widthM ?? (g.kind === "garage" && cars ? (cars === 2 ? GARAGE_DOUBLE : GROUND_LIMITS.garage.width.default) : (usual?.width ?? g.width));
+    const depth = depthM ?? usual?.depth ?? g.depth;
+    const look: GroundChanges = { ...(sort ? { style: sort } : {}), ...(surround ? { surround } : {}), ...(surface ? { surface } : {}), ...(roof ? { roof } : {}), ...(finish ? { finish: finish === "house" ? null : finish } : {}) };
     let attempts: GroundChanges[];
     if (side || at) {
       const rear = rearSideOf(ground);
       const spot = placeGround(ground, g.kind, { avoid: balconiesOf(document), side: side ? streetSide(side, rear) : streetSide(sideOfGround(ground, g), rear), ...(at ? { at } : {}), width, depth, moving: itemId, ...(site ? { site } : {}) });
       if (typeof spot === "string") return fail("no-space", spot);
       attempts = [{ position: spot.position, facing: spot.facing, width: spot.width, depth: spot.depth }];
-    } else attempts = resizeGround(g, width, depth);
+    } else attempts = usual ? restyleGround(ground, g, { width, depth }) : resizeGround(g, width, depth);
     let why = "";
     for (const changes of attempts) {
       const result = runAll(document, [{ type: "updateGround", groundId: itemId, changes: { ...changes, ...look } }], idPrefix);
@@ -223,8 +242,8 @@ const updateGardenItem = tool({
         continue;
       }
       const now = result.document.levels[0].grounds![itemId];
-      if (JSON.stringify(now) === JSON.stringify(g)) return fail("no-change", `The ${g.kind} is already like that.`);
-      return changed(result.document, `Changed the ${g.kind}: ${describe(now)}${laidIn(now)}.${g.kind === "garage" && (side || at || width > g.width || depth > g.depth) ? closeWindowNote(ground, now) : ""}`);
+      if (JSON.stringify(now) === JSON.stringify(g)) return fail("no-change", `The ${nameOf(g.kind)} is already like that.`);
+      return changed(result.document, `Changed the ${nameOf(g.kind)}: ${describe(now)}${laidIn(now)}.${WALLED.includes(g.kind) && (side || at || width > g.width || depth > g.depth) ? closeWindowNote(ground, now) : ""}`);
     }
     return fail("no-space", why);
   },
@@ -232,7 +251,7 @@ const updateGardenItem = tool({
 
 const removeGardenItem = tool({
   name: "remove_garden_item",
-  description: "Remove a patio, driveway or detached garage by its id, or give kind to take away the automatic terrace (patio) or drive (driveway) the garden comes with.",
+  description: "Remove anything in the garden by its id, or give kind to take away the automatic terrace (patio) or drive (driveway) the garden comes with.",
   input: z.object({ itemId: z.string().min(1).optional(), kind: z.enum(["patio", "driveway"]).optional() }),
   run({ document, idPrefix }, { itemId, kind }) {
     const ground = document.levels[0];
@@ -242,7 +261,7 @@ const removeGardenItem = tool({
       const g = ground.grounds?.[itemId];
       if (!g) return fail("not-found", `There is nothing in the garden with id "${itemId}".`);
       command = { type: "deleteGround", groundId: itemId };
-      what = g.kind;
+      what = nameOf(g.kind);
     } else {
       if (!kind) return fail("invalid", "Give the id of what to remove, or its kind.");
       const same = groundsOf(ground).filter((g) => g.kind === kind);
@@ -259,15 +278,16 @@ const removeGardenItem = tool({
 
 export const gardenTools: AgentTool[] = [withKnockOns(addBalcony), withKnockOns(updateElement), addToGarden, updateGardenItem, removeGardenItem];
 
-/** What the model sees of the garden: patios, driveways and detached garages with their ids. */
+/** What the model sees of the garden: everything in it with its id. */
 export function gardenSummary(level: Level) {
   const items = groundsOf(level).map((g) => ({
     id: g.id,
     kind: g.kind === "garage" ? "detached garage" : g.kind,
+    ...(groundStyle(g) ? { style: groundStyle(g) } : {}),
     side: sideOfGround(level, g),
     widthM: round1(g.width),
     depthM: round1(g.depth),
-    ...(g.kind === "garage" ? { roof: g.roof, walls: g.finish ?? "house" } : { surface: groundSurface(g) }),
+    ...(g.kind === "garage" || g.kind === "garden_room" ? { roof: g.roof, walls: g.finish ?? "house" } : g.kind === "patio" || g.kind === "driveway" ? { surface: groundSurface(g) } : {}),
   }));
   const own = (kind: "patio" | "driveway") => !groundsOf(level).some((g) => g.kind === kind) && !level.bareGarden?.includes(kind);
   const garages = Object.values(level.openings).some((o) => o.kind === "door" && o.garage) || groundsOf(level).some((g) => g.kind === "garage");
