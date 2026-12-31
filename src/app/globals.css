@@ -3996,10 +3996,15 @@ button.action-row:hover:not(:disabled),
 }
 
 .style-choice {
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
+}
+
+[data-testid="furnish-style-choices"] {
+  margin-bottom: 16px;
 }
 
 .style-choice-art {
