@@ -8,7 +8,8 @@ export default defineConfig({
   workers: 1,
   retries: process.env.CI ? 1 : 0,
   reporter: [["list"]],
-  timeout: 60_000,
+  // The 3D workflows take over a minute on GitHub's slower machines, which draw without a graphics card.
+  timeout: 120_000,
   use: {
     baseURL: `http://localhost:${PORT}`,
     trace: "retain-on-failure",

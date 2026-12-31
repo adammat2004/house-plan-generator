@@ -44,6 +44,8 @@ export interface FurnishOptions {
   keepOut?: KeepOut;
   /** A different but still valid arrangement for each number; 0 (the default) is the usual layout. */
   seed?: number;
+  /** Where the kitchen was, so a changed room keeps it at that end. */
+  kitchenNear?: Point2;
 }
 
 /** Where along a wall face an item stands. */
@@ -72,6 +74,7 @@ export class Layout {
   constructor(
     readonly ctx: RoomContext,
     readonly seed = 0,
+    readonly kitchenNear?: Point2,
   ) {}
 
   private varied<T extends Placement>(kind: FurnitureKind, score: (item: T) => number): (item: T) => number {
@@ -158,8 +161,10 @@ function bedroom(l: Layout, primary: boolean) {
   if (!primary && area >= 13) l.add(l.wall("desk", (s) => (l.windowOn(s.edge) ? 2 : 0) + doorPenalty(s, 1)));
 }
 
-function living(l: Layout) {
-  const sofaScore = (s: WallSpot) => doorPenalty(s) - s.offCentre * 0.3 + length(s.edge) * 0.1 + (l.windowOn(s.edge) ? -0.5 : 0);
+/** A sofa, a table and a TV; in an open plan, `awayFrom` the kitchen units. */
+function living(l: Layout, awayFrom: Placement | null = null) {
+  const apart = (s: WallSpot) => (awayFrom ? dist(s.position, awayFrom.position) * 0.6 : 0);
+  const sofaScore = (s: WallSpot) => doorPenalty(s) - s.offCentre * 0.3 + length(s.edge) * 0.1 + (l.windowOn(s.edge) ? -0.5 : 0) + apart(s);
   const sofa = l.wall("sofa_3", sofaScore) ?? l.wall("sofa_2", sofaScore);
   l.add(sofa, "sofa_3");
   if (!sofa) return;
@@ -204,7 +209,7 @@ function plant(l: Layout) {
 
 /** Kitchen units along the best wall, and a fridge at one end. Returns the units. */
 export function kitchenRun(l: Layout): WallSpot | null {
-  const run = l.wallSized("kitchen_run", [4.2, 3.6, 3, 2.4, 1.8, 1.2], (s) => s.width * 1.2 + doorPenalty(s, 2) + (s.flush ? 0.5 : 0));
+  const run = l.wallSized("kitchen_run", [4.2, 3.6, 3, 2.4, 1.8, 1.2], (s) => s.width * 1.2 + doorPenalty(s, 2) + (s.flush ? 0.5 : 0) - (l.kitchenNear ? dist(s.position, l.kitchenNear) * 0.8 : 0));
   l.add(run, "kitchen_run");
   if (run) {
     const ends = [-1, 1].map((side) => {
@@ -234,8 +239,13 @@ export function diningSet(l: Layout, awayFrom: Placement | null) {
   return l.add(set, "dining_set_4");
 }
 
+/** A kitchen and dining room this big is an open plan with a sitting area, m². */
+const OPEN_PLAN_FROM = 27;
+
 function kitchen(l: Layout, dining: boolean) {
   const run = kitchenRun(l);
+  // Big enough to be the living room as well: the far end is for sitting in, and the table goes between.
+  if (dining && l.ctx.area >= OPEN_PLAN_FROM) living(l, run);
   if (dining) diningSet(l, run);
   else if (l.ctx.area >= 15) l.add(islandSpot(l, run));
   if (dining && l.ctx.area >= 26) l.add(islandSpot(l, run));
@@ -286,7 +296,7 @@ function garage(l: Layout) {
 }
 
 const RECIPES: Partial<Record<RoomType, (l: Layout) => void>> = {
-  living,
+  living: (l) => living(l),
   kitchen: (l) => kitchen(l, false),
   kitchen_dining: (l) => kitchen(l, true),
   dining: diningRoom,
@@ -321,7 +331,7 @@ export function furnishRoom(level: Level, roomId: Id, idPrefix: string, options:
   const existing = furnitureInRoom(level, roomId).map((f) => f.id);
   const ctx = roomContext(level, roomId, options.keepExisting ? new Set() : new Set(existing), options.keepOut);
   if (!ctx) return null;
-  const layout = new Layout(ctx, options.seed ?? 0);
+  const layout = new Layout(ctx, options.seed ?? 0, options.kitchenNear);
   RECIPES[room.type]?.(layout);
   return {
     items: layout.placed.map((p, i) => toFurniture(p, `${idPrefix}-f${i + 1}`)),

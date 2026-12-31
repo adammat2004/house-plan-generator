@@ -7,7 +7,8 @@ import type { ToolOutcome } from "@/domain/agent/types";
 import { DEFAULT_BRIEF } from "@/domain/brief/schema";
 import { validateDocument } from "@/domain/commands";
 import type { PlanDocument } from "@/domain/plan/types";
-import { apply, envelope, level, newHouse } from "../helpers";
+import { OUTLINES } from "../fixtures/outlines";
+import { apply, envelope, level, newHouse, newOutlineHouse } from "../helpers";
 
 const registry = createToolRegistry([...builtinTools, ...exteriorTools]);
 let n = 0;
@@ -33,6 +34,38 @@ function house(): PlanDocument {
 }
 
 describe("exterior tools", () => {
+  it("adds, changes and removes an extension by side, place and roof", () => {
+    const added = changed(house(), "add_extension", { side: "north", widthM: 5, depthM: 3, roof: "gabled", place: "left", finish: "stone" });
+    expect(added.summary).toBe("Added a 5.0 × 3.0 m extension on the north side with a gabled roof.");
+    const seen = exteriorSummary(level(added.document)).extensions![0];
+    expect(seen).toMatchObject({ side: "north", widthM: 5, depthM: 3, roof: "gabled" });
+    expect(call(added.document, "update_extension", { extensionId: seen.id, covering: "membrane" })).toMatchObject({ ok: false });
+    const moved = changed(added.document, "update_extension", { extensionId: seen.id, side: "east", depthM: 4, roof: "flat", covering: "zinc" });
+    expect(exteriorSummary(level(moved.document)).extensions![0]).toMatchObject({ id: seen.id, side: "east", depthM: 4, roof: "flat", covering: "zinc" });
+    const gone = changed(moved.document, "remove_extension", { extensionId: seen.id });
+    expect(level(gone.document).extensions).toBeUndefined();
+    expect(Object.keys(level(gone.document).openings).sort()).toEqual(["door", "w1", "w2"]);
+  });
+
+  it("gives a wing its own roof and takes it back", () => {
+    const doc = newOutlineHouse(OUTLINES.L);
+    const [wing] = exteriorSummary(level(doc)).wings!;
+    expect(wing).toEqual({ id: wing.id, reaches: "north", roof: "house" });
+    const own = changed(doc, "set_wing_roof", { wingId: wing.id, roof: "flat", covering: "zinc" });
+    expect(exteriorSummary(level(own.document)).wings).toEqual([{ id: wing.id, reaches: "north", roof: "flat", covering: "zinc" }]);
+    expect(changed(own.document, "set_wing_roof", { wingId: wing.id, roof: "house" }).document.levels[0].wingRoofs).toBeUndefined();
+  });
+
+  it("fills a rectangle drawn on a wall with a window of that size, or a door from the floor", () => {
+    const south = envelope(house()).sides.south;
+    const window = changed(house(), "fill_marked_area", { wallId: south, fromM: 4, toM: 5.5, bottomM: 0.5, topM: 2, what: "window", style: "grid" });
+    expect(Object.values(level(window.document).openings).find((o) => o.offset === 4)).toMatchObject({ kind: "window", width: 1.5, sillHeight: 0.5, height: 1.5, style: "grid" });
+    const door = changed(house(), "fill_marked_area", { wallId: south, fromM: 10, toM: 11, bottomM: 1, topM: 2.2, what: "door" });
+    expect(Object.values(level(door.document).openings).find((o) => o.offset === 10)).toMatchObject({ kind: "door", width: 1, height: 2.2 });
+    // Over the window already there, it's refused.
+    expect(call(house(), "fill_marked_area", { wallId: south, fromM: 2, toM: 3, bottomM: 1, topM: 2, what: "window" }).ok).toBe(false);
+  });
+
   it("faces one side, or one floor, in its own finish", () => {
     let doc = apply(house(), { type: "addLevel" });
     doc = changed(doc, "set_wall_finish", { finish: "brick", floor: 0 }).document;

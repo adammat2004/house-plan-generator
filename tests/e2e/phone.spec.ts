@@ -31,7 +31,7 @@ test("picks rooms and compares layouts on a phone, then sends one to a computer"
   // Rooms: the plan above the list, nothing wider than the screen, counters that work by touch.
   await page.getByTestId("start-rooms").tap();
   await openRoomPicker(page);
-  await expect(page.getByTestId("compact-stepper")).toContainText("Step 2 of 5");
+  await expect(page.getByTestId("step-requirements")).toHaveAttribute("aria-current", "step");
   const preview = (await page.locator(".rooms-preview").boundingBox())!;
   const list = (await page.getByTestId("room-picker").boundingBox())!;
   expect(preview.y + preview.height).toBeLessThanOrEqual(list.y + 1);
@@ -109,4 +109,18 @@ test("turns a damaged link away kindly", async ({ page }) => {
   await page.goto("/start#not-a-real-layout");
   await expect(page.getByTestId("start-failed")).toBeVisible();
   await expect(page.getByTestId("start-rooms")).toBeVisible();
+});
+
+test("Exterior shows the house, with its settings folded into a sheet", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("home-style-traditional_brick").tap();
+  await expect(page.locator("canvas.three-canvas")).toBeVisible();
+  const height = async () => (await page.getByTestId("exterior-panel").boundingBox())!.height;
+  // Folded, it leaves the house nearly the whole screen.
+  expect(await height()).toBeLessThan(100);
+  await page.getByTestId("exterior-sheet-toggle").tap();
+  await expect(page.getByTestId("exterior-sheet-toggle")).toHaveAttribute("aria-expanded", "true");
+  expect(await height()).toBeGreaterThan(200);
+  await page.getByTestId("exterior-sheet-toggle").tap();
+  await expect.poll(height).toBeLessThan(100);
 });

@@ -42,7 +42,7 @@ const EXTERIOR_SWATCH: Record<ExteriorFinish, string> = {
 const WALL_COLOUR_LABEL: Record<WallColour, string> = CATALOG_WALL_COLOUR_LABEL;
 const FRAME_LABEL: Record<FrameFinish, string> = { black: "Black", white: "White", oak: "Oak", grey: "Grey", bronze: "Bronze" };
 const DOOR_LABEL: Record<DoorColour, string> = { white: "White", black: "Black", navy: "Navy", green: "Green", red: "Red", yellow: "Yellow", oak: "Oak" };
-const ROOF_LABEL: Record<RoofFinish, string> = { membrane: "Flat membrane", zinc: "Zinc", slate: "Slate", tile: "Clay tile", shingle: "Shingle" };
+export const ROOF_LABEL: Record<RoofFinish, string> = { membrane: "Flat membrane", zinc: "Zinc", slate: "Slate", tile: "Clay tile", shingle: "Shingle" };
 
 export function Swatches<T extends string>({ label, options, value, names, swatch, onPick, testPrefix }: { label: string; options: readonly T[]; value: T | undefined; names: Record<T, string>; swatch: Record<T, string>; onPick: (v: T) => void; testPrefix: string }) {
   return (

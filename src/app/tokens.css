@@ -42,6 +42,8 @@
   --accent-ink: #245848;
   --accent-soft: #e5efeb;
   --accent-line: #c5dcd4;
+  /* Handles and measurements on what's being resized in 3D: a blue nothing in the scene has. */
+  --handle: #2b7bf3;
   --accent-ring: rgba(47, 111, 94, 0.22);
   --danger: #b8432f;
   --danger-soft: #f6e3df;

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { AXIS, clickAt, createHouse, drawWall, freshEditor, freshHome, getDoc, getProject, type DocShape, openRoomPicker } from "./support";
+import { AXIS, clickAt, createHouse, drawWall, freshEditor, freshHome, getDoc, getProject, type DocShape, openRoomPicker, openDownloads } from "./support";
 
 type Plan = DocShape & { levels: Array<DocShape["levels"][number] & { id: string; name: string; elevation: number }>; staircases?: Record<string, { id: string; fromLevelId: string; toLevelId: string }> };
 
@@ -19,7 +19,10 @@ test.describe("Houses of more than one floor", () => {
     // No stairs tool until there's a floor to go up to.
     await expect(page.getByTestId("tool-stairs")).toHaveCount(0);
 
-    await page.getByTestId("add-floor").click();
+    // Bare, to draw on; a floor usually comes with its rooms.
+    await page.getByTestId("file-menu").click();
+    await page.getByTestId("house-settings").click();
+    await page.getByTestId("inspector-add-empty-floor").click();
     let doc = await plan(page);
     expect(doc.levels).toHaveLength(2);
     expect(doc.levels[1].elevation).toBeCloseTo(2.7, 6);
@@ -56,11 +59,24 @@ test.describe("Houses of more than one floor", () => {
     expect(errors).toEqual([]);
   });
 
+  test("adds a floor with rooms and stairs, and one Undo takes it back", async ({ page }) => {
+    await createHouse(page);
+    await page.getByTestId("add-floor").click();
+    const doc = await plan(page);
+    expect(doc.levels).toHaveLength(2);
+    expect(internal(doc, 1).length).toBeGreaterThan(2);
+    expect(Object.keys(doc.staircases ?? {})).toHaveLength(1);
+    await page.keyboard.press("ControlOrMeta+z");
+    const back = await plan(page);
+    expect(back.levels).toHaveLength(1);
+    expect(back.staircases).toBeUndefined();
+  });
+
   test("names the plan picture after the floor, and takes a floor out again", async ({ page }) => {
     await createHouse(page, { name: "Semi" });
     await page.getByTestId("add-floor").click();
     const download = page.waitForEvent("download");
-    await page.getByTestId("export-menu").click();
+    await openDownloads(page);
     await page.getByTestId("export-png").click();
     expect((await download).suggestedFilename()).toBe("semi-first-floor.png");
 

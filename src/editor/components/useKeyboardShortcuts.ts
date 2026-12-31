@@ -3,12 +3,14 @@
 import { useEffect } from "react";
 import { editor, editorStores } from "../state/editor";
 import { toolController } from "../tools/instance";
-import { STEPS } from "../state/steps";
+import { PLACES } from "../state/steps";
 import type { ToolId } from "../state/stores";
 import { turn } from "@/domain/furniture/geometry";
 import { inRefine } from "../state/stores";
 import { selectionBounds } from "../viewport/anchor";
-import { chooseView, goToStep, selectTool, VIEW_CHOICES } from "./shell/tools";
+import { drawStore, setDrawing, setSketch } from "./workspace/drawOnHouse";
+import { placingStore, stopPlacing } from "./workspace/placing";
+import { chooseView, openPlace, selectTool, VIEW_CHOICES } from "./shell/tools";
 
 const TOOL_KEYS: Record<string, ToolId> = { v: "select", w: "wall", r: "room", d: "door", n: "window", u: "furniture", o: "outline", s: "stairs", e: "erase" };
 /** Arrow keys nudge furniture by this much (m); with Shift, ten times as far. */
@@ -38,6 +40,8 @@ export function deleteSelection() {
     } else editor.dispatch({ type: "deleteWall", wallId: selection.id });
   } else if (selection.kind === "furniture") editor.dispatch({ type: "deleteFurniture", furnitureId: selection.id });
   else if (selection.kind === "element") editor.dispatch({ type: "deleteElement", elementId: selection.id });
+  else if (selection.kind === "extension") editor.dispatch({ type: "deleteExtension", extensionId: selection.id });
+  else if (selection.kind === "ground") editor.dispatch({ type: "deleteGround", groundId: selection.id });
   else if (selection.kind === "stairs") editor.dispatch({ type: "deleteStairs", staircaseId: selection.id });
   else if (selection.kind === "room") editor.notify("info", "Rooms come from their walls. Delete a wall to merge rooms.");
 }
@@ -55,13 +59,15 @@ export function useKeyboardShortcuts() {
       const edits = !editorStores.session.getState().readOnly;
       if (mod && key === "z") {
         e.preventDefault();
-        if (e.shiftKey) editor.redo();
-        else editor.undo();
+        const outside = editorStores.session.getState().mode === "exterior";
+        if (e.shiftKey) void (outside ? editor.redoOutside() : editor.redo());
+        else void (outside ? editor.undoOutside() : editor.undo());
         return;
       }
       if (mod && key === "y" && !isMac) {
         e.preventDefault();
-        editor.redo();
+        if (editorStores.session.getState().mode === "exterior") editor.redoOutside();
+        else editor.redo();
         return;
       }
       const selection = editorStores.session.getState().selection;
@@ -78,7 +84,7 @@ export function useKeyboardShortcuts() {
         const s = editorStores.session.getState();
         if (!e.repeat && (inRefine(s) || s.workspace === "review")) {
           e.preventDefault();
-          chooseView(VIEW_CHOICES[viewIndex].value);
+          chooseView(VIEW_CHOICES[viewIndex]);
         }
         return;
       }
@@ -118,6 +124,15 @@ export function useKeyboardShortcuts() {
         // An option on show goes first: back to the plan as it is.
         if (editorStores.documents.getState().staged) {
           editor.unstage();
+          return;
+        }
+        // Placing something on the outside, or drawing there: stop.
+        if (editorStores.session.getState().mode === "exterior") {
+          if (placingStore.getState().placing) stopPlacing();
+          else if (drawStore.getState().sketch) setSketch(null);
+          else if (drawStore.getState().drawing) setDrawing(false);
+          else if (placingStore.getState().blocked) stopPlacing();
+          else editor.select(null);
           return;
         }
         // Comparing plans: back to the plan.
@@ -161,9 +176,9 @@ export function useKeyboardShortcuts() {
         editor.setPanels({ layersOpen: !layersOpen });
         return;
       }
-      const step = STEPS.find((st) => st.key === key);
-      if (step && !e.repeat) {
-        goToStep(step.id);
+      const place = PLACES.find((p) => p.key === key);
+      if (place && !e.repeat) {
+        openPlace(place.id);
         return;
       }
       if (key === "f" && e.shiftKey) {

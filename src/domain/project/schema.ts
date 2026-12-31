@@ -2,7 +2,7 @@ import { z } from "zod";
 import { DEFAULT_BRIEF, houseBriefSchema, normaliseBrief, type HouseBrief } from "../brief/schema";
 import type { PlanIssue } from "../commands/types";
 import { loadPlanDocument } from "../commands/serialization";
-import { EXTERIOR_FINISHES, GABLE_FACINGS, WALL_COLOURS } from "../exterior/catalog";
+import { EXTERIOR_FINISHES, GABLE_FACINGS, ROOF_FINISHES, WALL_COLOURS } from "../exterior/catalog";
 import { INTERIOR_STYLES } from "../plan/schema";
 import type { Id, PlanDocument } from "../plan/types";
 import { siteSchema, type Site } from "./site";
@@ -67,7 +67,7 @@ export const PROJECT_TYPE_LABEL: Record<ProjectType, string> = { house: "House",
 export { EXTERIOR_FINISHES, GABLE_FACINGS, WALL_COLOURS };
 export const FRAME_FINISHES = ["black", "white", "oak", "grey", "bronze"] as const;
 export const DOOR_COLOURS = ["white", "black", "navy", "green", "red", "yellow", "oak"] as const;
-export const ROOF_FINISHES = ["membrane", "zinc", "slate", "tile", "shingle"] as const;
+export { ROOF_FINISHES };
 export const ROOF_FORMS = ["hipped", "gabled", "flat"] as const;
 /** The finishes each roof shape can take: a membrane only lies flat, slate and tile only on a slope. */
 export const ROOF_FINISHES_FOR: Record<(typeof ROOF_FORMS)[number], readonly (typeof ROOF_FINISHES)[number][]> = { flat: ["membrane", "zinc"], hipped: ["slate", "tile", "shingle", "zinc"], gabled: ["slate", "tile", "shingle", "zinc"] };

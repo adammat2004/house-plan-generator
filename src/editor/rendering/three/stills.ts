@@ -6,16 +6,20 @@ import type { Level, PlanDocument } from "@/domain/plan/types";
 import { effectiveRoofPitch } from "@/domain/project/exterior";
 import type { Appearance } from "@/domain/project/schema";
 import { exteriorAnglePose } from "../scene/exteriorAngles";
-import { aerialCameraPose, exteriorCameraPose, roomCameraPose, spotCameraPose, type CameraPose } from "../scene/roomCamera";
+import { aerialCameraPose, exteriorCameraPose, flightsOf, roomCameraPose, spotCameraPose, type CameraPose } from "../scene/roomCamera";
 import type { StillTarget } from "@/domain/design/renderRequest";
 import { buildBuildingModel, planOf } from "./buildingModel";
 import { ensureFurnitureModels, furnitureModels, furnitureModelsGeneration } from "./furnitureAssets";
 import type { HouseModel } from "./houseModel";
-import { applyLighting, buildHouse, clearGroup, disposeEnvironments, softwareRenderer, TextureCache, type LightTarget } from "./sceneBuilder";
+import { Picture } from "./picture";
+import { applyLighting, buildHouse, clearGroup, disposeEnvironments, disposeSky, softwareRenderer, TextureCache, type LightTarget } from "./sceneBuilder";
+import { clearGlass, InteriorLook, lightGarden, sealWalls } from "./interiorLook";
+import { buildInteriors, roomAround, type RoomInterior } from "./interiorModel";
+import { buildInteriorScene, shutDoorsOf } from "./interiorScene";
 
 /**
  * Still images of any plan from 3D, without the interactive viewer on
- * screen: a room from inside, or the house from the garden. One shared
+ * screen: a room from inside, or the house from the street. One shared
  * off-screen renderer (browsers allow only a handful of WebGL contexts) and
  * a small cache of built scenes, so a board of concept cards stays cheap.
  */
@@ -28,6 +32,8 @@ export interface StillOptions {
   appearance: Appearance;
   /** JPEG quality, 0–1. */
   quality?: number;
+  /** How many samples of a room's light to gather: more is smoother and slower. */
+  samples?: number;
 }
 
 interface Prepared extends LightTarget {
@@ -36,11 +42,17 @@ interface Prepared extends LightTarget {
   key: string;
   group: THREE.Group;
   exposure: number;
+  rooms: RoomInterior[];
 }
 
 const CACHE_SIZE = 3;
+/** Enough for a small picture to look clean, and a page of them still quick. */
+const STILL_SAMPLES = 32;
+const LIGHT = { lighting: "midday", sky: "clear", shadows: true, sunAzimuth: 0 } as const;
+let look: InteriorLook | null = null;
 const textures = new TextureCache();
 let renderer: THREE.WebGLRenderer | null = null;
+let picture: Picture | null = null;
 let unavailable = false;
 let prepared: Prepared[] = [];
 
@@ -57,11 +69,12 @@ function getRenderer(): THREE.WebGLRenderer | null {
     renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
     renderer.setPixelRatio(1);
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.localClippingEnabled = true;
     textures.detail = !softwareRenderer(renderer);
+    renderer.toneMapping = textures.detail ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
+    picture = textures.detail ? new Picture(renderer) : null;
     canvas.addEventListener("webglcontextlost", () => disposeStills());
     return renderer;
   } catch {
@@ -84,7 +97,8 @@ function prepare(plan: PlanDocument, appearance: Appearance, mode: StillView["ki
   const hemi = new THREE.HemisphereLight();
   const sun = new THREE.DirectionalLight();
   sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.mapSize.setScalar(textures.detail ? 2048 : 1024);
+  sun.shadow.radius = 2;
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.02;
   const nightLights = new THREE.Group();
@@ -94,29 +108,24 @@ function prepare(plan: PlanDocument, appearance: Appearance, mode: StillView["ki
   // From above the roof comes off, to see into the rooms.
   const model = buildBuildingModel(plan, { cutaway: false, roof: mode !== "aerial", dimensions: false, landscape: true, furniture: true, roofForm: appearance.roofForm, roofPitch: effectiveRoofPitch(appearance), ...(appearance.gableFacing ? { gableFacing: appearance.gableFacing } : {}) });
   buildHouse(group, model, { appearance, ground: "lawn", landscape: true, labels: false }, textures, furnitureModels);
+  let rooms: RoomInterior[] = [];
   if (interior) {
-    // A plain white ceiling on every floor, as rooms have, and none over the garden.
-    const paint = new THREE.MeshStandardMaterial({ color: "#f4f2ee", roughness: 0.95 });
-    for (const { rect: o, z } of model.ceilings ?? model.slabs.map((rect) => ({ rect, z: model.wallHeight }))) {
-      const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(o.maxX - o.minX, o.maxY - o.minY), paint);
-      ceiling.rotation.x = Math.PI / 2;
-      ceiling.position.set((o.minX + o.maxX) / 2, z - 0.002, -(o.minY + o.maxY) / 2);
-      group.add(ceiling);
-    }
+    // Ceilings on every floor, trims, rugs, curtains and lamps, as in the live view.
+    rooms = buildInteriors(plan);
+    const ceilings = model.ceilings ?? model.slabs.map((rect) => ({ rect, z: model.wallHeight }));
+    group.add(buildInteriorScene(rooms, ceilings, { style: appearance.interiorStyle, furnished: true, detail: textures.detail }, textures).group);
+    clearGlass(group, true);
+    sealWalls(group, true);
   }
-  const entry: Prepared = { plan, model, key, group, scene, renderer: r, hemi, sun, nightLights, exposure: 1 };
-  // Inside, the roof would shade every room from the sun; light rooms evenly instead.
-  applyLighting(entry, model, { lighting: "midday", sky: "clear", shadows: !interior, sunAzimuth: 0 }, textures);
-  if (interior) {
-    hemi.intensity *= 1.6;
-    r.toneMappingExposure = 1.15;
-  }
+  const entry: Prepared = { plan, model, key, group, scene, renderer: r, hemi, sun, nightLights, exposure: 1, rooms };
+  applyLighting(entry, model, LIGHT, textures);
   entry.exposure = r.toneMappingExposure;
   prepared.push(entry);
   while (prepared.length > CACHE_SIZE) {
     const old = prepared.shift()!;
     clearGroup(old.group, textures);
     clearGroup(old.nightLights, textures);
+    disposeSky(old.renderer, old.scene);
   }
   return entry;
 }
@@ -129,7 +138,7 @@ function poseFor(plan: PlanDocument, model: HouseModel, view: StillView, aspect:
     const level = levelOf(plan, view.roomId);
     const z = level?.elevation ?? 0;
     if (!level) return null;
-    return raise(view.spot ? spotCameraPose(view.spot, aspect) : roomCameraPose(level, view.roomId, aspect), z, z);
+    return raise(view.spot ? spotCameraPose(view.spot, aspect) : roomCameraPose(level, view.roomId, aspect, flightsOf(plan, level.id)), z, z);
   }
   const ground = groundLevel(plan);
   const extra = Math.max(0, model.wallHeight - 3);
@@ -153,9 +162,30 @@ function backedOff(pose: CameraPose, outside: Rect, top: number): CameraPose {
   const dy = pose.eye.y - pose.target.y;
   const distance = Math.hypot(dx, dy);
   const reach = Math.max(outside.maxX - outside.minX, outside.maxY - outside.minY) / 2;
-  const needed = reach + (0.75 * top) / Math.tan((pose.vfov * Math.PI) / 360);
+  // A gable facing the camera has its peak on the near side, so the whole rise above the target has to fit from there.
+  const rise = Math.max(0.75 * top, 1.1 * (top - pose.target.z));
+  const needed = reach + rise / Math.tan((pose.vfov * Math.PI) / 360);
   const k = Math.max(1, needed / distance);
   return { ...pose, eye: { ...pose.eye, x: pose.target.x + dx * k, y: pose.target.y + dy * k } };
+}
+
+/** Trees standing between the camera and the house step aside; those to either side stay and frame it. */
+function clearView(group: THREE.Group, eye: { x: number; y: number }, o: Rect) {
+  const middle = { x: (o.minX + o.maxX) / 2, y: (o.minY + o.maxY) / 2 };
+  const forward = Math.atan2(middle.y - eye.y, middle.x - eye.x);
+  const aside = (p: { x: number; y: number }) => {
+    const a = Math.atan2(p.y - eye.y, p.x - eye.x) - forward;
+    return Math.atan2(Math.sin(a), Math.cos(a));
+  };
+  const corners = [aside({ x: o.minX, y: o.minY }), aside({ x: o.maxX, y: o.minY }), aside({ x: o.minX, y: o.maxY }), aside({ x: o.maxX, y: o.maxY })];
+  const [left, right] = [Math.min(...corners), Math.max(...corners)];
+  const far = Math.hypot(middle.x - eye.x, middle.y - eye.y);
+  for (const tree of group.children) {
+    if (!tree.userData.tree) continue;
+    const at = { x: tree.position.x, y: -tree.position.z };
+    const a = aside(at);
+    tree.visible = Math.hypot(at.x - eye.x, at.y - eye.y) > far || a < left || a > right;
+  }
 }
 
 function draw(source: Level | PlanDocument, view: StillView, opts: StillOptions): HTMLCanvasElement | null {
@@ -163,7 +193,8 @@ function draw(source: Level | PlanDocument, view: StillView, opts: StillOptions)
   if (!r) return null;
   const plan = planOf(source);
   try {
-    const { scene, exposure, model } = prepare(plan, opts.appearance, view.kind, r);
+    const entry = prepare(plan, opts.appearance, view.kind, r);
+    const { scene, exposure, model } = entry;
     const pose = poseFor(plan, model, view, opts.width / opts.height);
     if (!pose) return null;
     r.toneMappingExposure = exposure;
@@ -171,7 +202,21 @@ function draw(source: Level | PlanDocument, view: StillView, opts: StillOptions)
     camera.position.set(pose.eye.x, pose.eye.z, -pose.eye.y);
     camera.lookAt(pose.target.x, pose.target.z, -pose.target.y);
     r.setSize(opts.width, opts.height, false);
-    r.render(scene, camera);
+    if (view.kind === "room") {
+      // Each room by the light of its own windows.
+      applyLighting(entry, model, LIGHT, textures);
+      if (model.outside && textures.detail) lightGarden(entry.group, scene, model.outside, scene.environmentIntensity);
+      look ??= new InteriorLook(r);
+      scene.add(look.group);
+      const room = roomAround(entry.rooms, pose.eye, pose.eye.z);
+      look.enter(entry, room, LIGHT);
+      shutDoorsOf(entry.group, room);
+      if (textures.detail && look.expose(scene, camera, opts.samples ?? STILL_SAMPLES, false)) return r.domElement;
+      if (textures.detail && !look.failed && look.render(scene, camera)) return r.domElement;
+    }
+    if (textures.detail && view.kind === "exterior" && model.outside) clearView(entry.group, pose.eye, model.outside);
+    if (picture) picture.render(scene, camera);
+    else r.render(scene, camera);
     return r.domElement;
   } catch {
     return null;
@@ -195,7 +240,7 @@ export function renderStill(plan: Level | PlanDocument, view: StillView, opts: S
 /** A still as a JPEG blob, for uploading. */
 export async function renderStillBlob(plan: Level | PlanDocument, view: StillView, opts: StillOptions): Promise<Blob | null> {
   await prepareStillModels(plan, opts.appearance);
-  const canvas = draw(plan, view, opts);
+  const canvas = draw(plan, view, { samples: 96, ...opts });
   if (!canvas) return null;
   return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), "image/jpeg", opts.quality ?? 0.88));
 }
@@ -207,6 +252,10 @@ export function disposeStills() {
     clearGroup(p.nightLights, textures);
   }
   prepared = [];
+  picture?.dispose();
+  picture = null;
+  look?.dispose();
+  look = null;
   if (renderer) disposeEnvironments(renderer);
   renderer?.dispose();
   renderer = null;

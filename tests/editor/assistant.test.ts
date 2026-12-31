@@ -37,6 +37,23 @@ const ndjson = (events: AgentStreamEvent[]) => new Response(events.map((e) => `$
 afterEach(() => vi.unstubAllGlobals());
 
 describe("assistant (editor side)", () => {
+  it("says in the next request that the last change was undone", async () => {
+    const { assistant, editor, present, doc } = setup();
+    const result = turnResult(doc, rooms(doc)[0].id, "Studio");
+    const bodies: Array<{ history: unknown[] }> = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return ndjson([{ type: "result", result: bodies.length === 1 ? result : { ...result, document: present(), changes: [], reply: "Fine." } }]);
+    });
+    await assistant.ask("call it a studio");
+    editor.undo();
+    await assistant.ask("something else then");
+    expect(bodies[1].history).toEqual([
+      { role: "user", text: "call it a studio" },
+      { role: "assistant", text: "Renamed it to Studio.", outcome: "undone" },
+    ]);
+  });
+
   it("applies a turn as one undo step and lets undo and redo step over it", async () => {
     const { assistant, present, doc, stores } = setup();
     const [first] = rooms(doc);
@@ -73,6 +90,32 @@ describe("assistant (editor side)", () => {
     const second = assistant.store.getState().turns[1];
     expect(second.changes).toEqual([]);
     expect(assistant.statusOf(second)).toBe("none");
+  });
+
+  it("takes a whole new layout and its brief as one step that undo and redo carry both ways", async () => {
+    const { assistant, editor, present, doc, stores } = setup();
+    const [first] = rooms(doc);
+    const before = stores.project.getState().brief;
+    const result = { ...turnResult(doc, first.id, "Studio"), brief: { ...before, bedrooms: 5, storeys: 2 as const } };
+    const bodies: Array<{ sizing?: unknown }> = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return ndjson([{ type: "result", result }]);
+    });
+    await assistant.ask("make it five bedrooms over two floors");
+    expect(bodies[0].sizing).toEqual({ footprint: "source" });
+    expect(stores.project.getState().brief).toMatchObject({ bedrooms: 5, storeys: 2 });
+    expect(stores.documents.getState().history.past).toHaveLength(1);
+    // The editor's own undo, not only the chat's.
+    expect(editor.undo()).toBe(true);
+    expect(stores.project.getState().brief).toEqual(before);
+    expect(level(present()).rooms[first.id].name).toBe(first.name);
+    expect(assistant.redo(assistant.store.getState().turns[0].id)).toBe(true);
+    expect(stores.project.getState().brief.bedrooms).toBe(5);
+    // A brief changed since is the person's own, so undo leaves it.
+    editor.setBrief({ ...before, bedrooms: 2 });
+    editor.undo();
+    expect(stores.project.getState().brief.bedrooms).toBe(2);
   });
 
   it("leaves the plan alone when it changed while the assistant worked", async () => {

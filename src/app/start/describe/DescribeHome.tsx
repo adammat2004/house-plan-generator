@@ -21,6 +21,8 @@ export const DESCRIBE_EXAMPLES = [
 
 type Availability = "checking" | "yes" | "no";
 interface Read {
+  /** The words it was read from, which name the house. */
+  text: string;
   fields: BriefFields;
   reply: string;
   notes: string[];
@@ -64,7 +66,7 @@ export function DescribeHome() {
         if (response.status === 503) setAvailable("no");
         return;
       }
-      setRead({ fields: fieldsOfBrief(data.brief), reply: data.reply ?? "", notes: data.notes ?? [] });
+      setRead({ text: value, fields: fieldsOfBrief(data.brief), reply: data.reply ?? "", notes: data.notes ?? [] });
       requestAnimationFrame(() => brief.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
     } catch {
       setError("Couldn't reach the assistant. Try again, or fill it in yourself.");
@@ -85,7 +87,7 @@ export function DescribeHome() {
     if (!read || creating) return;
     setCreating(true);
     try {
-      router.push(generateHref(await createProjectFromBrief(briefFromFields(read.fields))));
+      router.push(generateHref(await createProjectFromBrief(briefFromFields(read.fields), read.text)));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't start the design.");
       setCreating(false);

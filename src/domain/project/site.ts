@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { PlotLimits } from "../design/footprint";
 import type { EnvelopeSide } from "../geometry/envelope";
+import { OPPOSITE_SIDE } from "../geometry/outline";
 import type { Rect } from "../geometry/vector";
 import { tracedSite } from "../site/fit";
 
@@ -160,6 +161,17 @@ export function sitePlot(house: Rect, rear: EnvelopeSide, site: Site | undefined
       return { minX: street - depth, maxX: street, minY: cy - width / 2, maxY: cy + width / 2 };
     }
   }
+}
+
+/** How far the plot reaches past the house on each side when there's no plot of its own, m. */
+export const GARDEN_MARGIN = { rear: 9, front: 5, side: 4.5 } as const;
+
+/** The plot round a house: the house plus a margin, deepest on the garden side. */
+export function gardenPlot(house: Rect, rear: EnvelopeSide, margin: { rear: number; front: number; side: number } = GARDEN_MARGIN): Rect {
+  const grow: Record<EnvelopeSide, number> = { north: margin.side, south: margin.side, east: margin.side, west: margin.side };
+  grow[rear] = margin.rear;
+  grow[OPPOSITE_SIDE[rear]] = margin.front;
+  return { minX: house.minX - grow.west, maxX: house.maxX + grow.east, minY: house.minY - grow.south, maxY: house.maxY + grow.north };
 }
 
 /** Where the house may go on the plot: the plot less its gaps, in plan coordinates. */

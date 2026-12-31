@@ -17,7 +17,7 @@ import { createProjectFromTemplate, deleteProject, duplicateProject, editorHref,
 import { editedAgo, showHomeNotice } from "../ui";
 import { TemplateExterior, templatePreview } from "./illustrations";
 
-/** The project's cover (its chosen plan from the garden, drawn in the editor), or null to show the plan drawing. */
+/** The project's cover (its chosen plan from the street, drawn in the editor), or null to show the plan drawing. */
 function useCover(projectId: string, planId: string | undefined): string | null {
   const [cover, setCover] = useState<{ key: string; url: string } | null>(null);
   const key = `${projectId}/${planId}`;

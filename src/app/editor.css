@@ -45,29 +45,9 @@
   flex-shrink: 0;
 }
 
-/* Plan's steps share their strip with the view switch: below 1280px only the current step keeps its name. */
-@media (max-width: 1279px) {
-  .stepper button:not(.is-current) .step-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
-  .stepper button:not(.is-current) {
-    padding: 0 var(--space-2);
-  }
-}
-
 @media (max-width: 1599px) {
   .doc-name {
     max-width: 180px;
-  }
-
-  .top-bar-divider {
-    margin: 0 var(--space-3);
   }
 }
 
@@ -109,19 +89,6 @@
 .plan-pill {
   gap: var(--space-1);
   padding: var(--space-1);
-}
-
-.design-crumb > button.plan-back {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  padding: 0;
-  background: none;
-}
-
-.design-crumb > button.plan-back:hover {
-  background: var(--surface-2);
 }
 
 .plan-menu > summary {
@@ -261,6 +228,18 @@
 .floor-add[aria-disabled="true"] {
   color: var(--ink-disabled);
   cursor: default;
+}
+
+.floor-stairs {
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+
+.floor-stairs p {
+  margin: 0;
+  padding: 0 6px;
 }
 
 /* ── Inspector: actions first, sizes after ─────────────────────────────── */
@@ -605,52 +584,6 @@
   flex: 1 1 0;
   width: 100%;
   min-height: 260px;
-}
-
-/* The house in 3D beside the plan: a picture to click into the 3D view, a chip while the inspector is open. */
-.right-stack > .three-card,
-.right-stack > .three-chip {
-  order: -2;
-  flex: 0 0 auto;
-  cursor: pointer;
-}
-
-.three-card {
-  width: 280px;
-  height: 200px;
-  padding: 0;
-  overflow: hidden;
-  font: inherit;
-}
-
-.three-card img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.three-card:hover,
-.three-chip:hover {
-  border-color: var(--line-strong);
-}
-
-.three-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-1) var(--space-3);
-  border-radius: var(--r-pill);
-  color: var(--ink);
-  font: inherit;
-  font-size: var(--fs-small);
-  font-weight: 600;
-}
-
-.three-card .photo-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
 }
 
 /* With both open, the inspector leaves the chat room to talk. */
@@ -1414,12 +1347,6 @@
   border-top: 1px solid var(--line);
 }
 
-.review-downloads {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: var(--space-2);
-}
-
 .rooms-map-note {
   margin: 0 0 var(--space-3);
   color: var(--ink-2);
@@ -1596,6 +1523,7 @@
   }
 
   .floor-thumb,
+  .floor-stairs,
   .floor-add {
     display: none;
   }
@@ -1636,15 +1564,6 @@
 @media (max-width: 519px) {
   .plan-compare-grid {
     grid-template-columns: 1fr;
-  }
-
-  .compact-step-count {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 
   .top-bar {
@@ -1902,10 +1821,6 @@
   background: var(--bg);
 }
 
-.plan-bar .stepper ol {
-  margin: 0;
-}
-
 /* The chat column. */
 .chat-column {
   display: flex;
@@ -1965,15 +1880,6 @@
 
 .chat-header h2 svg {
   color: var(--accent);
-}
-
-.chat-mode {
-  padding: 2px var(--space-2);
-  border-radius: var(--r-pill);
-  background: var(--surface-2);
-  color: var(--ink-3);
-  font-size: var(--fs-caption);
-  font-weight: 500;
 }
 
 .chat-log {
@@ -2125,6 +2031,95 @@
   outline: none;
 }
 
+.chat-attach {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.chat-attach:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+
+.chat-attach:disabled {
+  color: var(--ink-disabled);
+  cursor: default;
+}
+
+.chat-photo {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink-2);
+  font-size: var(--fs-caption);
+}
+
+.chat-photo img {
+  width: 56px;
+  height: 42px;
+  border-radius: var(--r-sm);
+  object-fit: cover;
+}
+
+.chat-photo span {
+  flex: 1;
+}
+
+.chat-photo button {
+  display: flex;
+  padding: 6px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.field-hint.is-error {
+  color: var(--danger);
+}
+
+.room-photo {
+  display: grid;
+  gap: 6px;
+}
+
+.room-photo .field-hint {
+  margin: 0;
+}
+
+.swatch-dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.swatch-dots button {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.swatch-dots button.is-active {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.swatch-value {
+  color: var(--ink-3);
+  font-weight: 400;
+}
+
 .chat-send {
   display: grid;
   flex: none;
@@ -2142,26 +2137,6 @@
   background: var(--surface-3);
   color: var(--ink-disabled);
   cursor: default;
-}
-
-/* Versions, docked under the canvas. */
-.versions-bar {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--space-3);
-  min-width: 0;
-  padding: 10px var(--space-4);
-  border-top: 1px solid var(--line);
-  background: var(--surface);
-}
-
-.versions-title {
-  flex: none;
-  margin: 0;
-  color: var(--ink-2);
-  font-size: var(--fs-caption);
-  font-weight: 600;
 }
 
 .versions-list {
@@ -2297,8 +2272,8 @@
 }
 
 .outside-tree {
-  padding: var(--space-4) var(--space-4) var(--space-3);
-  border-bottom: 1px solid var(--surface-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--surface-3);
 }
 
 .outside-tree ul,
@@ -2396,122 +2371,274 @@
   display: block;
 }
 
-.three-chrome.is-exterior > .add-outside {
-  position: absolute;
-}
-
-.exterior-bar {
-  position: absolute;
-  top: var(--space-4);
-  right: var(--space-4);
-  left: var(--space-4);
-  z-index: var(--z-chrome);
+.drawn-row {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--space-2);
-  pointer-events: none;
+  align-items: center;
 }
 
-.exterior-bar-end {
-  display: flex;
-  gap: var(--space-2);
+.drawn-row .tree-row {
+  flex: 1 1 auto;
 }
 
-.pill-group {
-  position: relative;
-  display: flex;
-  padding: var(--space-1);
-  border-radius: var(--r-md);
-  pointer-events: auto;
-}
-
-.pill-group button {
-  padding: 6px var(--space-3);
+.drawn-remove {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 30px;
+  height: 30px;
   border: 0;
   border-radius: var(--r-sm);
   background: transparent;
-  color: var(--ink-2);
-  font: inherit;
-  font-size: var(--fs-small);
+  color: var(--ink-3);
   cursor: pointer;
 }
 
-.pill-group button:hover:not(.is-active) {
+.drawn-remove:hover {
+  background: var(--surface-2);
   color: var(--ink);
 }
 
-.pill-group button.is-active {
-  background: var(--brand);
-  color: var(--on-brand);
-  font-weight: 500;
-}
-
-.add-outside {
-  right: var(--space-4);
-  bottom: var(--space-4);
-  left: var(--space-4);
+/* What goes in a box drawn on a wall. */
+.sketch-menu {
+  position: fixed;
+  z-index: var(--z-popover);
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 14px;
-  padding: var(--space-3) 14px;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 280px;
+  padding: 12px;
   pointer-events: auto;
 }
 
-.add-outside-text {
+.sketch-menu header {
   display: flex;
-  flex: 0 1 190px;
   flex-direction: column;
   gap: 2px;
-  min-width: 150px;
-  font-size: var(--fs-small);
 }
 
-.add-outside-text span {
+.sketch-menu header span {
   color: var(--ink-3);
   font-size: var(--fs-caption);
 }
 
-.add-outside-parts {
-  display: flex;
-  flex: 1 1 420px;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+.sketch-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
 }
 
-.add-part {
+.sketch-options button {
   display: flex;
-  flex: 1 1 150px;
-  align-items: center;
-  gap: 10px;
-  padding: var(--space-2) var(--space-3);
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 8px 10px;
   border: 1px solid var(--surface-3);
   border-radius: var(--r-md);
   background: var(--surface-2);
   color: var(--ink);
   font: inherit;
+  font-size: var(--fs-small);
+  font-weight: 600;
   text-align: left;
   cursor: pointer;
 }
 
-.add-part:hover {
-  border-color: var(--line-strong);
-  background: var(--surface);
+.sketch-options button:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 
-.add-part span {
+.sketch-options small {
+  color: var(--ink-3);
+  font-size: var(--fs-caption);
+  font-weight: 400;
+}
+
+.sketch-ask {
   display: flex;
-  flex-direction: column;
+  gap: 6px;
 }
 
-.add-part strong {
+.sketch-ask input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--surface-3);
+  border-radius: var(--r-md);
+  font: inherit;
   font-size: var(--fs-small);
 }
 
-.add-part small {
+.sketch-cancel {
+  align-self: flex-end;
+  border: 0;
+  background: none;
   color: var(--ink-3);
+  font: inherit;
   font-size: var(--fs-caption);
+  cursor: pointer;
+}
+
+/* The extension picked in 3D: handles to pull, its measurements, and a bar to move, copy or remove it. */
+.extension-handle {
+  width: 16px;
+  height: 16px;
+  border: 3px solid var(--handle);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+/* A finger's worth of room to catch it. */
+.extension-handle::after {
+  position: absolute;
+  inset: -10px;
+  border-radius: 50%;
+  content: "";
+}
+
+.extension-handle.is-small {
+  width: 12px;
+  height: 12px;
+  border-width: 2px;
+}
+
+.extension-handle.is-left,
+.extension-handle.is-right {
+  cursor: ew-resize;
+}
+
+.extension-handle.is-top {
+  cursor: ns-resize;
+}
+
+.extension-handle.is-held {
+  background: var(--handle);
+}
+
+.extension-size {
+  padding: 3px 9px;
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  color: var(--ink);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.extension-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Clear of the handle it stands over. */
+.extension-bar.is-above {
+  padding-bottom: 20px;
+}
+
+.extension-bar-row {
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-3);
+  pointer-events: auto;
+}
+
+.extension-bar.is-busy .extension-bar-row {
+  opacity: 0.45;
+}
+
+.extension-bar-row button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.extension-bar-row button:hover {
+  background: var(--surface-2);
+}
+
+.extension-bar-row .is-move {
+  cursor: move;
+  touch-action: none;
+}
+
+.extension-why {
+  order: -1;
+  max-width: 260px;
+  margin: 0;
+  padding: 5px 10px;
+  border-radius: var(--r-md);
+  background: var(--danger);
+  color: var(--on-brand);
+  font-size: var(--fs-caption);
+  text-align: center;
+}
+
+/* A length by slider or typed. */
+.size-control {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px;
+  align-items: end;
+  gap: var(--space-3);
+}
+
+.size-control input[type="range"] {
+  min-width: 0;
+  margin: 0 0 9px;
+  accent-color: var(--ink);
+}
+
+.roof-cards {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.roof-cards button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-caption);
+  cursor: pointer;
+}
+
+.roof-cards button.is-active {
+  border-color: var(--brand);
+  background: var(--accent-soft);
+}
+
+.roof-cards svg {
+  width: 40px;
+  height: 27px;
+}
+
+.exterior-opening {
+  padding: var(--space-3);
 }
 
 /* Interior, with nothing picked: the rooms to pick from. */
@@ -2533,7 +2660,7 @@
   padding: 0 6px;
 }
 
-/* Phones and narrow windows: smaller tabs so the top bar fits; Plan's steps become the compact stepper in their strip. */
+/* Phones and narrow windows: smaller tabs so the top bar fits; Layout's pages scroll sideways in their strip. */
 @media (max-width: 1023px) {
   .mode-tabs button {
     padding: 6px 10px;
@@ -2544,8 +2671,69 @@
     min-height: 48px;
     padding: 0 var(--space-3);
   }
+
+  /* Exterior: the settings sit under the house, folded to a line until they're wanted. */
+  .workspace-body.is-exterior {
+    flex-direction: column;
+  }
+
+  .side-panel.is-sheet {
+    flex: none;
+    width: auto;
+    max-height: 55%;
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+
+  .sheet-toggle {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    min-height: 52px;
+    padding: 0 var(--space-4);
+    border: 0;
+    border-bottom: 1px solid var(--surface-3);
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .sheet-toggle .tree-meta {
+    margin-left: auto;
+  }
+
+  /* Closed, it opens upwards. */
+  .sheet-toggle:not([aria-expanded="true"]) svg {
+    transform: rotate(180deg);
+  }
+
+  .canvas-area.mode-exterior.is-3d:not(.is-split) .three-chrome.is-exterior {
+    max-height: none;
+  }
+
+  /* The views are along the top here, so the note goes along the bottom and notices under the views. */
+  .mode-exterior .read-only-note {
+    top: auto;
+    bottom: var(--space-3);
+  }
+
+  .workspace-body:has(.sheet-toggle[aria-expanded="true"]) .read-only-note {
+    display: none;
+  }
+
+  .canvas-area.mode-exterior .notice-region {
+    top: 116px;
+  }
 }
 
+<<<<<<< HEAD
 /* ── Refine, Simple mode ───────────────────────────────────────────────── */
 .right-stack > .refine-mode {
   position: relative;
@@ -2587,32 +2775,526 @@
 /* Parts are dragged out of the bar onto the house. */
 .add-part {
   touch-action: none;
+=======
+/*
+ * The tool rail and the floors share the left edge of the plan. With several
+ * floors to choose from there isn't height for both at full size on a laptop,
+ * so the floors lose their drawings and the tools close up, in steps.
+ */
+@media (min-width: 1024px) and (max-height: 1110px) {
+  .canvas-area:has(.floor-row + .floor-row) .floor-thumb {
+    display: none;
+  }
+
+  .canvas-area:has(.floor-row + .floor-row) .floor-row {
+    padding: 7px 10px;
+  }
+>>>>>>> origin/main
 }
 
-.add-part.is-carried {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  cursor: grabbing;
+@media (min-width: 1024px) and (max-height: 1030px) {
+  .canvas-area:has(.floor-row + .floor-row) .floating-toolbar {
+    gap: 2px;
+    padding: 6px;
+  }
+
+  .canvas-area:has(.floor-row + .floor-row) .tool-btn {
+    gap: 4px;
+    height: 54px;
+  }
 }
 
-.element-row.is-picked {
-  margin: 0 -10px;
-  padding-right: 10px;
-  padding-left: 10px;
-  border-radius: var(--r-md);
-  background: var(--accent-soft);
+@media (min-width: 1024px) and (max-height: 895px) {
+  .canvas-area:has(.floor-row + .floor-row) .tool-btn {
+    gap: 2px;
+    height: 46px;
+  }
 }
 
-.element-name {
-  padding: 0;
+/* Shorter still: icons alone, named by their tooltips. */
+@media (min-width: 1024px) and (max-height: 825px) {
+  .canvas-area:has(.floor-row + .floor-row) .tool-btn {
+    height: 38px;
+  }
+
+  .canvas-area:has(.floor-row + .floor-row) .tool-btn > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+@media (min-width: 1024px) and (max-height: 745px) {
+  .canvas-area:has(.floor-row + .floor-row) .floating-toolbar {
+    top: 12px;
+    gap: 0;
+  }
+
+  .canvas-area:has(.floor-row + .floor-row) .tool-btn {
+    height: 32px;
+  }
+}
+
+/* ── Four places: Layout, Outside, Inside, Finish ──────────────────────── */
+.top-history {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.versions-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 36px;
+  padding: 0 var(--space-2);
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+
+.versions-count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: var(--r-pill);
+  background: var(--surface-3);
+  color: var(--ink-2);
+  font-size: var(--fs-caption);
+  text-align: center;
+}
+
+.versions-menu .menu-panel .versions-save {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  text-align: center;
+}
+
+/* Four window styles share one row of the panel. */
+.side-panel .segmented button {
+  padding: 0 var(--space-1);
+}
+
+.versions-menu .menu-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 300px;
+  max-height: 60vh;
+  padding: var(--space-3);
+  overflow-y: auto;
+}
+
+.versions-menu .versions-list {
+  flex-direction: column;
+}
+
+.versions-menu .version-open {
+  width: 100%;
+  max-width: none;
+}
+
+.next-place {
+  white-space: nowrap;
+}
+
+/* Layout's own pages. */
+.layout-pages {
+  display: flex;
+  gap: var(--space-5);
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.layout-pages button {
+  flex: none;
+  height: 44px;
+  padding: 0 2px;
   border: 0;
+  border-bottom: 2px solid transparent;
   background: none;
-  color: inherit;
+  color: var(--ink-2);
   font: inherit;
-  font-weight: 600;
+  font-size: var(--fs-small);
+  font-weight: 500;
   cursor: pointer;
 }
 
-.element-name:hover {
-  text-decoration: underline;
+.layout-pages button:hover:not([aria-disabled="true"]) {
+  color: var(--ink);
+}
+
+.layout-pages button.is-current {
+  border-bottom-color: var(--ink);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.layout-pages button[aria-disabled="true"] {
+  color: var(--ink-disabled);
+  cursor: not-allowed;
+}
+
+@media (max-width: 1279px) {
+  .versions-summary {
+    padding: 0 var(--space-1);
+  }
+
+  .doc-name {
+    max-width: 120px;
+  }
+}
+
+/* Phones look, and go from place to place by the tabs. */
+@media (max-width: 1023px) {
+  .next-place,
+  .versions-menu {
+    display: none;
+  }
+}
+
+/* ── Outside: the panel ────────────────────────────────────────────────── */
+.outside-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: var(--space-3) var(--space-5);
+  border-bottom: 1px solid var(--surface-3);
+  background: var(--surface);
+}
+
+.outside-tabs .segmented {
+  width: 100%;
+}
+
+.outside-tabs .segmented button {
+  flex: 1;
+}
+
+.panel-back {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-5);
+  border: 0;
+  border-bottom: 1px solid var(--surface-3);
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.panel-back:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.panel-section.add-outside {
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+}
+
+.add-outside .detail-heading {
+  margin: 0;
+}
+
+.element-row > .button-row .btn {
+  justify-content: flex-start;
+  padding: 0;
+}
+
+.add-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.add-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: var(--space-1) var(--space-1) 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.add-tile:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+}
+
+.add-tile.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.outside-art {
+  width: 52px;
+  height: 39px;
+}
+
+.outside-art .art-house path,
+.outside-art path.art-house {
+  fill: var(--surface-3);
+  stroke: var(--line-strong);
+  stroke-linejoin: round;
+}
+
+.outside-art .art-house .art-roof,
+.outside-art path.art-roof {
+  fill: var(--line-strong);
+}
+
+.outside-art .art-new {
+  fill: var(--accent);
+}
+
+.outside-art .art-line {
+  stroke: var(--surface);
+  stroke-width: 1.5;
+}
+
+.storeys {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.storeys-stepper {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.storeys-stepper button {
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-title);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.storeys-stepper button:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.storeys-stepper button:disabled {
+  color: var(--ink-disabled);
+  cursor: default;
+}
+
+.storeys-stepper output {
+  min-width: 20px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.draw-part {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-small);
+  text-align: left;
+  cursor: pointer;
+}
+
+.draw-part svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.draw-part span {
+  display: flex;
+  flex-direction: column;
+}
+
+.draw-part small {
+  color: var(--ink-3);
+  font-size: var(--fs-caption);
+}
+
+.draw-part:hover {
+  background: var(--surface-2);
+}
+
+.draw-part.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.outside-tree > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+
+.outside-tree > summary::-webkit-details-marker {
+  display: none;
+}
+
+.outside-tree[open] > summary svg {
+  transform: rotate(180deg);
+}
+
+.exterior-opening > .button-row {
+  padding: 0 var(--space-5) var(--space-6);
+}
+
+/* ── Outside: over the house ───────────────────────────────────────────── */
+.three-chrome > .outside-views {
+  position: absolute;
+  bottom: var(--space-4);
+  left: 50%;
+  z-index: var(--z-chrome);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: var(--space-1);
+  border-radius: var(--r-pill);
+  pointer-events: auto;
+  transform: translateX(-50%);
+}
+
+.outside-views > button:not(.icon-btn) {
+  height: 36px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.outside-views > button:not(.icon-btn):hover {
+  background: var(--surface-2);
+}
+
+.outside-views .icon-btn {
+  border-radius: var(--r-pill);
+}
+
+.outside-views .icon-btn.is-active {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.three-chrome > .placing-note {
+  position: absolute;
+  top: var(--space-4);
+  left: 50%;
+  z-index: var(--z-panel);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: max-content;
+  max-width: calc(100% - 2 * var(--space-4));
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border-color: var(--accent-line);
+  pointer-events: auto;
+  transform: translateX(-50%);
+}
+
+.placing-note p {
+  margin: 0 var(--space-2) 0 0;
+  font-weight: 600;
+}
+
+.placing-note .btn {
+  flex: none;
+}
+
+.placing-note.is-problem {
+  border-color: var(--danger-line);
+}
+
+.placing-note.is-problem p {
+  color: var(--danger-ink);
+}
+
+@media (max-width: 1023px) {
+  /* The settings sheet and the read-only note have the foot of the view. */
+  .three-chrome > .outside-views {
+    top: var(--space-3);
+    bottom: auto;
+  }
+
+  .three-chrome > .placing-note {
+    top: 68px;
+    flex-wrap: wrap;
+  }
+
+  .add-tiles {
+    grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  }
+}
+
+/* On a phone the floors sit clear of the read-only note, and in Finish at the top. */
+@media (max-width: 1023px) {
+  .canvas-area:has(.read-only-note) .floor-card {
+    top: 112px;
+  }
+
+  .canvas-area.is-reviewing .floor-card {
+    top: var(--space-3);
+  }
+}
+
+/* ── Finish ────────────────────────────────────────────────────────────── */
+/* Photos and drawings keep clear of the panel beside them. */
+.is-reviewing .present-overlay {
+  right: calc(380px + var(--gutter));
+}
+
+@media (max-width: 1023px) {
+  .is-reviewing .present-overlay {
+    right: 0;
+    bottom: 55%;
+  }
+}
+
+.review-footer .export-menu > summary .btn {
+  width: 100%;
+}
+
+.review-footer .export-menu .menu-panel {
+  top: auto;
+  right: 0;
+  bottom: calc(100% + var(--space-1));
+  left: 0;
 }

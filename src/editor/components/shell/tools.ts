@@ -1,7 +1,7 @@
 import { ArmchairIcon, DoorIcon, EraserIcon, OutlineIcon, RoomIcon, SelectIcon, StairsIcon, WallIcon, WindowIcon } from "@/components/ui/icons";
 import { design, editor, editorStores } from "../../state/editor";
 import type { FurnitureKind } from "@/domain/plan/types";
-import { stepAvailable, stepOf, type Step } from "../../state/steps";
+import { placeOf, stepAvailable, stepOf, type Place, type Step } from "../../state/steps";
 import { inRefine, only3d, type Mode, type PlanView, type SessionState, type ToolId, type Workspace } from "../../state/stores";
 import { setPresentTab } from "../present/presentTabs";
 import { toolController } from "../../tools/instance";
@@ -67,6 +67,12 @@ export function toolsFor(s: Pick<SessionState, "workspace" | "designView" | "sho
 
 export function selectTool(id: ToolId) {
   toolController.reset();
+  const at = editorStores.session.getState();
+  const { mode } = at;
+  const beside3d = at.show3d && at.view3d.split;
+  // Furniture is placed in Inside; everything else that shapes the plan is in Layout.
+  if (id === "furniture" && mode === "plan" && modeAvailable("interior")) openMode("interior");
+  else if (id !== "furniture" && id !== "select" && mode === "interior" && !beside3d) openMode("plan");
   const s = editorStores.session.getState();
   // On the concept board, picking a tool opens the focused concept to work on; from variations, back to the plan.
   if (s.workspace === "design" && s.designView === "board") openConcept(s.designer.focusPlanId ?? editorStores.project.getState().activePlanId);
@@ -80,17 +86,24 @@ export function selectTool(id: ToolId) {
 /** The three ways to see a plan: the 2D plan, the 3D view, or the plan furnished. */
 export type ViewChoice = PlanView | "3d";
 
-export const VIEW_CHOICES: ReadonlyArray<{ value: ViewChoice; label: string; key: string }> = [
-  { value: "plan", label: "2D Plan", key: "⇧1" },
-  { value: "3d", label: "3D View", key: "⇧2" },
-  { value: "furnished", label: "Furnished", key: "⇧3" },
-];
+/** In the order of their shortcuts, Shift+1, 2 and 3. */
+export const VIEW_CHOICES: ReadonlyArray<ViewChoice> = ["plan", "3d", "furnished"];
 
 export const viewChoiceOf = (s: Pick<SessionState, "show3d" | "view">): ViewChoice => (s.show3d ? "3d" : s.view);
 
-/** The user's pick of view; Refine keeps it from then on. */
+/**
+ * Shows the plan, the furnished plan or the house in 3D, going to the place
+ * that shows it: the bare plan is Layout's, the other two are Inside's (and
+ * Finish has both).
+ */
 export function chooseView(view: ViewChoice) {
   toolController.reset();
+  const place = placeOf(editorStores.session.getState());
+  if (place === "finish") {
+    setPresentTab("3d");
+    if (view === "plan") view = "furnished";
+  } else if (view === "plan") openMode("plan");
+  else if (!(place === "outside" && view === "3d")) openMode("interior");
   const before = editorStores.session.getState();
   if (view === "3d") editor.setShow3d(true);
   else {
@@ -159,12 +172,19 @@ export function editWalls() {
   chooseView("plan");
 }
 
-/** The workspace's tabs, in order. */
-export const MODES: ReadonlyArray<{ id: Mode; label: string }> = [
-  { id: "plan", label: "Plan" },
-  { id: "exterior", label: "Exterior" },
-  { id: "interior", label: "Interior" },
-];
+/** Layout is always open; the other places work on a plan, so they wait for one. */
+export const placeAvailable = (place: Place) => place === "layout" || stepAvailable(editorStores.project.getState(), "refine");
+
+/** Goes to one of the four places in the top bar. */
+export function openPlace(place: Place) {
+  const s = editorStores.session.getState();
+  if (placeOf(s) === place || !placeAvailable(place)) return;
+  if (place === "finish") goToStep("review");
+  else if (place === "layout") {
+    if (s.mode === "plan") goToStep("refine");
+    else openMode("plan");
+  } else openMode(place === "outside" ? "exterior" : "interior");
+}
 
 /** Exterior and Interior work on a plan, so they wait for one, as Refine does. */
 export const modeAvailable = (mode: Mode) => mode === "plan" || stepAvailable(editorStores.project.getState(), "refine");
@@ -181,8 +201,8 @@ export function openMode(mode: Mode) {
   if (mode !== "plan" && !inRefine(s)) openConcept(s.designer.focusPlanId ?? editorStores.project.getState().activePlanId);
   if (mode === "plan") {
     editor.setMode("plan");
-    if (s.mode === "exterior") editor.setShow3d(false);
-    if (s.mode === "interior") editor.setView("plan");
+    editor.setShow3d(false);
+    editor.setView("plan");
     requestAnimationFrame(() => toolController.fitPlan());
     return;
   }
@@ -196,6 +216,9 @@ export function openMode(mode: Mode) {
     editor.setShow3d(true);
   } else {
     if (s.selection?.kind === "wall") editor.select(null);
+    setPresentTab("3d");
+    // In 3D the rooms are looked into from above, so the roof is off.
+    editor.setView3d({ panelOpen: !s.view3d.split, camera: "orbit", cameraKey: s.view3d.cameraKey + 1, display: { ...s.view3d.display, roof: false } });
     editor.setShow3d(false);
     editor.setView("furnished", true);
     editor.setTool("select");
@@ -204,11 +227,12 @@ export function openMode(mode: Mode) {
   editor.setMode(mode);
 }
 
-/** Goes to one of the five steps, if it has something to show. */
+/** Goes to one of Layout's pages, or to Finish, if it has something to show. */
 export function goToStep(step: Step) {
   const s = editorStores.session.getState();
   if (s.mode !== "plan" && stepAvailable(editorStores.project.getState(), step)) {
-    if (s.mode === "exterior") editor.setShow3d(false);
+    editor.setShow3d(false);
+    if (step !== "review") editor.setView("plan");
     editor.setMode("plan");
     if (stepOf(s) === step) return;
   }
@@ -225,12 +249,18 @@ export function goToStep(step: Step) {
       else selectWorkspace("design");
       return;
     case "refine":
+      editor.setShow3d(false);
+      editor.setView("plan");
       openConcept(s.designer.focusPlanId ?? editorStores.project.getState().activePlanId);
       return;
     case "review":
       // From Explore, the layout in focus is the one reviewed.
       if (s.workspace === "design" && s.designView === "board" && s.designer.focusPlanId) editor.switchPlan(s.designer.focusPlanId);
+      setPresentTab("3d");
+      editor.setView3d({ split: false, panelOpen: false, camera: "orbit", cameraKey: s.view3d.cameraKey + 1, display: { ...s.view3d.display, roof: true, cutaway: false } });
+      editor.setShow3d(false);
       selectWorkspace("review");
+      editor.setView("furnished");
       return;
   }
 }

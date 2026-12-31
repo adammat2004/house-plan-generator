@@ -536,10 +536,13 @@ export function Menu({
   align = "left",
   testId,
   className,
+  role = "menu",
   children,
 }: {
   label: string;
   summary: ReactNode;
+  /** "group" for a panel that holds more than menu entries. */
+  role?: "menu" | "group";
   align?: "left" | "right";
   testId?: string;
   className?: string;
@@ -568,7 +571,7 @@ export function Menu({
       <summary aria-label={label} data-testid={testId}>
         {summary}
       </summary>
-      <div className={`menu-panel menu-${align}`} role="menu">
+      <div className={`menu-panel menu-${align}`} role={role} aria-label={role === "group" ? label : undefined}>
         {children}
       </div>
     </details>

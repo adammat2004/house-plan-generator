@@ -7,7 +7,8 @@ import { floorFor } from "@/domain/design/program";
 import { DEFAULT_INTERIOR_STYLE } from "@/domain/design/renderRequest";
 import { floorLabel, levelOf, storeysWord } from "@/domain/plan/levels";
 import { INTERIOR_STYLE_LABEL } from "@/domain/project/schema";
-import { DownloadIcon, WarningIcon } from "@/components/ui/icons";
+import { Menu, MenuItem } from "@/components/ui/controls";
+import { ChevronDownIcon, DownloadIcon, WarningIcon } from "@/components/ui/icons";
 import { sizeText, useAreaText } from "@/components/units";
 import { editor, useDocumentState, useProjectState, useSessionState } from "../../state/editor";
 import { toolController } from "../../tools/instance";
@@ -17,14 +18,15 @@ import { useConcepts } from "../designer/concepts";
 import { RoomGallery } from "../designer/RoomGallery";
 import { MATERIAL_LABEL } from "../inspector/RoomInspector";
 import { export3dModel, export3dPng, exportPlanPng, exportPresentationPng, exportProjectFile } from "../shell/exports";
+import { exportDxf, exportIfc, exportPdf } from "../shell/drawingExports";
 import { usePhoneLayout } from "../shell/phone";
 import { SendToComputer } from "../shell/SendToComputer";
 
 /**
- * Step 5, Review: the chosen design summed up beside its plan. What it is,
+ * Finish: the chosen design summed up beside its plan. What it is,
  * how it looks, what to check (each linked to its room), every room with its
  * size and finish, its pictures, and the downloads. Nothing here changes the
- * plan; Refine does that.
+ * plan; the other places do that.
  */
 export function ReviewPanel() {
   const shown = useSessionState((s) => s.workspace === "review");
@@ -65,7 +67,7 @@ function Review() {
   ].join(" · ");
 
   return (
-    <aside className="review-panel floating" aria-label="Review" data-chrome={phone ? "bottom" : "right"} data-testid="review-panel">
+    <aside className="review-panel floating" aria-label="Your design" data-chrome={phone ? "bottom" : "right"} data-testid="review-panel">
       <header className="review-header">
         <span className="review-kicker">Your design</span>
         <h2>{name}</h2>
@@ -132,20 +134,39 @@ function Review() {
         <button type="button" className="btn btn-primary btn-block btn-lg" onClick={() => void exportPresentationPng()} data-testid="review-export-presentation">
           <DownloadIcon width={18} height={18} /> Download presentation image
         </button>
-        <div className="review-downloads">
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void exportPlanPng()} data-testid="review-export-png">
-            Plan image
-          </button>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={exportProjectFile} data-testid="review-export-json">
-            Project file
-          </button>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void export3dPng()} data-testid="review-export-3d-png">
-            3D image
-          </button>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void export3dModel()} data-testid="review-export-glb">
-            3D model
-          </button>
-        </div>
+        <Menu
+          label="More downloads"
+          testId="export-menu"
+          className="export-menu"
+          align="right"
+          summary={
+            <span className="btn btn-secondary btn-block btn-md">
+              More downloads <ChevronDownIcon width={16} height={16} />
+            </span>
+          }
+        >
+          <MenuItem onSelect={() => void exportPdf()} data-testid="export-pdf">
+            Drawings, plans and elevations <small>.pdf</small>
+          </MenuItem>
+          <MenuItem onSelect={() => void exportPlanPng()} data-testid="export-png">
+            Plan image <small>.png</small>
+          </MenuItem>
+          <MenuItem onSelect={() => void export3dPng()} data-testid="export-3d-png">
+            3D image <small>.png</small>
+          </MenuItem>
+          <MenuItem onSelect={() => void export3dModel()} data-testid="export-glb">
+            3D model <small>.glb</small>
+          </MenuItem>
+          <MenuItem onSelect={exportDxf} data-testid="export-dxf">
+            CAD plan <small>.dxf</small>
+          </MenuItem>
+          <MenuItem onSelect={exportIfc} data-testid="export-ifc">
+            BIM model <small>.ifc</small>
+          </MenuItem>
+          <MenuItem onSelect={exportProjectFile} data-testid="export-json">
+            Project file <small>.json</small>
+          </MenuItem>
+        </Menu>
         {phone && <SendToComputer planId={planId} className="btn btn-secondary btn-block btn-md" />}
       </footer>
     </aside>

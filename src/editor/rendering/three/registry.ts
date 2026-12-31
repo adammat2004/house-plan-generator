@@ -67,6 +67,36 @@ export function lookFrom3d(eye: { x: number; y: number; z: number }, at: { x: nu
   return !!current;
 }
 
+/** Brings the handles of what's picked in the garden into the clear part of the view. */
+export function reveal3d() {
+  current?.reveal();
+}
+
+/** Turns the outside view a quarter of the way round the house. */
+export function turn3d(way: 1 | -1) {
+  current?.turn(way);
+}
+
+/** Goes round to the first of these walls, unless the view shows one already. */
+export function faceWalls3d(walls: readonly string[]) {
+  current?.faceWalls(walls);
+}
+
 export function endPartPreview() {
   current?.endPreview();
+}
+
+/** Shows a rectangle marked out on a wall, or hides it with null. */
+export function showMark3d(...args: Parameters<HouseViewer["showMark"]>) {
+  current?.showMark(...args);
+}
+
+/** Where on the page a point on a wall's outside face shows, for tests; null if it isn't in view. */
+export function wallPointOnScreen(...args: Parameters<HouseViewer["wallPointOnScreen"]>): ReturnType<HouseViewer["wallPointOnScreen"]> {
+  return current?.wallPointOnScreen(...args) ?? null;
+}
+
+/** Where on the page a handle of the picked extension is, for tests; null when none is picked. */
+export function handleOnScreen(...args: Parameters<HouseViewer["handleOnScreen"]>): ReturnType<HouseViewer["handleOnScreen"]> {
+  return current?.handleOnScreen(...args) ?? null;
 }

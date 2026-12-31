@@ -7,6 +7,8 @@ import { PROMPT_MAX_LENGTH } from "@/domain/brief/fromPrompt";
 import { EXTERIOR_PRESET_IDS, EXTERIOR_PRESETS, takesWallColour, type ExteriorPresetId } from "@/domain/project/exterior";
 import { ArrowRightIcon, CloseIcon, ImageIcon, PinIcon } from "@/components/ui/icons";
 import { DOOR_COLOUR, EXTERIOR, FRAMES, ROOF, WALL_COLOUR } from "@/editor/rendering/three/exteriorPalette";
+import { SegmentedControl } from "@/components/ui/controls";
+import { HOUSE_SIZES, type OutsideStart } from "../drafts";
 import { editorHref, startDesigning } from "../library";
 import { preparePhoto } from "../photo";
 import { createHouseFromHome, type HomeStart } from "../startHouse";
@@ -22,7 +24,8 @@ function useStartHouse() {
     if (busy) return;
     setBusy(what);
     try {
-      router.push(editorHref(await createHouseFromHome(values), "exterior"));
+      const { id, tab } = await createHouseFromHome(values);
+      router.push(editorHref(id, tab));
     } catch (error) {
       showHomeNotice("error", `Couldn't start your house: ${(error as Error).message || "unknown problem"}`);
       setBusy(null);
@@ -120,7 +123,7 @@ export function HomeHero() {
             <div className="start-chips">
               <button type="button" className="start-chip" onClick={() => file.current?.click()} data-testid="home-add-photo">
                 <ImageIcon width={16} height={16} />
-                {photo ? "Change the photo" : "Add a photo of a house"}
+                {photo ? "Change the photo" : "House or room photo"}
               </button>
               <input
                 ref={file}
@@ -155,13 +158,42 @@ export function HomeHero() {
   );
 }
 
-/** One card per exterior style: each starts a house with that look and opens it on the outside. */
+const SHAPES = [
+  { value: "rectangle", label: "Rectangle" },
+  { value: "L", label: "L-shape" },
+  { value: "T", label: "T-shape" },
+  { value: "U", label: "U-shape" },
+] as const;
+
+/**
+ * Starting from the outside, with no floor plan to think about: the house's
+ * shape, size and storeys, then a card per style. Each card starts a house
+ * with that look and opens it on the outside; the rooms inside are ordinary
+ * ones, there to be changed later or left alone.
+ */
 export function StyleRow() {
   const { busy, start } = useStartHouse();
+  const [outside, setOutside] = useState<OutsideStart>({ shape: "rectangle", size: "medium", storeys: 2 });
+  const change = (part: Partial<OutsideStart>) => setOutside({ ...outside, ...part });
   return (
+    <>
+    <div className="outside-start" data-testid="outside-start">
+      <SegmentedControl label="Shape" value={outside.shape} options={[...SHAPES]} onChange={(shape) => change({ shape })} testIdPrefix="start-shape" />
+      <SegmentedControl label="Size" value={outside.size} options={HOUSE_SIZES.map((s) => ({ value: s.id, label: s.label }))} onChange={(size) => change({ size })} testIdPrefix="start-size" />
+      <SegmentedControl
+        label="Storeys"
+        value={String(outside.storeys)}
+        options={[
+          { value: "1", label: "1 storey" },
+          { value: "2", label: "2 storeys" },
+        ]}
+        onChange={(n) => change({ storeys: n === "1" ? 1 : 2 })}
+        testIdPrefix="start-storeys"
+      />
+    </div>
     <div className="style-grid" data-testid="style-row">
       {EXTERIOR_PRESET_IDS.map((id) => (
-        <button key={id} type="button" className="home-card style-card" disabled={!!busy} aria-busy={busy === id} onClick={() => void start(id, { preset: id })} data-testid={`home-style-${id}`}>
+        <button key={id} type="button" className="home-card style-card" disabled={!!busy} aria-busy={busy === id} onClick={() => void start(id, { preset: id, outside })} data-testid={`home-style-${id}`}>
           <StyleArt id={id} />
           <span className="style-card-body">
             <span className="card-title">{busy === id ? "Setting up…" : EXTERIOR_PRESETS[id].label}</span>
@@ -170,6 +202,7 @@ export function StyleRow() {
         </button>
       ))}
     </div>
+    </>
   );
 }
 

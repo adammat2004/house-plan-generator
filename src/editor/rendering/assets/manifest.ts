@@ -45,9 +45,14 @@ export function borrowedStyleNote(style: InteriorStyle): string | null {
 /** How far an item may be resized from the catalog before the model would look stretched; past that it's drawn in code. */
 export const STRETCH_RANGE = [0.7, 1.4] as const;
 
+/** Kinds with no model of their own yet, drawn with one so close that sizing it to fit looks right. */
+const STANDS_IN: Partial<Record<FurnitureKind, FurnitureKind>> = { bed_king: "bed_double" };
+
 /** The asset for a kind in a style: that style's, else one for any style, else the default style's while others are made. */
 export function assetFor(kind: FurnitureKind, style: InteriorStyle | undefined): FurnitureAsset | null {
-  return byKey.get(`${style ?? DEFAULT_INTERIOR_STYLE}/${kind}`) ?? byKey.get(`any/${kind}`) ?? byKey.get(`${DEFAULT_INTERIOR_STYLE}/${kind}`) ?? null;
+  const of = (k: FurnitureKind) => byKey.get(`${style ?? DEFAULT_INTERIOR_STYLE}/${k}`) ?? byKey.get(`any/${k}`) ?? byKey.get(`${DEFAULT_INTERIOR_STYLE}/${k}`);
+  const near = STANDS_IN[kind];
+  return of(kind) ?? (near && of(near)) ?? null;
 }
 
 /** How much an item is scaled from the model along its width, height and depth. */

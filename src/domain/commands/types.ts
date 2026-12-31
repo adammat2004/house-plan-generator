@@ -1,4 +1,5 @@
-import type { Circulation, Door, NewElement, WallColour, WallFinish, WindowStyle, ExternalWallPreference, FloorMaterial, Furniture, Id, Opening, PlanDocument, Point2, RoomInteriorStyle, RoomType, Staircase, RoomPaint, Window } from "../plan/types";
+import type { Circulation, Door, NewElement, NewGround, WallColour, WallFinish, WindowStyle, ExternalWallPreference, FloorMaterial, FloorTone, Furniture, FurnitureColour, GroundSurface, Id, Opening, PlanDocument, Point2, RoomInteriorStyle, SectionRoof, RoomType, Staircase, RoomPaint, Window, WorktopMaterial } from "../plan/types";
+import type { EnvelopeSide } from "../geometry/outline";
 
 export type IssueCode =
   | "not-found"
@@ -31,7 +32,8 @@ export type IssueCode =
   | "level-overhang"
   | "level-stack"
   | "stairs-blocked"
-  | "stairs-invalid";
+  | "stairs-invalid"
+  | "ground-clash";
 
 /** A structured validation or command failure. */
 export interface PlanIssue {
@@ -54,9 +56,15 @@ export type OpeningChanges = Partial<OpeningCommon> &
     style?: WindowStyle | null;
     /** Windows: shutters either side; `null` or `false` takes them off. */
     shutters?: boolean | null;
+    /** Windows: whether it stands out as a bay; `null` or `false` puts it back in the wall. */
+    bay?: boolean | null;
+    /** Doors: whether it's a garage door. */
+    garage?: boolean | null;
+    /** Doors in inside walls: whether it's an opening with no door in it. */
+    open?: boolean | null;
   };
 
-/** Edits of a porch, chimney or dormer. `finish: null` goes back to brick. */
+/** Edits of a porch, chimney, dormer or balcony. `finish: null` goes back to brick. */
 export interface ElementChanges {
   /** Moves it to another outside wall on the same floor; `offset` is then along that wall. */
   wallId?: Id;
@@ -65,7 +73,43 @@ export interface ElementChanges {
   depth?: number;
   roof?: "flat" | "gabled";
   finish?: WallFinish | null;
+  /** Balconies only. */
+  balustrade?: "metal" | "glass" | "timber";
 }
+
+/** Edits of a patio, driveway or detached garage. */
+export interface GroundChanges {
+  position?: Point2;
+  facing?: EnvelopeSide;
+  width?: number;
+  depth?: number;
+  /** Patios and driveways. */
+  surface?: GroundSurface;
+  /** Garages. */
+  roof?: "gabled" | "hipped" | "flat";
+  /** Garages: `null` goes back to the house's own facing. */
+  finish?: WallFinish | null;
+}
+
+/** An extension as given to `addExtension`: sizes default to a usual garden room, on the outside faces. */
+export interface NewExtension {
+  id?: Id;
+  /** The outside wall of the house, on the ground floor, it stands against. */
+  wallId: Id;
+  /** From that wall's start (as if no extension split it) to the extension's near outside face. */
+  offset: number;
+  width?: number;
+  depth?: number;
+  /** To the top of its walls; the floor's ceiling height by default. */
+  height?: number;
+  roof?: SectionRoof;
+  finish?: WallFinish;
+  finishColour?: WallColour;
+  /** Copies another extension's size, roof, facings, doors and windows. */
+  copyOf?: Id;
+}
+
+export type ExtensionChanges = Partial<Pick<NewExtension, "wallId" | "offset" | "width" | "depth" | "height" | "roof">>;
 
 /** Room metadata edits. `null` clears an optional program field. */
 export interface RoomChanges {
@@ -75,6 +119,8 @@ export interface RoomChanges {
   minArea?: number | null;
   maxArea?: number | null;
   floorMaterial?: FloorMaterial | null;
+  /** The floor's shade; `null` goes back to the usual oak. */
+  floorTone?: FloorTone | null;
   /** Paint on the room's inside walls; `null` clears it. */
   wallColour?: RoomPaint | null;
   /** The room's own interior style; `null` goes back to the project's. */
@@ -86,7 +132,12 @@ export interface RoomChanges {
   circulation?: Circulation | null;
 }
 
-export type FurnitureChanges = Partial<Pick<Furniture, "position" | "rotation" | "width" | "depth" | "height">>;
+export type FurnitureChanges = Partial<Pick<Furniture, "position" | "rotation" | "width" | "depth" | "height">> & {
+  /** `null` goes back to the style's colour. */
+  colour?: FurnitureColour | null;
+  /** `null` goes back to the usual worktop. */
+  top?: WorktopMaterial | null;
+};
 
 /** Stairs edits. `turn: null` goes back to the default (right). */
 export type StairChanges = Partial<Pick<Staircase, "foot" | "rotation" | "shape" | "width" | "going" | "fromLevelId" | "toLevelId">> & {
@@ -108,6 +159,11 @@ interface CommandBase {
   levelId?: Id;
 }
 
+/** For edits that move walls: doors and windows in the way slide along (or narrow) rather than stop the wall. */
+interface MovesWalls {
+  openingsGiveWay?: boolean;
+}
+
 export type PlanCommand = CommandBase &
   (
     | {
@@ -126,8 +182,8 @@ export type PlanCommand = CommandBase &
         wallHeight: number;
         name?: string;
       }
-    | { type: "resizeFootprint"; width?: number; depth?: number }
-    | {
+    | ({ type: "resizeFootprint"; width?: number; depth?: number } & MovesWalls)
+    | (MovesWalls & {
         type: "moveOutlineEdge";
         wallId: Id;
         /** How far to push the stretch out of the house (negative pulls it in), m. */
@@ -135,20 +191,45 @@ export type PlanCommand = CommandBase &
         /** The stretch, measured along the wall from its start like opening offsets; the whole wall by default. */
         from?: number;
         to?: number;
-      }
+      })
     | { type: "addWall"; wallId?: Id; start: Point2; end: Point2; thickness: number; height?: number }
-    | {
+    | (MovesWalls & {
         type: "moveWall";
         wallId: Id;
         /** Perpendicular displacement: Δy for horizontal walls, Δx for vertical walls. */
         delta: number;
-      }
+      })
     | {
         type: "moveWallEndpoint";
         wallId: Id;
         end: "start" | "end";
         /** New varying coordinate of that end: x for horizontal walls, y for vertical walls. */
         position: number;
+      }
+    | {
+        /**
+         * Steps a stretch of an inside wall back into the room behind it, so
+         * the room in front gains a recess. Walls already standing along the
+         * recess's sides or back serve as they are; the rest are built.
+         */
+        type: "recessWall";
+        wallId: Id;
+        /** The stretch, measured along the wall from its start like opening offsets. */
+        from: number;
+        to: number;
+        /** Where the back of the recess stands: y for horizontal walls, x for vertical ones. */
+        line: number;
+      }
+    | {
+        /**
+         * Takes out only a stretch of an inside wall, so the rooms either side
+         * of it join while the rest of the wall goes on dividing the others.
+         */
+        type: "openWall";
+        wallId: Id;
+        /** The stretch, measured along the wall from its start like opening offsets. */
+        from: number;
+        to: number;
       }
     | { type: "updateWall"; wallId: Id; thickness?: number; height?: number }
     | { type: "deleteWall"; wallId: Id }
@@ -177,12 +258,45 @@ export type PlanCommand = CommandBase &
     | { type: "updateElement"; elementId: Id; changes: ElementChanges }
     | { type: "deleteElement"; elementId: Id }
     | {
+        /** A patio, driveway or detached garage in the garden. Without an id one is made. */
+        type: "addGround";
+        ground: NewGround;
+      }
+    | { type: "updateGround"; groundId: Id; changes: GroundChanges }
+    | { type: "deleteGround"; groundId: Id }
+    | {
+        /** Draws the garden without the terrace or drive it's otherwise given, or with it again. */
+        type: "setBareGarden";
+        part: "patio" | "driveway";
+        bare: boolean;
+      }
+    | { type: "addExtension"; extension: NewExtension }
+    | {
+        /** Moves, resizes or re-roofs an extension; everything on it goes along. */
+        type: "updateExtension";
+        extensionId: Id;
+        changes: ExtensionChanges;
+      }
+    | { type: "deleteExtension"; extensionId: Id }
+    | {
+        /** Gives the wing ending in this wall a roof of its own; null puts it back under the house's. */
+        type: "setWingRoof";
+        wallId: Id;
+        roof: SectionRoof | null;
+      }
+    | {
         /** A new top floor whose outline copies the floor below's, with nothing inside yet. */
         type: "addLevel";
         name?: string;
         /** Ceiling height; the floor below's by default. */
         wallHeight?: number;
         floorThickness?: number;
+        /**
+         * Builds the outside up too: a window over each window and door of the
+         * floor below (same line, same width, a window's own style), and the
+         * dormers move up into the new roof.
+         */
+        lineUp?: boolean;
       }
     | { type: "removeLevel"; levelId: Id }
     | { type: "addStairs"; staircase: Staircase }

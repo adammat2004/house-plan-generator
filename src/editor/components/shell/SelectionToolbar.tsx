@@ -59,7 +59,7 @@ export function SelectionToolbar() {
   );
 }
 
-const LABEL: Record<NonNullable<Selection>["kind"], string> = { room: "Room", wall: "Wall", opening: "Door or window", furniture: "Furniture", stairs: "Stairs", house: "House", element: "Porch, chimney or dormer" };
+const LABEL: Record<NonNullable<Selection>["kind"], string> = { room: "Room", wall: "Wall", opening: "Door or window", furniture: "Furniture", stairs: "Stairs", house: "House", element: "Porch, chimney, dormer or balcony", extension: "Extension", wing: "Wing", ground: "Patio, driveway or garage" };
 
 function Action({ label, onClick, children, disabled, testId, active }: { label: string; onClick: () => void; children: ReactNode; disabled?: boolean; testId?: string; active?: boolean }) {
   return (
@@ -121,7 +121,7 @@ function actionsFor(selection: NonNullable<Selection>, level: ReturnType<typeof 
       if (!opening) return null;
       return (
         <>
-          {opening.kind === "door" && (
+          {opening.kind === "door" && !opening.open && (
             <>
               <Action label="Hinge on the other side" onClick={() => editor.dispatch({ type: "updateOpening", openingId: opening.id, changes: { hinge: opening.hinge === "start" ? "end" : "start" } })} testId="toolbar-flip-hinge">
                 <FlipHingeIcon width={18} height={18} />
@@ -170,6 +170,9 @@ function actionsFor(selection: NonNullable<Selection>, level: ReturnType<typeof 
         </>
       );
     }
+    case "extension":
+    case "wing":
+    case "ground":
     case "house":
       return null;
   }

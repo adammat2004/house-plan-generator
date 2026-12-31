@@ -30,13 +30,13 @@ GEMINI_API_KEY=...
 
 Both keys stay on the server (`/api/design/interpret`, `/api/design/render`). Visitors are limited to 30 AI requests and 20 photos per 10 minutes. If Claude hasn't answered within 25 seconds, the built-in reader answers instead; a photo gives up after 50 seconds. Browser tests run with both keys blanked, so they never make paid calls.
 
-To trace a real site on satellite imagery (Map step, "I have a site"), add a [MapTiler](https://www.maptiler.com/) key:
+To trace a real site on satellite imagery (Layout's Plot page, "I have a site"), add a [MapTiler](https://www.maptiler.com/) key:
 
 ```bash
 NEXT_PUBLIC_MAPTILER_KEY=...
 ```
 
-Unlike the keys above, this one is public — it's read in the browser, not on the server, same as any map SDK key — so restrict it at MapTiler to this app's domains, and set a spend cap there too (see Deploying). Without it, the Map step falls back to the plot-size boxes it always had. This key is baked into the build at `next build` time, so `npm run test:e2e` and `npm run test:screens` blank it explicitly, even if it's set in `.env.local`, so those stay deterministic.
+Unlike the keys above, this one is public — it's read in the browser, not on the server, same as any map SDK key — so restrict it at MapTiler to this app's domains, and set a spend cap there too (see Deploying). Without it, the Plot page falls back to the plot-size boxes it always had. This key is baked into the build at `next build` time, so `npm run test:e2e` and `npm run test:screens` blank it explicitly, even if it's set in `.env.local`, so those stay deterministic.
 
 | Script              | Purpose                                                    |
 | ------------------- | ---------------------------------------------------------- |
@@ -73,7 +73,7 @@ The app has no accounts, so anyone who can reach a deployed copy can spend from 
 
 The plan fills the window. All controls float above it:
 
-- **Top bar:** project name and menu (house dimensions, new house, open file, restore autosave), the numbered steps Structure / Rooms / Design / 3D, undo and redo, save status, Share, Export and **Next** (on to the next step).
+- **Top bar:** project name and menu (house dimensions, new house, open or save a file, restore autosave), save status, the four places Layout / Outside / Inside / Finish, undo and redo, Versions, and **Next** (on to the next place). See ADR 0033.
 - **Left:** the toolbar, with the active tool's options beside it.
 - **Right:** the inspector, which appears only when something is selected.
 - **Bottom right:** view controls.
@@ -111,7 +111,7 @@ House shapes:
 Start from rooms (like drafted.ai):
 
 - **Pick your rooms** on the home screen or the new-project page takes an optional maximum plot size, then opens the editor's **Rooms** step. A typical family home is picked to start with.
-- **Rooms (2)** is a list of room cards (master, double and single bedrooms, ensuite, family bathroom, WC, open-plan or separate kitchen, dining and living rooms, office, utility, garage), each with a tick and a counter. An ensuite needs a master bedroom.
+- **Rooms (2)** is a list of room cards (master, double and single bedrooms, ensuite, family bathroom, WC, open-plan or separate kitchen, dining and living rooms, office, utility, single or double garage), each with a tick and a counter. An ensuite needs a master bedroom.
   - **Presets** fill in a whole house in one go (starter, family homes, bungalow, work from home, annexe). **Inspiration** does the same from example homes.
   - **More options** holds the room sizes, accessibility, preferences and notes.
   - Beside the list, a live 3D preview of the first layout updates as you pick, with room names and areas. It switches between 3D view, 2D plan and Split; Show dimensions; Orbit, Walk, Interior and Exterior cameras; and daylight. **Render photo** turns the preview into a realistic picture with Google Gemini (one paid call, not saved).

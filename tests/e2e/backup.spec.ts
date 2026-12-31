@@ -35,6 +35,9 @@ test.describe("Backups and save status", () => {
     await page.getByTestId("template-card").first().click();
     await expect(page.getByTestId("plan-canvas")).toBeVisible();
     await expect(page.getByTestId("backup-reminder")).toBeVisible({ timeout: 5000 });
+    // It covers nothing: the chat can still be typed in and sent.
+    await page.getByTestId("ai-input").fill("Make the kitchen bigger");
+    await page.getByTestId("ai-send").click({ trial: true });
     await page.getByTestId("backup-reminder-dismiss").click();
     await expect(page.getByTestId("backup-reminder")).toBeHidden();
   });

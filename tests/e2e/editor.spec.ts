@@ -17,8 +17,7 @@ import {
   selectRoomFromList,
   toScreen,
   vertexOf,
-  openRoomPicker,
-} from "./support";
+  openRoomPicker, openDownloads } from "./support";
 
 test.describe("Milestone 1 editing workflow", () => {
   test.beforeEach(async ({ page }) => {
@@ -163,9 +162,9 @@ test.describe("Milestone 1 editing workflow", () => {
     await drawWall(page, { x: 4, y: AXIS.south }, { x: 4, y: AXIS.north });
     const original = await getDoc(page);
 
-    await page.getByTestId("export-menu").click();
+    await page.getByTestId("file-menu").click();
     const downloadPromise = page.waitForEvent("download");
-    await page.getByTestId("export-json").click();
+    await page.getByTestId("save-project-file").click();
     const download = await downloadPromise;
     const path = await download.path();
     const fs = await import("node:fs/promises");
@@ -181,7 +180,7 @@ test.describe("Milestone 1 editing workflow", () => {
     await input.setInputFiles({
       name: "future.json",
       mimeType: "application/json",
-      buffer: Buffer.from(JSON.stringify({ ...original, schemaVersion: 9 })),
+      buffer: Buffer.from(JSON.stringify({ ...original, schemaVersion: exported.plans[0].document.schemaVersion + 1 })),
     });
     await expect(page.getByTestId("notice")).toContainText("newer than this editor supports");
     expect(await getDoc(page)).toEqual(original);
@@ -306,34 +305,42 @@ test.describe("Milestone 1 editing workflow", () => {
     await expect(page.getByTestId("concept-My plan")).toBeVisible();
     await expect(page.getByTestId("tool-select")).toHaveCount(0);
     await page.getByTestId("open-concept-My plan").click();
-    await expect(page.getByTestId("back-to-concepts")).toBeVisible();
-    // A plan with no furniture opens in the 2D plan view; clicks inside a room pick the whole room.
-    await expect(page.getByTestId("view-plan")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("step-refine")).toHaveAttribute("aria-current", "step");
+    // Clicks inside a room pick the whole room.
     await expect(page.getByTestId("tool-wall")).toBeVisible();
     await clickAt(page, { x: 2, y: 6 });
     const selection = await page.evaluate(() => (window.__floorPlanEditor!.getSession() as { selection: { kind: string } | null }).selection);
     expect(selection?.kind).toBe("room");
     await expect(inspector.getByTestId("room-name")).toBeVisible();
-    // Every tool works in either view: windows keep the plan view, furniture shows the furnished one.
+    // The tools that shape the plan are in Layout; furniture is Inside, and its key goes there.
     await page.keyboard.press("n");
-    await expect(page.getByTestId("view-plan")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("tool-window")).toHaveAttribute("aria-pressed", "true");
     await page.keyboard.press("u");
+    await expect(page.getByTestId("mode-interior")).toHaveAttribute("aria-current", "page");
     await expect(page.getByTestId("view-furnished")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("tool-wall")).toHaveCount(0);
     await page.keyboard.press("Escape");
 
-    // The 3D view goes over the plan without leaving Refine; tools wait for the plan to come back.
+    // The 3D view goes over the plan without leaving Inside; tools wait for the plan to come back.
     await page.getByTestId("view-3d").click();
     await expect(page.getByTestId("view-3d")).toHaveAttribute("aria-checked", "true");
-    await expect(page.getByTestId("step-refine")).toHaveAttribute("aria-current", "step");
     await expect(page.getByTestId("present-panel")).toBeVisible();
-    await expect(page.getByTestId("tool-wall")).toHaveCount(0);
+    await expect(page.getByTestId("tool-furniture")).toHaveCount(0);
     await page.keyboard.press("Shift+Digit1");
-    await expect(page.getByTestId("view-plan")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("step-refine")).toHaveAttribute("aria-current", "step");
     await expect(page.getByTestId("tool-wall")).toBeVisible();
 
+    // The number keys go to each place, and the Next button to the one after.
+    for (const [key, place] of [["2", "exterior"], ["3", "interior"], ["4", "finish"], ["1", "plan"]]) {
+      await page.keyboard.press(key);
+      await expect(page.getByTestId(`mode-${place}`)).toHaveAttribute("aria-current", "page");
+    }
+    await page.getByTestId("next-place").click();
+    await expect(page.getByTestId("mode-exterior")).toHaveAttribute("aria-current", "page");
+    await page.getByTestId("mode-plan").click();
+
     // Requirements shows the brief: no tools, and clicks don't select.
-    await page.keyboard.press("2");
+    await page.getByTestId("step-requirements").click();
     await expect(page.getByTestId("step-requirements")).toHaveAttribute("aria-current", "step");
     await expect(page.getByTestId("brief-panel")).toBeVisible();
     await expect(page.getByTestId("tool-select")).toHaveCount(0);
@@ -440,7 +447,7 @@ test.describe("Milestone 1 editing workflow", () => {
     expect(Object.values(level(await getDoc(page)).rooms).map((r) => r.type)).toContain("primary_bedroom");
 
     // Back to Layouts: three more come in new arrangements, as their own set; a copy joins your plans.
-    await page.getByTestId("back-to-concepts").click();
+    await page.getByTestId("step-explore").click();
     await page.getByTestId("generate-more").click();
     await expect(cards).toHaveCount(7);
     await expect(board.getByRole("heading", { name: "3 more" })).toBeVisible();
@@ -456,7 +463,7 @@ test.describe("Milestone 1 editing workflow", () => {
     await board.getByTestId("concept-My plan").click();
     await page.getByTestId("open-concept-My plan").click();
     expect(await getDoc(page)).toEqual(original);
-    await page.getByTestId("back-to-concepts").click();
+    await page.getByTestId("step-explore").click();
     await board.getByTestId("concept-menu-My plan").click();
     await board.getByTestId("concept-duplicate-My plan").click();
     await expect(cards).toHaveCount(8);
@@ -483,7 +490,7 @@ test.describe("Milestone 1 editing workflow", () => {
     await clickAt(page, { x: 4, y: AXIS.north });
     await page.getByTestId("mark-rear").click();
     await page.keyboard.press("Escape");
-    await page.keyboard.press("2");
+    await page.getByTestId("step-requirements").click();
     await page.getByTestId("generate-layouts").click();
     await page.getByTestId("concept-board").getByTestId("concept-Plan A").click();
     await page.getByTestId("open-concept-Plan A").click();
@@ -541,7 +548,7 @@ test.describe("Milestone 1 editing workflow", () => {
     await clickAt(page, { x: 4, y: AXIS.north });
     await page.getByTestId("mark-rear").click();
     await page.keyboard.press("Escape");
-    await page.keyboard.press("2");
+    await page.getByTestId("step-requirements").click();
     await page.getByTestId("generate-layouts").click();
     await page.getByTestId("concept-board").getByTestId("concept-Plan A").click();
     await page.getByTestId("open-concept-Plan A").click();
@@ -573,7 +580,7 @@ test.describe("Milestone 1 editing workflow", () => {
     // Applying returns to the plan as one undoable edit.
     await board.getByTestId("variation-Variation 1").click();
     await page.getByTestId("apply-variation").click();
-    await expect(page.getByTestId("back-to-concepts")).toBeVisible();
+    await expect(page.getByTestId("current-concept")).toBeVisible();
     expect((await historySize(page)).past).toBe(before.past + 1);
     await page.getByTestId("undo").click();
     expect(await getDoc(page)).toEqual(doc);
@@ -628,7 +635,7 @@ test.describe("Milestone 1 editing workflow", () => {
     expect(new Set(await heights())).toEqual(new Set([2.4]));
 
     // Export the model.
-    await page.getByTestId("export-menu").click();
+    await openDownloads(page);
     const download = page.waitForEvent("download");
     await page.getByTestId("export-glb").click();
     expect((await download).suggestedFilename()).toMatch(/\.glb$/);

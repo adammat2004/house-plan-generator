@@ -97,7 +97,7 @@ export function roomContext(level: Level, roomId: Id, ignore: ReadonlySet<Id> = 
       // The leaf swings to the side of the wall's left normal for "left".
       const leftIsPlus = horizontal ? axis.normal.y > 0 : axis.normal.x > 0;
       const swingPlus = (opening.swingSide === "left") === leftIsPlus;
-      const reach = Math.max(opening.width, PASSAGE);
+      const reach = opening.open ? PASSAGE : Math.max(opening.width, PASSAGE);
       doorZones.push(strip(swingPlus ? 1 : -1, reach, 0.05), strip(swingPlus ? -1 : 1, PASSAGE, 0.05));
       doorSpans.push({ horizontal, line: axis.line, lo, hi });
     } else {

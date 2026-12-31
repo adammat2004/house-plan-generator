@@ -4,6 +4,9 @@ import type { AgentContext, AgentPhoto } from "@/domain/agent/request";
 import type { Id, PlanDocument } from "@/domain/plan/types";
 import type { Appearance } from "@/domain/project/schema";
 import { levelOf } from "@/domain/plan/levels";
+import { generationPlot } from "@/domain/project/site";
+import { tracedSite } from "@/domain/site/fit";
+import { HISTORY_LIMIT } from "./history";
 import type { EditorActions, EditorStores } from "./stores";
 
 /**
@@ -47,6 +50,8 @@ export interface AssistantState {
   running: boolean;
   /** Whether the server has an AI key: "no" shows the unavailable state. */
   available: "unknown" | "yes" | "no";
+  /** What a project's chat opens by saying: how its rooms were made when the AI couldn't read the description. */
+  opening: { projectId: Id; text: string } | null;
 }
 
 /** Where a turn's changes stand against the plan as it is now. */
@@ -71,7 +76,7 @@ export function createAssistant(
   /** The tab the user is in and what they've picked, sent with each turn. */
   contextOf?: () => AgentContext | null,
 ) {
-  const store = createStore<AssistantState>(() => ({ turns: [], running: false, available: "unknown" }));
+  const store = createStore<AssistantState>(() => ({ turns: [], running: false, available: "unknown", opening: null }));
   let nextTurn = 1;
   let nextStep = 1;
 
@@ -79,6 +84,27 @@ export function createAssistant(
     store.setState((s) => ({ turns: s.turns.map((t) => (t.id === id ? { ...t, ...patch(t) } : t)) }));
   const present = () => stores.documents.getState().history.present;
   const look = () => stores.project.getState().appearance;
+
+  /** How this project sizes its houses, in case the assistant lays the house out again. */
+  const sizingNow = () => {
+    const { sizing, site } = stores.project.getState();
+    const auto = sizing?.footprint === "auto";
+    const plot = generationPlot({ site, sizing });
+    const fit = auto ? tracedSite(site)?.fit : undefined;
+    return { footprint: auto ? ("auto" as const) : ("source" as const), ...(plot ? { plot } : {}), ...(fit ? { fit } : {}) };
+  };
+
+  /** What became of a turn's change, when the house doesn't have it: the user undid it, or it was never applied. */
+  const outcomeOf = (turn: AssistantTurn): { outcome?: "undone" | "not-applied" } => {
+    if (turn.error) return { outcome: "not-applied" };
+    const { past, present: now } = stores.documents.getState().history;
+    if (turn.after && turn.after !== now && !past.includes(turn.after)) {
+      // Once the history is full its oldest steps are forgotten, not undone.
+      const forgotten = past.length >= HISTORY_LIMIT && !!turn.before && !past.includes(turn.before) && now !== turn.before;
+      return forgotten ? {} : { outcome: "undone" };
+    }
+    return !turn.after && actions.statusOf(turn) === "reverted" ? { outcome: "undone" } : {};
+  };
 
   /** Reads the response's lines as they arrive. */
   async function readEvents(response: Response, onEvent: (event: AgentStreamEvent) => void) {
@@ -117,8 +143,8 @@ export function createAssistant(
     },
 
     /** Sends one request to the assistant and applies what it changes as one undo step. */
-    async ask(text: string, options: { photo?: AgentPhoto } = {}): Promise<void> {
-      const { photo } = options;
+    async ask(text: string, options: { photo?: AgentPhoto; marked?: AgentContext["marked"] } = {}): Promise<void> {
+      const { photo, marked } = options;
       const request = text.trim();
       if (!request || store.getState().running) return;
       const id = nextTurn++;
@@ -129,7 +155,7 @@ export function createAssistant(
         .slice(-HISTORY_TURNS)
         .flatMap((t) => [
           { role: "user" as const, text: t.text },
-          { role: "assistant" as const, text: t.reply! },
+          { role: "assistant" as const, text: t.reply!, ...outcomeOf(t) },
         ]);
       store.setState((s) => ({ running: true, turns: [...s.turns, { id, text: request, status: "running", steps: [], changes: [], failures: [], unsupported: [], kept: false, ...(photo ? { photoUrl: `data:${photo.mediaType};base64,${photo.data}` } : {}) }] }));
       try {
@@ -139,13 +165,17 @@ export function createAssistant(
         const source = present();
         const sourceLook = look();
         const selected = session.selection?.kind === "room" ? session.selection.id : null;
-        const context = contextOf?.() ?? undefined;
+        const base = contextOf?.() ?? undefined;
+        const context = base && marked ? { ...base, marked } : base;
+        // Only the plot's size and gaps, never the traced boundary: that says where the user lives.
+        const site = stores.project.getState().site;
+        const plot = site ? { setbacks: site.setbacks, ...(site.plot ? { plot: site.plot } : {}) } : null;
         let response: Response;
         try {
           response = await fetch(endpoint, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text: request, history, document: source, brief: stores.project.getState().brief, ...(sourceLook ? { appearance: sourceLook } : {}), selectedRoomId: selected, ...(context ? { context } : {}), ...(photo ? { photo } : {}) }),
+            body: JSON.stringify({ text: request, history, document: source, brief: stores.project.getState().brief, ...(sourceLook ? { appearance: sourceLook } : {}), ...(plot ? { site: plot } : {}), sizing: sizingNow(), selectedRoomId: selected, ...(context ? { context } : {}), ...(photo ? { photo } : {}) }),
             signal: AbortSignal.timeout(timeoutMs),
           });
         } catch (error) {
@@ -176,13 +206,13 @@ export function createAssistant(
         }
         const planChanged = JSON.stringify(result.document) !== JSON.stringify(source);
         if (planChanged) {
-          const applied = editor.dispatch({ type: "replaceDocument", document: result.document });
+          const applied = editor.replaceDesign(result.document, result.brief);
           if (!applied.ok) return patchTurn(id, () => ({ ...done, changes: [], error: applied.issues[0]?.message ?? "That change couldn't be applied." }));
         }
         const lookPatch: Partial<AssistantTurn> = {};
         if (result.appearance) {
           const lookBefore = look();
-          editor.replaceLook(result.appearance);
+          editor.replaceLook(result.appearance, planChanged);
           const lookAfter = look();
           if (lookAfter !== lookBefore && lookBefore && lookAfter) Object.assign(lookPatch, { lookBefore, lookAfter });
         }

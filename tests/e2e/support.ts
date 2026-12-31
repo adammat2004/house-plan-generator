@@ -150,3 +150,32 @@ export async function openRoomPicker(page: Page) {
   await expect(page.getByTestId("room-picker")).toBeVisible();
 }
 
+
+/** In Outside, adds one where the app thinks best: picks it in the Add panel, then "Choose a spot for me". */
+export async function addOutside(page: Page, kind: string) {
+  await showAddPanel(page);
+  await page.getByTestId(`add-outside-${kind}`).click();
+  await page.getByTestId("place-for-me").click();
+  await expect(page.getByTestId("placing-note")).toHaveCount(0);
+}
+
+/** In Outside, goes back from what's picked to what can be added. */
+export async function showAddPanel(page: Page) {
+  await expect(page.getByTestId("outside-back").or(page.getByTestId("add-outside"))).toBeVisible();
+  if (await page.getByTestId("outside-back").isVisible()) await page.getByTestId("outside-back").click();
+  await expect(page.getByTestId("add-outside")).toBeVisible();
+}
+
+/** Opens the list of everything the house has outside. */
+export async function openOutsideList(page: Page) {
+  await showAddPanel(page);
+  const list = page.getByTestId("outside-list");
+  if ((await list.getAttribute("open")) === null) await list.locator("summary").click();
+}
+
+/** Opens Finish's menu of downloads. */
+export async function openDownloads(page: Page) {
+  await page.getByTestId("mode-finish").click();
+  await expect(page.getByTestId("review-panel")).toBeVisible();
+  await page.getByTestId("export-menu").click();
+}

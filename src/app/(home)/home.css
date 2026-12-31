@@ -414,6 +414,33 @@
 }
 
 /* Styles: one card per look, each starting a house dressed in it. */
+.outside-start {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.outside-start .segmented {
+  flex: 0 1 auto;
+}
+
+.outside-start .segmented button {
+  padding: 0 var(--space-4);
+  white-space: nowrap;
+}
+
+.section-header.is-tall {
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.section-header.is-tall p {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-body);
+}
+
 .style-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
@@ -903,6 +930,32 @@
   line-height: 1.55;
 }
 
+.explained-list {
+  margin: 0;
+  padding: 6px var(--space-6);
+}
+
+.explained-list > div {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: 14px;
+  padding: 11px 0;
+  line-height: 1.55;
+}
+
+.explained-list > div + div {
+  border-top: 1px solid var(--line);
+}
+
+.explained-list dt {
+  font-weight: 600;
+}
+
+.explained-list dd {
+  margin: 0;
+  color: var(--ink-2);
+}
+
 .shortcut-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
@@ -943,6 +996,11 @@
   margin: var(--space-6) 0 0;
   color: var(--ink-3);
   font-size: var(--fs-small);
+}
+
+.help-next a {
+  color: var(--brand);
+  text-decoration: underline;
 }
 
 .help-cta {

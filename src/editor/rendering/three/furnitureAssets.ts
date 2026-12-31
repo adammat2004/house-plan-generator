@@ -5,7 +5,10 @@ import type { Furniture } from "@/domain/plan/types";
 import { styleOfItem, type StyleArg, type StyleOf } from "@/domain/interior/itemStyles";
 import type { InteriorStyle } from "@/domain/project/schema";
 import { assetForItem, assetScale, type FurnitureAsset } from "../assets/manifest";
+import { COLOURED_PART } from "@/domain/furniture/catalog";
+import { FURNITURE_COLOUR_SWATCH } from "@/domain/interior/furnitureColours";
 import type { FurniturePlacement } from "./houseModel";
+import { recoloured } from "./recolour";
 
 /**
  * Furniture models from the asset library (ADR 0012), loaded once and
@@ -39,12 +42,68 @@ function markShared(root: THREE.Object3D) {
   });
 }
 
+/** Puts right what a model came with: the bath's wood finish runs down inside it, and the bedside table has a bare patch by its drawer. */
+function tidy(asset: FurnitureAsset, root: THREE.Object3D) {
+  if (asset.kind !== "bath" && asset.kind !== "bedside_table") return;
+  root.updateMatrixWorld(true);
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || Array.isArray(o.material)) return;
+    if (asset.kind === "bedside_table") return patchWood(o.material as THREE.MeshStandardMaterial);
+    // White enamel, and whatever stands above the rim is the tap.
+    const geometry = (o.geometry as THREE.BufferGeometry).toNonIndexed();
+    const at = geometry.attributes.position;
+    const p = new THREE.Vector3();
+    const [enamel, tap]: [number[], number[]] = [[], []];
+    for (let i = 0; i < at.count; i += 3) {
+      let y = 0;
+      for (let k = 0; k < 3; k++) y += p.fromBufferAttribute(at, i + k).applyMatrix4(o.matrixWorld).y / 3;
+      (y > BATH_RIM ? tap : enamel).push(i, i + 1, i + 2);
+    }
+    geometry.setIndex([...enamel, ...tap]);
+    geometry.addGroup(0, enamel.length, 0);
+    geometry.addGroup(enamel.length, tap.length, 1);
+    o.geometry.dispose();
+    o.geometry = geometry;
+    o.material = [new THREE.MeshStandardMaterial({ color: "#f4f3ef", roughness: 0.16 }), new THREE.MeshStandardMaterial({ color: "#b9b5ac", roughness: 0.25, metalness: 0.9 })];
+  });
+}
+
+/** Height of the bath model's rim, m. */
+const BATH_RIM = 0.392;
+
+/** Gives pale grey patches of a wooden model's picture the wood's own colour. */
+function patchWood(material: THREE.MeshStandardMaterial) {
+  const image = material.map?.image as CanvasImageSource & { width: number; height: number };
+  const canvas = typeof document === "undefined" || !image ? null : document.createElement("canvas");
+  const g = canvas?.getContext("2d");
+  if (!canvas || !g) return;
+  [canvas.width, canvas.height] = [image.width, image.height];
+  g.drawImage(image, 0, 0);
+  const picture = g.getImageData(0, 0, canvas.width, canvas.height);
+  const { data } = picture;
+  const wood = [0, 0, 0, 0];
+  const pale = (i: number) => Math.max(data[i], data[i + 1], data[i + 2]) - Math.min(data[i], data[i + 1], data[i + 2]) < 28 && data[i] > 110;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i] - data[i + 2] < 40) continue;
+    for (let k = 0; k < 3; k++) wood[k] += data[i + k];
+    wood[3]++;
+  }
+  if (!wood[3]) return;
+  for (let i = 0; i < data.length; i += 4) if (pale(i)) for (let k = 0; k < 3; k++) data[i + k] = wood[k] / wood[3];
+  g.putImageData(picture, 0, 0);
+  const map = material.map!.clone();
+  map.image = canvas;
+  map.needsUpdate = true;
+  material.map = map;
+}
+
 function load(asset: FurnitureAsset): Promise<void> {
   let pending = loading.get(asset.glb);
   if (!pending) {
     pending = loader
       .loadAsync(asset.glb)
       .then((gltf) => {
+        tidy(asset, gltf.scene);
         markShared(gltf.scene);
         templates.set(asset.glb, gltf.scene);
         generation++;
@@ -97,6 +156,13 @@ export const furnitureModels: FurnitureModels = {
     const template = asset && templates.get(asset.glb);
     if (!asset || !template) return null;
     const copy = template.clone(true);
+    const part = item.colour && COLOURED_PART[item.kind];
+    if (item.colour && part) {
+      const { shade } = FURNITURE_COLOUR_SWATCH[item.colour];
+      copy.traverse((o) => {
+        if (o instanceof THREE.Mesh) o.material = Array.isArray(o.material) ? o.material.map((m) => recoloured(m, shade, part)) : recoloured(o.material, shade, part);
+      });
+    }
     const holder = new THREE.Group();
     holder.add(copy);
     const [sx, sy, sz] = assetScale(item, asset);

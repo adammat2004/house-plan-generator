@@ -66,7 +66,7 @@ function goodHouse(): PlanDocument {
   doc = name(doc, P.bedroom, "Bedroom", "bedroom");
   doc = name(doc, P.kitchen, "Kitchen", "kitchen");
   for (const p of [P.frontDoor, P.hallToLiving, P.hallToBedroom, P.livingToKitchen, P.gardenDoor]) doc = add(doc, p, "door");
-  doc = add(doc, { x: 5.5, y: AXIS.south }, "window", 1.5);
+  doc = add(doc, { x: 5.5, y: AXIS.south }, "window", 2.4);
   doc = add(doc, P.bedroomWindow, "window");
   doc = add(doc, { x: AXIS.east, y: 7 }, "window");
   return doc;

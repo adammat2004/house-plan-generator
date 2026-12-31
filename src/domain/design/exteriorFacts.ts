@@ -1,14 +1,17 @@
-import { ELEMENT_KINDS, ELEMENT_ROOFS, EXTERIOR_FINISHES, takesWallColour, WALL_COLOURS, WINDOW_STYLES } from "../exterior/catalog";
+import { BALUSTRADES, ELEMENT_KINDS, ELEMENT_ROOFS, EXTERIOR_FINISHES, GARAGE_ROOFS, GROUND_KINDS, GROUND_SURFACES, ROOF_FINISHES, SECTION_ROOF_FORMS, sectionRoofFinish, takesWallColour, WALL_COLOURS, WINDOW_STYLES } from "../exterior/catalog";
+import { extensionParts, houseOutline, openWingsOf } from "../exterior/extensions";
+import { groundsOf, groundSurface, sideOfGround } from "../exterior/grounds";
 import { ridgeAlongX, ridgeAxis } from "../exterior/facing";
 import { analyzeEnvelope, type EnvelopeSide } from "../geometry/envelope";
 import { OPPOSITE_SIDE } from "../geometry/outline";
-import type { PlanDocument } from "../plan/types";
+import type { PlanDocument, SectionRoof } from "../plan/types";
 import type { Appearance } from "../project/schema";
 
 /**
  * The exterior model (ADR 0020) as plain facts for a photo prompt: which
  * sides and floors are faced differently from the rest, the windows' style
- * and shutters, and the porches, chimneys and dormers. Sides are named for
+ * and shutters, the porches, chimneys, dormers and balconies, and what
+ * stands in the garden. Sides are named for
  * the house (front, rear, left and right as seen from the front), never by
  * compass or coordinates.
  */
@@ -31,12 +34,35 @@ export interface FacingAccent extends Facing {
   part?: boolean;
 }
 
+/** A bay window or a garage door, by the side it's on. */
+export interface FeatureFact {
+  kind: "bay" | "garage";
+  where: HouseSide;
+  floor: "ground" | "upper";
+}
+
 export interface ElementFact {
   kind: (typeof ELEMENT_KINDS)[number];
   where: HouseSide;
   roof?: (typeof ELEMENT_ROOFS)[number];
   /** A chimney's facing; absent means brick. */
   finish?: Finish;
+  balustrade?: (typeof BALUSTRADES)[number];
+}
+
+/** A patio, driveway or detached garage, by the side of the house it's on. */
+export interface GardenFact {
+  kind: (typeof GROUND_KINDS)[number];
+  where: HouseSide;
+  surface?: (typeof GROUND_SURFACES)[number];
+  roof?: (typeof GARAGE_ROOFS)[number];
+}
+
+export interface SectionFact {
+  kind: "extension" | "wing";
+  where: HouseSide;
+  roof: (typeof SECTION_ROOF_FORMS)[number];
+  covering: (typeof ROOF_FINISHES)[number];
 }
 
 export interface ExteriorFacts {
@@ -46,9 +72,14 @@ export interface ExteriorFacts {
   accents: FacingAccent[];
   /** The most common window style when it isn't the default casement. */
   windowStyle?: (typeof WINDOW_STYLES)[number];
+  /** Bay windows and garage doors, one for each. */
+  features: FeatureFact[];
   /** Some windows have shutters. */
   shutters: boolean;
   elements: ElementFact[];
+  /** Extensions, and wings with a roof of their own. */
+  sections: SectionFact[];
+  garden: GardenFact[];
 }
 
 const LEFT_OF: Record<EnvelopeSide, EnvelopeSide> = { south: "west", north: "east", east: "south", west: "north" };
@@ -78,8 +109,10 @@ export function exteriorFacts(plan: Pick<PlanDocument, "levels">, appearance: Ap
   const groups = new Map<string, Map<string, number>>();
   const windowStyles = new Map<string, number>();
   let shutters = false;
+  const features: FeatureFact[] = [];
   const elements: ElementFact[] = [];
   const pitched = appearance.roofForm === "hipped" || appearance.roofForm === "gabled";
+  const sections: SectionFact[] = [];
   const topIndex = plan.levels.length - 1;
   plan.levels.forEach((level, i) => {
     const env = analyzeEnvelope(level);
@@ -97,6 +130,9 @@ export function exteriorFacts(plan: Pick<PlanDocument, "levels">, appearance: Ap
       groups.set(g, group);
     }
     for (const o of Object.values(level.openings)) {
+      const on = env.info.sideOfWall[o.wallId];
+      if (on && o.kind === "window" && o.bay) features.push({ kind: "bay", where: named[on], floor });
+      if (on && o.kind === "door" && o.garage) features.push({ kind: "garage", where: named[on], floor });
       if (o.kind !== "window" || !(o.wallId in env.info.sideOfWall)) continue;
       const style = o.style ?? "casement";
       windowStyles.set(style, (windowStyles.get(style) ?? 0) + 1);
@@ -108,12 +144,20 @@ export function exteriorFacts(plan: Pick<PlanDocument, "levels">, appearance: Ap
       if (e.kind === "dormer") {
         // As in 3D: only in a pitched roof over the top floor, and not on a gable end (a gabled roof's ridge runs the way its gables are asked to face, else along the longer side).
         if (!pitched || i !== topIndex) continue;
-        const alongX = ridgeAlongX(env.info.width, env.info.depth, appearance.gableFacing ? ridgeAxis(appearance.gableFacing, rear) : undefined);
+        const house = houseOutline(level)?.ring ?? env.info.outsideRing;
+        const across = (k: "x" | "y") => Math.max(...house.map((p) => p[k])) - Math.min(...house.map((p) => p[k]));
+        const alongX = ridgeAlongX(across("x"), across("y"), appearance.gableFacing ? ridgeAxis(appearance.gableFacing, rear) : undefined);
         if (appearance.roofForm === "gabled" && (side === "east" || side === "west") === alongX) continue;
       }
-      elements.push({ kind: e.kind, where: named[side], ...(e.kind !== "chimney" ? { roof: e.roof } : e.finish ? { finish: e.finish } : {}) });
+      elements.push({ kind: e.kind, where: named[side], ...("roof" in e ? { roof: e.roof } : {}), ...(e.kind === "chimney" && e.finish ? { finish: e.finish } : {}), ...(e.kind === "balcony" ? { balustrade: e.balustrade ?? "metal" } : {}) });
     }
   });
+
+  const section = (kind: SectionFact["kind"], facing: EnvelopeSide, roof: SectionRoof) => sections.push({ kind, where: named[facing], roof: roof.form, covering: sectionRoofFinish(roof.form, roof.finish, appearance.roof) });
+  for (const x of extensionParts(plan.levels[0])) section("extension", x.facing, x.extension.roof);
+  for (const { level, wing } of openWingsOf(plan.levels)) if (level.wingRoofs?.[wing.wallId]) section("wing", wing.facing, level.wingRoofs[wing.wallId]);
+
+  const garden: GardenFact[] = groundsOf(plan.levels[0]).map((g) => ({ kind: g.kind, where: named[sideOfGround(plan.levels[0], g)], ...(g.kind === "garage" ? { roof: g.roof } : { surface: groundSurface(g)! }) }));
 
   const main = parse([...total].sort((a, b) => b[1] - a[1] || (a[0] === key(facingOf(undefined, undefined, appearance)) ? -1 : 1))[0]?.[0] ?? key(facingOf(undefined, undefined, appearance)));
   const mainKey = key(main);
@@ -142,7 +186,10 @@ export function exteriorFacts(plan: Pick<PlanDocument, "levels">, appearance: Ap
     main,
     accents: accents.slice(0, 8),
     ...(topStyle && topStyle[0] !== "casement" ? { windowStyle: topStyle[0] as (typeof WINDOW_STYLES)[number] } : {}),
+    features: features.slice(0, 8),
     shutters,
     elements: elements.slice(0, 12),
+    sections: sections.slice(0, 8),
+    garden,
   };
 }

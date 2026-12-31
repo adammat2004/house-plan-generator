@@ -126,8 +126,9 @@ export function HomeDashboard() {
       )}
 
       <section className="home-section" id="styles" aria-labelledby="styles-title">
-        <div className="section-header">
-          <h2 id="styles-title">Start from a style</h2>
+        <div className="section-header is-tall">
+          <h2 id="styles-title">Just the outside</h2>
+          <p>No floor plan needed. Choose a shape and size, then click a style. We put simple rooms inside, and you can change them later or leave them.</p>
         </div>
         <StyleRow />
       </section>
@@ -245,34 +246,59 @@ export function TemplatesPage() {
   );
 }
 
+/** What the app does, in the order most people meet it. */
 const STEPS = [
   {
-    title: "Map",
-    text: "Optionally, say how big your plot is, how much garden to leave front, back and sides, and which way is north. Leave it blank and each house is sized to its rooms.",
+    title: "Start on Home",
+    text: "Describe your house in a sentence or two, add a photo of one you like, or pick a style. It opens as a finished house, seen from the street. You can also pick your rooms first, draw it yourself or open a saved file.",
   },
   {
-    title: "Requirements",
-    text: "Say how many bedrooms, bathrooms and living spaces you want, the shape of house, and whether it has one storey or two. The plan beside the list redraws as you go. Add notes about anything else in your own words.",
+    title: "Shape the outside",
+    text: "Outside is your house in 3D. Under Add, pick something and click the wall where you want it. Under Style, choose the roof, walls, window frames and front door. Click anything on the house to change it. No floor plan needed: you can work on the outside alone.",
   },
   {
-    title: "Explore",
-    text: "Get five layouts drawn from your rooms, each with the house from the garden and its plan at the same scale. Each has a name that says how it differs, and things to check. Ask for more layouts whenever you like.",
+    title: "Arrange the rooms, if you want to",
+    text: "Layout is the floor plan. Pick your rooms and get five layouts, or open one and move its walls, doors and rooms. Another layout is another house, so what you added outside stays with the layout you added it to.",
   },
   {
-    title: "Refine",
-    text: "Open the layout you like. Click a room to rename it, resize it or swap it with another, drag walls, doors and windows, ask for changes in your own words, and add furniture. Switch between the 2D plan, 3D and the furnished plan at the top. Add a floor (up to three) and put in stairs.",
+    title: "Finish the inside",
+    text: "In Inside, pick a room to change its paint, floor and furniture, or add a photo of a room you like and build it in your house.",
   },
   {
-    title: "Review",
-    text: "See the design summed up with its rooms, finishes and things to check, change the roof and finishes in 3D, turn rooms into photos, and download a presentation image, the plan, a 3D model or the project file.",
+    title: "Ask, keep and undo",
+    text: "Ask for any change in the chat on the left. Pick a wall or a room first and it knows what you mean by “this”. Undo and redo are at the top of the screen, and Versions beside them saves the design to come back to.",
+  },
+  {
+    title: "Take it with you",
+    text: "Finish shows the plan, the house in 3D, photos and drawings. Download a presentation image there, or a PDF, CAD and 3D files, or a project file to open on another computer.",
   },
 ];
 
+const PLAN_STEPS: Array<[string, string]> = [
+  ["Plot", "The size of your plot, how much garden to leave and which way is north. You can skip it."],
+  ["Rooms", "How many bedrooms, bathrooms and living spaces, the shape of the house, and one storey or two."],
+  ["Layouts", "Five layouts drawn from your rooms, each with the house from the street and its plan."],
+  ["Floor plan", "Click a room to rename, resize or swap it. Drag walls, doors and windows. Add floors and stairs."],
+];
+
+const OUTSIDE_TOOLS: Array<[string, string]> = [
+  ["Add something", "Pick it, and the walls that can take it turn green. Click one to put it there. You can also drag it onto the house, or have a spot chosen for you."],
+  ["Change something", "Click it on the house. Its settings show on the right, with nothing else in the way. Drag it to move it."],
+  ["Look round", "The arrows under the house turn it. Front, Back and Above go straight there. Or drag to turn it yourself."],
+  ["Storeys", "Plus adds a floor on top with its rooms, stairs and windows. Minus takes it off."],
+  ["Extension", "Pull its handles to resize it, or drag it to another wall. It can have its own roof and walls. Whatever it hides comes back when you move or remove it."],
+  ["Dormer", "Goes in a hipped or gabled roof, above a wall the roof slopes down to."],
+  ["Balcony", "Goes upstairs, off a bedroom where there is one, with glass doors. Take it away and the window comes back."],
+  ["Garden", "Patios, driveways and garages. Pull their handles to resize them, or drag them about. The terrace and drive already there can be changed or removed too."],
+  ["Draw it", "Mark a box on a wall, then choose what goes there or ask for it in words."],
+];
+
 const SHORTCUTS: Array<[string, string]> = [
-  ["1 2 3 4 5", "Map, Requirements, Explore, Refine, Review"],
-  ["⇧1 ⇧2 ⇧3", "2D Plan, 3D View, Furnished"],
+  ["1 2 3 4", "Layout, Outside, Inside, Finish"],
+  ["⇧1 ⇧2 ⇧3", "Floor plan, 3D, furnished plan"],
   ["V", "Select"],
   ["U", "Furniture"],
+  ["R", "Rooms"],
   ["W", "Wall"],
   ["D", "Door"],
   ["N", "Window"],
@@ -280,14 +306,30 @@ const SHORTCUTS: Array<[string, string]> = [
   ["Page Up / Page Down", "The floor above or below"],
   ["L", "List of rooms and walls"],
   ["F", "Fit the plan to the screen"],
-  ["⌘Z / ⇧⌘Z", "Undo / redo"],
+  ["⌘Z / ⇧⌘Z", "Undo / redo (Ctrl on Windows)"],
   ["Esc", "Cancel, or finish a wall"],
 ];
+
+function Explained({ title, items }: { title: string; items: Array<[string, string]> }) {
+  return (
+    <section className="home-section">
+      <SectionHeader title={title} />
+      <dl className="explained-list home-card">
+        {items.map(([name, text]) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>{text}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
 
 export function HelpPage() {
   return (
     <>
-      <PageTitle title="How it works" lead="From a list of rooms to a house you can walk round, in five steps. Everything saves as you go, in this browser." />
+      <PageTitle title="How it works" lead="From a few words to a house you can walk round. Everything saves as you go, in this browser." />
       <ol className="help-steps">
         {STEPS.map((s, i) => (
           <li key={s.title} className="home-card">
@@ -299,6 +341,8 @@ export function HelpPage() {
           </li>
         ))}
       </ol>
+      <Explained title="The pages in Layout" items={PLAN_STEPS} />
+      <Explained title="Building on the outside" items={OUTSIDE_TOOLS} />
       <section className="home-section">
         <SectionHeader title="Keyboard shortcuts" />
         <dl className="shortcut-list home-card">
@@ -312,7 +356,9 @@ export function HelpPage() {
           ))}
         </dl>
       </section>
-      <p className="help-next">Coming next: sharing and imperial units.</p>
+      <p className="help-next">
+        Prefer feet and inches? Change the units in <Link href="/settings">Settings</Link>. On a phone you can look round the house and change its colours and roof; building and editing need a computer.
+      </p>
       <div className="help-cta">
         <StartDesigningButton />
       </div>

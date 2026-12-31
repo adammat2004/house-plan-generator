@@ -164,7 +164,11 @@ describe("golden layouts", () => {
         const { boxes, floors, outside, wallHeight, labels, site } = buildHouseModel(lvl, options);
         // Floors as the flat ring list they were stored as before each became a list of polygons.
         const legacyFloors = floors.map(({ polygons, ...floor }) => ({ ...floor, rings: polygons.flatMap((p) => [p.outer, ...p.holes]) }));
-        expect(fingerprint({ boxes, floors: legacyFloors, outside, wallHeight, labels, site })).toMatchSnapshot();
+        // Boxes as they were before each door and window piece was tagged with its opening, for picking: the geometry is what's checked.
+        const legacyBoxes = boxes.map((box) => Object.fromEntries(Object.entries(box).filter(([key]) => key !== "openingId")));
+        // The garden as it was before the plan's own patios, driveways and garages, of which these houses have none.
+        const legacySite = site && Object.fromEntries(Object.entries(site).filter(([key]) => !["drives", "paving", "garages"].includes(key)));
+        expect(fingerprint({ boxes: legacyBoxes, floors: legacyFloors, outside, wallHeight, labels, site: legacySite })).toMatchSnapshot();
       }
       expect(fingerprint(buildDimensions(lvl, null))).toMatchSnapshot();
       const someRoom = Object.keys(lvl.rooms).sort()[0];

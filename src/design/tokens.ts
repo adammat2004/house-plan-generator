@@ -24,6 +24,7 @@ export const COLOR = {
   "accent-ink": "#245848",
   "accent-soft": "#e5efeb",
   "accent-line": "#c5dcd4",
+  handle: "#2b7bf3",
   danger: "#b8432f",
   "danger-soft": "#f6e3df",
   "danger-line": "#e9c4bb",

@@ -1,156 +1,204 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { ELEMENT_LIMITS } from "@/domain/exterior/catalog";
-import { endPartPreview, previewPart } from "../../rendering/three/registry";
-import { ELEMENT_LABEL } from "@/domain/exterior/catalog";
-import type { ElementKind } from "@/domain/plan/types";
-import { editor, useSessionState } from "../../state/editor";
-import { aim, set3d } from "../present/actions";
-import { setPresentTab, usePresentTab, type PresentTab } from "../present/presentTabs";
+import { Button } from "@/components/ui/controls";
+import { RedoIcon, SunIcon, UndoIcon } from "@/components/ui/icons";
+import { showMark3d, turn3d } from "../../rendering/three/registry";
+import type { Sketch } from "../../rendering/three/viewer";
+import { assistant, editor, useAssistantState, useDocumentState, useSessionState } from "../../state/editor";
+import { outsideWall } from "../../state/outside";
 import type { CameraMode } from "../../state/stores";
-import { addToOutside } from "./ExteriorPanel";
+import { aim, set3d } from "../present/actions";
+import { setDrawing, setSketch, useDrawing, useSketch } from "./drawOnHouse";
 import { commitPart } from "./outsideParts";
-
-type Carry = { kind: ElementKind; x: number; y: number; moving: boolean; over: ReturnType<typeof previewPart> };
+import { ADD_NAME, fixAndPlace, isGardenKind, placeForMe, stopPlacing, usePlacing } from "./placing";
 
 const VIEWS: ReadonlyArray<{ id: CameraMode; label: string }> = [
   { id: "front", label: "Front" },
   { id: "back", label: "Back" },
-  { id: "side", label: "Side" },
-  { id: "aerial", label: "Aerial" },
-  { id: "orbit", label: "Orbit" },
+  { id: "aerial", label: "Above" },
 ];
 
-const SHOWS: ReadonlyArray<{ id: PresentTab; label: string }> = [
-  { id: "3d", label: "3D" },
-  { id: "gallery", label: "Photos" },
-  { id: "elevations", label: "Drawings" },
-];
-
-/** Over the house in Exterior: which side to look at, day or evening, and the 3D model, photos or drawings. */
-export function ExteriorBar() {
-  const camera = useSessionState((s) => s.view3d.camera);
-  const lighting = useSessionState((s) => s.view3d.lighting);
-  const tab = usePresentTab();
+/** Under the house in Outside: walk round it, look from the front, back or above, and see it by day or in the evening. */
+export function OutsideViews() {
+  const evening = useSessionState((s) => s.view3d.lighting === "evening");
   return (
-    <div className="exterior-bar" data-chrome="top">
-      {tab === "3d" ? (
-        <div className="pill-group floating" role="group" aria-label="View">
-          {VIEWS.map((v) => (
-            <button key={v.id} type="button" className={camera === v.id ? "is-active" : undefined} aria-pressed={camera === v.id} onClick={() => aim(v.id)} data-testid={`exterior-view-${v.id}`}>
-              {v.label}
-            </button>
-          ))}
-        </div>
-      ) : (
-        <span />
-      )}
-      <div className="exterior-bar-end">
-        {tab === "3d" && (
-          <div className="pill-group floating" role="group" aria-label="Light">
-            <button type="button" className={lighting !== "evening" ? "is-active" : undefined} aria-pressed={lighting !== "evening"} onClick={() => set3d({ lighting: "midday" })}>
-              Day
-            </button>
-            <button type="button" className={lighting === "evening" ? "is-active" : undefined} aria-pressed={lighting === "evening"} onClick={() => set3d({ lighting: "evening" })} data-testid="exterior-evening">
-              Evening
-            </button>
-          </div>
-        )}
-        <div className="pill-group floating" role="tablist" aria-label="Show">
-          {SHOWS.map((v) => (
-            <button key={v.id} type="button" role="tab" aria-selected={tab === v.id} className={tab === v.id ? "is-active" : undefined} onClick={() => setPresentTab(v.id)} data-testid={`exterior-show-${v.id}`}>
-              {v.label}
-            </button>
-          ))}
-        </div>
-      </div>
+    <div className="outside-views floating" data-chrome="bottom" role="toolbar" aria-label="View">
+      <button type="button" className="icon-btn" aria-label="Turn left" data-tooltip="Turn left" data-tooltip-side="top" onClick={() => turn3d(-1)} data-testid="outside-turn-left">
+        <UndoIcon width={18} height={18} />
+      </button>
+      {VIEWS.map((v) => (
+        <button key={v.id} type="button" onClick={() => aim(v.id)} data-testid={`exterior-view-${v.id}`}>
+          {v.label}
+        </button>
+      ))}
+      <button type="button" className="icon-btn" aria-label="Turn right" data-tooltip="Turn right" data-tooltip-side="top" onClick={() => turn3d(1)} data-testid="outside-turn-right">
+        <RedoIcon width={18} height={18} />
+      </button>
+      <span className="dock-divider" aria-hidden />
+      <button type="button" className={`icon-btn${evening ? " is-active" : ""}`} aria-pressed={evening} aria-label="Evening light" data-tooltip="Evening light" data-tooltip-side="top" onClick={() => set3d({ lighting: evening ? "midday" : "evening" })} data-testid="exterior-evening">
+        <SunIcon width={18} height={18} />
+      </button>
     </div>
   );
 }
 
-const PARTS: ReadonlyArray<{ kind: ElementKind; where: string; icon: string }> = [
-  { kind: "porch", where: "Over a door, ground floor", icon: "M6 13 17 4l11 9M9 13v11M25 13v11" },
-  { kind: "chimney", where: "Against an outside wall", icon: "M3 22 17 10l14 12M22 14V5h5v13" },
-  { kind: "dormer", where: "In a pitched roof", icon: "M2 24 17 6l15 18M11 20v-6l6-5 6 5v6z" },
-];
+/** Over the house while something is being put on it: what to do next, why it won't go there, and the way out. */
+export function PlacingNote() {
+  const { placing, problem, blocked } = usePlacing();
+  const drawing = useDrawing();
+  const sketch = useSketch();
+  // Leaving Outside puts down whatever was in hand.
+  useEffect(
+    () => () => {
+      stopPlacing();
+      setDrawing(false);
+    },
+    [],
+  );
+  if (blocked) {
+    return (
+      <div className="placing-note floating" data-chrome="top" role="status" data-testid="placing-note">
+        <p>{blocked.why}</p>
+        {blocked.fix && (
+          <Button variant="primary" onClick={fixAndPlace} data-testid="placing-fix">
+            {blocked.fix.label}
+          </Button>
+        )}
+        <Button onClick={stopPlacing} data-testid="placing-cancel">
+          {blocked.fix ? "Not now" : "Close"}
+        </Button>
+      </div>
+    );
+  }
+  if (placing) {
+    const name = ADD_NAME[placing];
+    return (
+      <div className={`placing-note floating${problem ? " is-problem" : ""}`} data-chrome="top" role="status" data-testid="placing-note">
+        <p>{problem ?? (isGardenKind(placing) ? `Click in the garden to put the ${name} there.` : `Click a green wall to put the ${name} there.`)}</p>
+        <Button onClick={placeForMe} data-testid="place-for-me">
+          Choose a spot for me
+        </Button>
+        <Button variant="ghost" onClick={stopPlacing} data-testid="placing-cancel">
+          Cancel
+        </Button>
+      </div>
+    );
+  }
+  if (drawing && !sketch) {
+    return (
+      <div className="placing-note floating" data-chrome="top" role="status" data-testid="placing-note">
+        <p>Drag a box on a wall, then choose what goes in it.</p>
+        <Button variant="ghost" onClick={() => setDrawing(false)} data-testid="placing-cancel">
+          Cancel
+        </Button>
+      </div>
+    );
+  }
+  return null;
+}
+
+const metres = (v: number) => `${v.toFixed(1)} m`;
 
 /**
- * Along the bottom of Exterior: drag a porch, chimney or dormer onto the
- * house, where a see-through block shows where it'll go (red where it
- * won't fit); or click one to add it to the picked wall, or the best wall
- * for it.
+ * What goes in a rectangle drawn on a wall: a window of exactly that size,
+ * a door standing on the floor, a porch, chimney or balcony as wide as it, or a
+ * request to the assistant about that spot.
  */
-export function AddToOutside() {
-  const tab = usePresentTab();
-  const readOnly = useSessionState((s) => s.readOnly);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [carrying, setCarrying] = useState<ElementKind | null>(null);
-  const carry = useRef<Carry | null>(null);
-  /** Set when a drag ends, so the click that follows doesn't add a second one. */
-  const dropped = useRef(false);
-  if (tab !== "3d" || readOnly) return null;
-  const say = (why: string | null) => {
-    setProblem(why);
-    if (why) editor.notify("info", why);
+export function SketchMenu() {
+  const sketch = useSketch();
+  useEffect(() => {
+    if (!sketch) return showMark3d(null);
+    // Esc lets the rectangle go.
+    const key = (e: KeyboardEvent) => e.key === "Escape" && setSketch(null);
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [sketch]);
+  // A fresh menu for each box, so a half-typed request doesn't carry over.
+  return sketch ? <SketchChoices key={`${sketch.wallId}:${sketch.from}:${sketch.to}:${sketch.bottom}:${sketch.top}`} sketch={sketch} /> : null;
+}
+
+function SketchChoices({ sketch }: { sketch: Sketch }) {
+  const plan = useDocumentState((s) => s.history.present);
+  const available = useAssistantState((s) => s.available);
+  const [ask, setAsk] = useState("");
+  const wall = outsideWall(plan, sketch.wallId);
+  const index = plan.levels.findIndex((l) => l.id === sketch.levelId);
+  const ground = index === 0;
+  const width = sketch.to - sketch.from;
+  const height = sketch.top - sketch.bottom;
+  const doorHeight = Math.max(sketch.top, 1.9);
+  const done = (why: string | null) => {
+    if (why) return editor.notify("info", why);
+    setSketch(null);
   };
-  const finish = (drop: boolean) => {
-    const c = carry.current;
-    carry.current = null;
-    setCarrying(null);
-    endPartPreview();
-    if (!c?.moving) return;
-    dropped.current = true;
-    if (!drop) return;
-    if (!c.over) return setProblem(null);
-    say(c.over.problem ?? commitPart({ kind: "add", element: c.kind, width: ELEMENT_LIMITS[c.kind].width.default, spot: c.over.spot }));
+  const spot = { wallId: sketch.wallId, offset: sketch.from };
+  const element = (kind: "porch" | "chimney" | "balcony") => {
+    const limits = ELEMENT_LIMITS[kind].width;
+    const w = Math.min(Math.max(width, limits.min), limits.max);
+    return commitPart({ kind: "add", element: kind, width: w, spot: { wallId: sketch.wallId, offset: Math.max(0, sketch.from + (width - w) / 2) } });
   };
+  const where = wall ? `${wall.name}${wall.floorLabel ? `, ${wall.floorLabel.toLowerCase()}` : ""}` : "This wall";
+  const send = () => {
+    const text = ask.trim();
+    if (!text) return;
+    const marked = { wallId: sketch.wallId, label: where, fromM: sketch.from, toM: sketch.to, bottomM: sketch.bottom, topM: sketch.top };
+    editor.select({ kind: "wall", id: sketch.wallId });
+    void assistant.ask(`${text} (in the area I marked on the ${where.toLowerCase()})`, { marked });
+    setSketch(null);
+  };
+  // Beside where the drag ended, kept on the page.
+  const left = Math.min(Math.max(sketch.screen.x + 12, 12), (typeof window === "undefined" ? 1200 : window.innerWidth) - 292);
+  const top = Math.min(Math.max(sketch.screen.y - 40, 12), (typeof window === "undefined" ? 800 : window.innerHeight) - 330);
   return (
-    <div className="add-outside floating" data-chrome="bottom" data-testid="add-outside">
-      <div className="add-outside-text">
-        <strong>Add to the outside</strong>
-        <span>{carrying ? (problem ?? "Let go over a wall to put it there") : (problem ?? "Drag one onto the house, or click to add it")}</span>
-      </div>
-      <div className="add-outside-parts">
-        {PARTS.map((p) => (
-          <button
-            key={p.kind}
-            type="button"
-            className={`add-part${carrying === p.kind ? " is-carried" : ""}`}
-            onPointerDown={(e) => {
-              if (e.button !== 0) return;
-              e.currentTarget.setPointerCapture(e.pointerId);
-              carry.current = { kind: p.kind, x: e.clientX, y: e.clientY, moving: false, over: null };
-            }}
-            onPointerMove={(e) => {
-              const c = carry.current;
-              if (!c || (!c.moving && Math.hypot(e.clientX - c.x, e.clientY - c.y) < 6)) return;
-              if (!c.moving) setCarrying(c.kind);
-              c.moving = true;
-              c.over = previewPart(c.kind, e.clientX, e.clientY);
-              setProblem(c.over?.problem ?? null);
-            }}
-            onPointerUp={() => finish(true)}
-            onPointerCancel={() => finish(false)}
-            onClick={() => {
-              if (dropped.current) {
-                dropped.current = false;
-                return;
-              }
-              say(addToOutside(p.kind));
-            }}
-            data-testid={`add-outside-${p.kind}`}
-          >
-            <svg width="34" height="26" viewBox="0 0 34 26" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden>
-              <path d={p.icon} />
-            </svg>
-            <span>
-              <strong>{ELEMENT_LABEL[p.kind]}</strong>
-              <small>{p.where}</small>
-            </span>
+    <div className="sketch-menu floating" style={{ left, top }} role="dialog" aria-label="What goes here" data-testid="sketch-menu">
+      <header>
+        <strong>What goes here?</strong>
+        <span>
+          {where} · {metres(width)} × {metres(height)}
+        </span>
+      </header>
+      <div className="sketch-options">
+        <button type="button" onClick={() => done(commitPart({ kind: "addOpening", opening: "window", size: { width, height, sill: sketch.bottom }, spot }))} data-testid="sketch-window">
+          Window <small>{metres(width)} × {metres(height)}</small>
+        </button>
+        <button type="button" onClick={() => done(commitPart({ kind: "addOpening", opening: "door", size: { width, height: doorHeight, sill: 0 }, spot }))} data-testid="sketch-door">
+          Door <small>{metres(width)} × {metres(doorHeight)}, from the floor</small>
+        </button>
+        {ground && (
+          <>
+            <button type="button" onClick={() => done(element("porch"))} data-testid="sketch-porch">
+              Porch <small>as wide as the box</small>
+            </button>
+            <button type="button" onClick={() => done(element("chimney"))} data-testid="sketch-chimney">
+              Chimney <small>as wide as the box</small>
+            </button>
+          </>
+        )}
+        {index > 0 && (
+          <button type="button" onClick={() => done(element("balcony"))} data-testid="sketch-balcony">
+            Balcony <small>as wide as the box</small>
           </button>
-        ))}
+        )}
       </div>
+      {available !== "no" && (
+        <form
+          className="sketch-ask"
+          onSubmit={(e) => {
+            e.preventDefault();
+            send();
+          }}
+        >
+          <input value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="Or ask the AI: a bay window here…" maxLength={400} aria-label="Ask the AI about this spot" data-testid="sketch-ask" />
+          <button type="submit" className="btn btn-primary" disabled={!ask.trim()}>
+            Ask
+          </button>
+        </form>
+      )}
+      <button type="button" className="sketch-cancel" onClick={() => setSketch(null)} data-testid="sketch-cancel">
+        Cancel
+      </button>
     </div>
   );
 }

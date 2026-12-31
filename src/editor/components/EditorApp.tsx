@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BRAND } from "@/components/brand";
 import { startAutosave } from "@/persistence/autosave";
+import { askWithPhoto } from "./assistant/askWithPhoto";
 import { startCovers } from "../state/covers";
 import { browserLibrary } from "@/persistence/browserLibrary";
 import { readProjectFile } from "@/persistence/jsonFile";
@@ -21,7 +22,6 @@ import { CreateHouseDialog, type CreateHouseValues } from "./CreateHouseDialog";
 import { OutlineConfirmDialog } from "./OutlineConfirmDialog";
 import { FurnishInStyleDialog } from "./furniture/FurnishInStyleDialog";
 import { AiDesignerPanel } from "./designer/AiDesignerPanel";
-import { ThreeCard } from "./designer/ThreeCard";
 import { FurnishRenderButton, RenderPanel } from "./designer/RenderPanel";
 import { BriefPanel } from "./designer/BriefPanel";
 import { ConceptBoard } from "./designer/ConceptBoard";
@@ -34,10 +34,8 @@ import { ThreeStage } from "./present/PresentWorkspace";
 import { InspectorCard } from "./inspector/InspectorCard";
 import { ReviewPanel } from "./review/ReviewPanel";
 import { MapWorkspace } from "./site/MapWorkspace";
-import { export3dModel, export3dPng, exportPlanPng, exportPresentationPng, exportProjectFile } from "./shell/exports";
 import { CanvasDock } from "./shell/CanvasControls";
 import { EraseBar } from "./shell/EraseBar";
-import { exportDxf, exportIfc, exportPdf } from "./shell/drawingExports";
 import { FloorCard } from "./shell/FloorCard";
 import { SelectionToolbar } from "./shell/SelectionToolbar";
 import { StagedBanner } from "./shell/StagedBanner";
@@ -50,12 +48,11 @@ import { usePhoneLayout, useReadOnlySync } from "./shell/phone";
 import { ChatColumn } from "./workspace/ChatColumn";
 import { ExteriorPanel } from "./workspace/ExteriorPanel";
 import { InteriorPanel } from "./workspace/InteriorPanel";
-import { VersionsBar } from "./workspace/VersionsBar";
 import { ReadOnlyNote } from "./shell/ReadOnlyNote";
-import { generateFromRooms, modeAvailable, openMode, selectTool } from "./shell/tools";
+import { generateFromRooms, goToStep, modeAvailable, openMode, selectTool } from "./shell/tools";
 import { PlanBar, TopBar } from "./shell/TopBar";
 import { useKeyboardShortcuts } from "./useKeyboardShortcuts";
-import { furnitureStats3d, lookFrom3d, partOnScreen, whenFurnitureReady } from "../rendering/three/registry";
+import { furnitureStats3d, handleOnScreen, lookFrom3d, partOnScreen, wallPointOnScreen, whenFurnitureReady } from "../rendering/three/registry";
 import { planSpriteCount } from "../rendering/konva/stageRegistry";
 
 const PlanCanvas = dynamic(() => import("./PlanCanvas"), {
@@ -82,6 +79,9 @@ declare global {
       roomCentre: (roomId: string) => { x: number; y: number } | null;
       /** A point on the page where a porch, chimney or dormer shows in the 3D view; null if it isn't in view. */
       partOnScreen: (elementId: string) => { x: number; y: number } | null;
+      wallPointOnScreen: (wallId: string, along: number, height: number) => { x: number; y: number } | null;
+      /** Where a handle of the extension picked in the 3D view is on the page; null when none is. */
+      handleOnScreen: (grip: Parameters<typeof handleOnScreen>[0]) => { x: number; y: number } | null;
       /** Aims the 3D camera from `eye` at `at` (plan metres, z up); false with no 3D view. */
       lookFrom3d: (eye: { x: number; y: number; z: number }, at: { x: number; y: number; z: number }) => boolean;
     };
@@ -113,12 +113,19 @@ async function sendStartMessage(projectId: string) {
     assistant.show(PHOTO_ONLY_REQUEST, reply, { ...(matchedPhoto.photo ? { photo: matchedPhoto.photo } : {}), changes: matchedPhoto.matched, unsupported: matchedPhoto.skipped });
   }
   if (!message.text) return;
-  const available = assistant.store.getState().available === "yes" || (await assistant.checkAvailable());
-  if (!available) {
-    editor.notify("info", "The AI assistant isn't set up here, so your description wasn't sent. Change the outside from the panel on the right.");
+  const { note } = message;
+  if (note) assistant.store.setState({ opening: { projectId, text: note } });
+  if (editorStores.session.getState().readOnly) {
+    // No chat on a phone, so the look someone described has to wait.
+    editor.notify("info", `${note ? `${note} ` : ""}The chat and room changes need a computer; here you can pick a look for the outside.`);
     return;
   }
-  await assistant.ask(message.text, message.photo && !matchedPhoto ? { photo: message.photo } : {});
+  const available = assistant.store.getState().available === "yes" || (await assistant.checkAvailable());
+  if (!available) {
+    editor.notify("info", note ?? "The AI assistant isn't set up here, so what you typed wasn't sent. Change the outside from the panel on the right.");
+    return;
+  }
+  await askWithPhoto(message.text, matchedPhoto ? undefined : message.photo);
 }
 
 export default function EditorApp({ projectId, start }: EditorAppProps) {
@@ -186,10 +193,11 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
       else if (start === "rooms" || start === "requirements" || start === "generate") editor.setWorkspace("brief");
       else if (start === "review" && stepAvailable(editorStores.project.getState(), "review")) editor.setWorkspace("review");
       else if (start === "concepts" || start === "explore" || (!start && roomsFirst && hasLayouts)) {
-        // Layouts, with the recommended one in focus (the page picks it).
+        // Layouts. New ones have the recommended one in focus (the page picks it); a reopened project has the
+        // layout it was left on, so Exterior, Interior and Edit plan carry on with the same house.
         editor.setWorkspace("design");
         editor.setDesignView("board");
-        editor.setDesigner({ focusPlanId: null });
+        editor.setDesigner({ focusPlanId: start ? null : result.project.activePlanId });
       } else if (!start && roomsFirst) editor.setWorkspace("brief");
       // The start choice applies once: a reload opens the project as it now is.
       if (start) window.history.replaceState(window.history.state, "", `/editor?project=${encodeURIComponent(projectId)}`);
@@ -197,9 +205,9 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
       setPhase({ kind: "ready" });
       // Arriving from a described home: make its layouts straight away.
       if (start === "generate" && roomsFirst && !hasLayouts) void generateFromRooms();
-      // Arriving from Home: straight to the outside of the house, with what was typed there sent as the chat's first message.
-      if (start === "exterior" && modeAvailable("exterior")) {
-        openMode("exterior");
+      // Arriving from Home: straight to the outside of the house (or the inside, for a photo of a room), with what was typed there sent as the chat's first message.
+      if ((start === "exterior" || start === "interior") && modeAvailable(start)) {
+        openMode(start);
         void sendStartMessage(projectId);
       }
       const stopSaving = startAutosave(projectAutosaveSource(editorStores), store, setSaveStatus);
@@ -237,6 +245,8 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
       furniture3d: () => whenFurnitureReady().then(furnitureStats3d),
       planSprites: planSpriteCount,
       partOnScreen,
+      wallPointOnScreen,
+      handleOnScreen,
       lookFrom3d,
       roomCentre: (roomId) => {
         const b = roomBounds(editor.activeLevel(), roomId);
@@ -262,6 +272,8 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
   }, []);
 
   const showHouse = () => {
+    // The house's card is beside the floor plan.
+    goToStep("refine");
     selectTool("select");
     editor.setPanels({ inspectorCollapsed: false });
     editor.select({ kind: "house", id: editor.activeLevel().id });
@@ -336,14 +348,6 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
         onHouse={showHouse}
         onImport={() => fileInput.current?.click()}
         onRecover={() => void recover()}
-        onExportJson={exportProjectFile}
-        onExportPng={() => void exportPlanPng()}
-        onExportPresentation={() => void exportPresentationPng()}
-        onExport3dPng={() => void export3dPng()}
-        onExport3dModel={() => void export3dModel()}
-        onExportPdf={() => void exportPdf()}
-        onExportDxf={exportDxf}
-        onExportIfc={exportIfc}
       />
       <input
         ref={fileInput}
@@ -372,7 +376,7 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
         <PlanCompare />
         <ThreeStage />
         {!simple && <FloatingToolbar />}
-        {mode !== "exterior" && <PlanPill />}
+        <PlanPill />
         <StagedBanner />
         {!simple && <SelectionToolbar />}
         <FloorCard />
@@ -387,9 +391,8 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
         )}
         {refining && mode !== "exterior" && (
           <div className="right-stack" data-chrome="right" data-chrome-min="340">
-            {!showing3d && <RefineModeToggle />}
-            <FurnishRenderButton />
-            {!showing3d && mode === "plan" && <ThreeCard />}
+            {!showing3d && mode === "plan" && <RefineModeToggle />}
+            {mode === "interior" && <FurnishRenderButton />}
             {phone && <AiDesignerPanel />}
             {simple ? <SimpleRefine /> : <InspectorCard roomFocusKey={roomFocusKey} />}
             <InteriorPanel />
@@ -408,9 +411,8 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
         )}
         <ReadOnlyNote />
         <NoticeToast />
-        <BackupReminder />
       </main>
-      {refining && !phone && <VersionsBar />}
+      <BackupReminder />
       </div>
       {mode === "exterior" && refining && <ExteriorPanel />}
       </div>
