@@ -1,5 +1,6 @@
 "use client";
 
+import { floorsOf } from "@/domain/plan/levels";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/controls";
 import { DEFAULT_INTERIOR_STYLE } from "@/domain/design/renderRequest";
@@ -30,7 +31,7 @@ function Dialog({ roomIds }: { roomIds?: Id[] }) {
   const doc = useDocumentState((s) => s.history.present);
   const projectStyle = useProjectState((s) => s.appearance?.interiorStyle) ?? DEFAULT_INTERIOR_STYLE;
   const titleId = useId();
-  const scope = doc.levels.flatMap((level) => Object.values(level.rooms).filter((r) => canFurnish(r.type) && (roomIds ? roomIds.includes(r.id) : !r.locked)).map((r) => ({ level, room: r })));
+  const scope = floorsOf(doc).flatMap((level) => Object.values(level.rooms).filter((r) => canFurnish(r.type) && (roomIds ? roomIds.includes(r.id) : !r.locked)).map((r) => ({ level, room: r })));
   const own = roomIds?.length === 1 ? scope[0]?.room.interiorStyle : undefined;
   const [style, setStyle] = useState<InteriorStyle>(own ?? projectStyle);
   const replacing = scope.reduce((n, { level, room }) => n + furnitureInRoom(level, room.id).length, 0);

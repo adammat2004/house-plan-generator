@@ -204,7 +204,6 @@ function ordered(units: readonly Unit[], r: Region): Unit[] {
 /** Every set of units (as bits) that a row can hold for less than `limit`, cheapest first. */
 function rowSets(units: readonly Unit[], r: Region, scale: number, limit: number, [least, most]: readonly [number, number]): Array<{ mask: number; cost: number }> {
   const room = (r.to - r.from) * Math.abs(r.far - r.near);
-  const depth = Math.abs(r.far - r.near);
   const areas = units.map((u) => unitArea(u) * scale);
   const priced = units.map(pricedIn(r, scale));
   const out: Array<{ mask: number; cost: number }> = [];

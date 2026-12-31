@@ -14,7 +14,8 @@ import { changesLayout, tidyByHand } from "@/domain/agent/knockOns";
 import { newlyHidden } from "@/domain/exterior/hidden";
 import { levelKeepOut } from "@/domain/geometry/stairs";
 import { turn } from "@/domain/furniture/geometry";
-import { changedLevelId, levelById, levelIndex, levelOf, storeyName } from "@/domain/plan/levels";
+import { changedLevelId, floorAt, floorIndex, floorsOf, levelById, levelOf, storeyName } from "@/domain/plan/levels";
+import { addFilledBasement, BASEMENT_ROOM_NAME, basementText, type BasementRoom } from "@/domain/design/basement";
 import type { Furniture, FurnitureKind, FurnitureRotation, Id, Level, PlanDocument, Point2, Staircase, StairShape } from "@/domain/plan/types";
 import {
   DEFAULT_APPEARANCE,
@@ -587,7 +588,7 @@ export const only3d = (s: Pick<SessionState, "workspace" | "designView" | "show3
 export const canEditPlan = (s: Pick<SessionState, "workspace" | "designView" | "readOnly" | "show3d" | "view3d">) => !s.readOnly && inRefine(s) && !only3d(s);
 
 /** Whether a plan holds any furniture, on any floor; Refine opens furnished when it does. */
-export const hasFurniture = (doc: PlanDocument) => doc.levels.some((l) => Object.keys(l.furniture).length > 0);
+export const hasFurniture = (doc: PlanDocument) => floorsOf(doc).some((l) => Object.keys(l.furniture).length > 0);
 
 /**
  * Editor operations coordinating the document history with session state.
@@ -617,7 +618,10 @@ export function createEditorActions({ documents, session, project }: EditorStore
    */
   const tidied = (after: PlanDocument) => {
     const before = current();
-    const sameLayout = after.levels.length === before.levels.length && after.staircases === before.staircases && after.levels.every((l, i) => l.walls === before.levels[i].walls && l.vertices === before.levels[i].vertices && l.openings === before.levels[i].openings && l.rooms === before.levels[i].rooms);
+    const sameLayout = after.staircases === before.staircases && !!after.basement === !!before.basement && after.levels.length === before.levels.length && floorsOf(after).every((l, i) => {
+      const was = floorsOf(before)[i];
+      return l.walls === was.walls && l.vertices === was.vertices && l.openings === was.openings && l.rooms === was.rooms;
+    });
     return sameLayout ? { document: after, note: "" } : tidyByHand(before, after, `${newIdPrefix()}t`);
   };
   /** Says what an edit led to; what it hid outside comes first. */
@@ -660,11 +664,11 @@ export function createEditorActions({ documents, session, project }: EditorStore
 
   /** After undo or redo, shows the floor that changed, and says so. */
   const followChange = (before: PlanDocument, after: PlanDocument, verb: string) => {
-    if (after.levels.length < 2) return;
+    if (floorsOf(after).length < 2) return;
     const changed = changedLevelId(before, after);
     if (!changed || changed === activeLevel().id) return;
     showLevel(changed === after.levels[0].id ? null : changed);
-    notify("info", `${verb} on the ${storeyName(levelIndex(after, changed)).toLowerCase()}.`);
+    notify("info", `${verb} on the ${storeyName(floorIndex(after, changed) ?? 0).toLowerCase()}.`);
   };
 
   const readOnly = () => session.getState().readOnly;
@@ -699,7 +703,7 @@ export function createEditorActions({ documents, session, project }: EditorStore
 
   /** On a house of several floors, what the command makes goes on the floor being edited. */
   const onActiveFloor = (command: PlanCommand): PlanCommand => {
-    if (command.levelId !== undefined || current().levels.length < 2) return command;
+    if (command.levelId !== undefined || floorsOf(current()).length < 2) return command;
     const creates = ON_ACTIVE_FLOOR.has(command.type) || (command.type === "replaceFurniture" && Array.isArray(command.remove) && command.remove.length === 0);
     return creates ? { ...command, levelId: activeLevel().id } : command;
   };
@@ -957,6 +961,24 @@ export function createEditorActions({ documents, session, project }: EditorStore
       return showFilled(added, "Added");
     },
 
+    /** Digs a basement with stairs down to it and the rooms asked for (or the usual ones), as one change you can undo, and shows it. */
+    addBasement(rooms: readonly BasementRoom[] = []): CommandResult {
+      if (staged()) return STAGED;
+      if (readOnly()) return READ_ONLY;
+      const added = addFilledBasement(current(), newIdPrefix(), rooms.length ? { rooms } : {});
+      if (!added.ok) {
+        const refused: CommandResult = { ok: false, issues: added.issues };
+        reportFailure(refused);
+        return refused;
+      }
+      commit(added.document);
+      showLevel(added.levelId);
+      const missing = added.missing.length ? ` There was no space for: ${added.missing.map((r) => BASEMENT_ROOM_NAME[r].toLowerCase()).join(", ")}.` : "";
+      if (added.filled) notify("success", `${basementText(added)}${missing} Undo to take it back.`);
+      else notify("info", "Added the basement, but there's no space for stairs down to it, so it's empty. Draw its walls, then put in stairs.");
+      return { ok: true, document: current(), createdIds: [], changed: true };
+    },
+
     /** Lays out rooms and stairs on the top floor when it's still bare, as one change you can undo. */
     fillFloor(): CommandResult {
       if (staged()) return STAGED;
@@ -1030,8 +1052,8 @@ export function createEditorActions({ documents, session, project }: EditorStore
       const history = parked[planId];
       delete parked[planId];
       // The same floor of the other plan, if it has one.
-      const floor = levelIndex(state.history.present, activeLevel().id);
-      const sameFloor = floor > 0 ? history.present.levels[floor]?.id : undefined;
+      const floor = floorIndex(state.history.present, activeLevel().id) ?? 0;
+      const sameFloor = floor ? floorAt(history.present, floor)?.id : undefined;
       project.setState({ activePlanId: planId, parked, revision: p.revision + 1 });
       documents.setState({ history, preview: null, staged: null, revision: state.revision + 1, notice: null });
       session.setState({ activeLevelId: sameFloor ?? null, selection: null, hover: null, erased: [], wallDraft: null, openingDraft: null, furnitureDraft: null, stairsDraft: null, snap: null, drag: null });

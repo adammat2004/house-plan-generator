@@ -5,7 +5,7 @@ import { assessHouse, assessPlan, roomBounds } from "@/domain/design/analysis";
 import { assessHouseSense } from "@/domain/design/houseSense";
 import { floorFor } from "@/domain/design/program";
 import { DEFAULT_INTERIOR_STYLE } from "@/domain/design/renderRequest";
-import { floorLabel, levelOf, storeysWord } from "@/domain/plan/levels";
+import { floorIndex, floorLabel, floorsOf, levelOf, storeysWord } from "@/domain/plan/levels";
 import { INTERIOR_STYLE_LABEL } from "@/domain/project/schema";
 import { Menu, MenuItem } from "@/components/ui/controls";
 import { ChevronDownIcon, DownloadIcon, WarningIcon } from "@/components/ui/icons";
@@ -99,9 +99,9 @@ function Review() {
 
         <h3 className="detail-heading">Rooms</h3>
         <div className="room-schedule" data-testid="room-schedule">
-          {plan.levels.map((level, i) => (
-            <section key={level.id} aria-label={plan.levels.length > 1 ? floorLabel(plan, i) : "Rooms"}>
-              {plan.levels.length > 1 && <p className="floor-group-label">{floorLabel(plan, i)}</p>}
+          {floorsOf(plan).map((level, _, floors) => (
+            <section key={level.id} aria-label={floors.length > 1 ? floorLabel(plan, floorIndex(plan, level.id) ?? 0) : "Rooms"}>
+              {floors.length > 1 && <p className="floor-group-label">{floorLabel(plan, floorIndex(plan, level.id) ?? 0)}</p>}
               <ul>
                 {assessPlan(level).rooms.map((r) => {
                   // The finish chosen, else the one its use usually has (as the plan draws it).

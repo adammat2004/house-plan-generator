@@ -153,7 +153,7 @@ function describeChanges(before: HouseBrief, after: HouseBrief): string[] {
     out.push(`Rooms: ${pickedBedrooms(picks)} bed, ${pickedBathrooms(picks)} bath, ${roomInstances(picks).length} rooms in all`);
   }
   if ((before.houseShape ?? "rectangle") !== (after.houseShape ?? "rectangle")) out.push(`Shape: ${HOUSE_SHAPE_LABEL[after.houseShape ?? "rectangle"]}`);
-  if ((before.storeys ?? 1) !== (after.storeys ?? 1)) out.push(after.storeys === 2 ? "Two storeys" : "One storey");
+  if ((before.storeys ?? 1) !== (after.storeys ?? 1)) out.push(["", "One storey", "Two storeys", "Three storeys"][after.storeys ?? 1]);
   if (before.additionalInstructions !== after.additionalInstructions) out.push("Notes added to your brief");
   return out;
 }

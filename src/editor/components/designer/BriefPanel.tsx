@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { useDeferredValue, useMemo, useState } from "react";
 import { BRIEF_PRESETS, picksFromCounts, ROOM_PICK_GROUP_LABEL, ROOM_PICK_GROUPS, ROOM_PICK_SPECS, pickedBathrooms, pickedBedrooms, type RoomPick, type RoomPickGroup, type RoomPicks } from "@/domain/brief/rooms";
-import { BRIEF_LIMITS, PREFERENCE_IDS, PREFERENCE_LABEL, withPicks, type HouseBrief } from "@/domain/brief/schema";
+import { BRIEF_LIMITS, PREFERENCE_IDS, PREFERENCE_LABEL, presetBrief, withPicks, type HouseBrief } from "@/domain/brief/schema";
 import { createPlanDocument } from "@/domain/commands";
 import { placementRoom } from "@/domain/design/placement";
 import { DEFAULT_INTERIOR_STYLE } from "@/domain/design/renderRequest";
@@ -320,13 +320,15 @@ function Presets({ brief, onPicked }: { brief: HouseBrief; onPicked: () => void 
     <ul className="preset-list" data-testid="presets">
       {BRIEF_PRESETS.map((p) => {
         const active = JSON.stringify(withPicks(brief, p.picks).rooms) === current;
+        // A mansion comes with its floors and basement; the other presets leave the floors as they are.
+        const picked = () => presetBrief(p, { ...brief, basement: undefined });
         return (
           <li key={p.id}>
             <button
               type="button"
               className={`preset-card${active ? " is-active" : ""}`}
               onClick={() => {
-                editor.setBrief(withPicks(brief, p.picks));
+                editor.setBrief(picked());
                 onPicked();
               }}
               data-testid={`preset-${p.id}`}

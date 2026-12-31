@@ -57,11 +57,20 @@ export function StoreyChips({ value, onChange, testPrefix = "brief" }: { value: 
         const on = n === current;
         return (
           <button key={n} type="button" role="radio" aria-checked={on} className={`chip${on ? " is-on" : ""}`} data-testid={`${testPrefix}-storeys-${n}`} onClick={() => onChange(n)}>
-            {n === 1 ? "One storey" : "Two storeys"}
+            {["", "One storey", "Two storeys", "Three storeys"][n]}
           </button>
         );
       })}
     </div>
+  );
+}
+
+/** A basement under the house; the pool, gym, cinema and the like go in it. */
+export function BasementChip({ value, onChange, testPrefix = "brief" }: { value: boolean | undefined; onChange: (basement: boolean | undefined) => void; testPrefix?: string }) {
+  return (
+    <button type="button" className={`chip${value ? " is-on" : ""}`} aria-pressed={!!value} onClick={() => onChange(value ? undefined : true)} data-testid={`${testPrefix}-basement`} data-tooltip="The pool, gym, cinema and wine cellar go down there">
+      Basement
+    </button>
   );
 }
 

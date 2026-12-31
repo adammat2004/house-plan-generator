@@ -1,4 +1,4 @@
-import { OPEN_KITCHEN, type RoomPicks, cleanPicks, pickedBathrooms, pickedBedrooms, pickedSpaces, reconcilePicks } from "../brief/rooms";
+import { OPEN_KITCHEN, type RoomPicks, cleanPicks, pickedBathrooms, pickedBedrooms, pickedSpaces, pickedSuites, reconcilePicks } from "../brief/rooms";
 import { BRIEF_LIMITS, normaliseBrief, withPicks, type HouseBrief, type HouseShape, type PreferenceId } from "../brief/schema";
 import { roomRegion } from "../design/analysis";
 import { extensionParts } from "../exterior/extensions";
@@ -136,9 +136,11 @@ export function setPicks(now: RoomPicks, set: RoomPicks): RoomPicks {
 
 /** The brief for the house as it is with a change made to its rooms. */
 export function briefForChange(brief: HouseBrief, house: RoomPicks, change: RoomsChange): HouseBrief {
-  // More ensuites than the house has bedrooms for now need the new bedrooms there first.
-  const suites = change.rooms?.ensuite || change.rooms?.dressing_room;
-  const roomy = suites && change.bedrooms ? reconcilePicks(house, { bedrooms: Math.min(BRIEF_LIMITS.maxBedrooms, change.bedrooms), bathrooms: pickedBathrooms(house), spaces: pickedSpaces(house) }) : house;
+  // More ensuites than the house has bedrooms for now need the new bedrooms there first, and its single rooms made into doubles.
+  const suites = Math.max(change.rooms?.ensuite ?? 0, change.rooms?.dressing_room ?? 0);
+  const roomy: RoomPicks = suites && change.bedrooms ? reconcilePicks(house, { bedrooms: Math.min(BRIEF_LIMITS.maxBedrooms, change.bedrooms), bathrooms: pickedBathrooms(house), spaces: pickedSpaces(house) }) : { ...house };
+  const small = Math.min(roomy.single_bedroom ?? 0, Math.max(0, suites - pickedSuites(roomy)));
+  if (small && roomy.master_bedroom && change.rooms?.single_bedroom === undefined) Object.assign(roomy, { single_bedroom: roomy.single_bedroom! - small, double_bedroom: (roomy.double_bedroom ?? 0) + small });
   let picks = change.rooms ? setPicks(roomy, change.rooms) : house;
   const spaces = withPicks(brief, picks).requiredSpaces;
   picks = reconcilePicks(picks, {

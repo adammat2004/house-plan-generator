@@ -6,7 +6,7 @@ import { EPS, roundToPrecision } from "@/domain/geometry/numeric";
 import { axialParam, pointAtParam } from "@/domain/geometry/walls";
 import { DEFAULT_HOUSE, LIMITS } from "@/domain/plan/defaults";
 import { staircasePlan } from "@/domain/geometry/stairs";
-import { groundLevel, levelIndex } from "@/domain/plan/levels";
+import { floorsOf, groundLevel, levelById } from "@/domain/plan/levels";
 import { sitePlot } from "@/domain/project/site";
 import type { Id, Opening, Point2, Staircase } from "@/domain/plan/types";
 import { activeLevelOf, inRefine, type EditorActions, type EditorStores, type Selection, type SnapIndicator } from "../state/stores";
@@ -127,7 +127,7 @@ export function createToolController(stores: EditorStores, actions: EditorAction
   const editedLevel = () => activeLevelOf(documents.getState().history.present, session.getState().activeLevelId);
   /** A command checked without committing acts on the floor being edited, as dispatched ones do. */
   const onFloor = <T extends PlanCommand>(command: T): T =>
-    documents.getState().history.present.levels.length > 1 ? { ...command, levelId: editedLevel().id } : command;
+    floorsOf(documents.getState().history.present).length > 1 ? { ...command, levelId: editedLevel().id } : command;
 
   const context = () => {
     const level = editedLevel();
@@ -747,14 +747,15 @@ export function createToolController(stores: EditorStores, actions: EditorAction
   /** Stairs from the floor on show up to the next (from the top floor, up from the one below), centred on the pointer. */
   function stairsAt(world: Point2, id = "draft-stairs"): Staircase | null {
     const doc = documents.getState().history.present;
-    if (doc.levels.length < 2) return null;
-    const i = levelIndex(doc, editedLevel().id);
-    const [from, to] = i + 1 < doc.levels.length ? [i, i + 1] : [i - 1, i];
+    const floors = floorsOf(doc);
+    if (floors.length < 2) return null;
+    const i = floors.indexOf(levelById(doc, editedLevel().id)!);
+    const [from, to] = i + 1 < floors.length ? [i, i + 1] : [i - 1, i];
     const st = session.getState().settings.stairs;
     const base: Staircase = {
       id,
-      fromLevelId: doc.levels[from].id,
-      toLevelId: doc.levels[to].id,
+      fromLevelId: floors[from].id,
+      toLevelId: floors[to].id,
       shape: st.shape,
       ...(st.shape === "straight" ? {} : { turn: st.turn }),
       foot: { x: 0, y: 0 },

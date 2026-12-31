@@ -13,7 +13,7 @@ import { ChevronDownIcon, FitIcon, MinusIcon, PlusIcon, RedoIcon, SparkleIcon, T
 import { useAreaText } from "@/components/units";
 import { editor, editorStores, useProjectState, useSessionState } from "../../state/editor";
 import { generateFromRooms } from "../shell/tools";
-import { HouseShapeChips, StoreyChips } from "./BriefFields";
+import { BasementChip, HouseShapeChips, StoreyChips } from "./BriefFields";
 import { clearPlacements, PICK_DRAG_TYPE, PlaceGrid } from "./Placements";
 import { PICK_ROOM_TYPE, RoomTile } from "./RoomTile";
 
@@ -356,6 +356,7 @@ export function CreateBar({ plan, picks }: { plan: PlanDocument | null; picks: R
           {brief.bedrooms} bed · {brief.bathrooms} bath
         </span>
         <StoreyChips value={brief.storeys} onChange={(storeys) => update({ storeys })} />
+        <BasementChip value={brief.basement} onChange={(basement) => update({ basement })} />
         {auto && (
           <Menu
             label="House shape"

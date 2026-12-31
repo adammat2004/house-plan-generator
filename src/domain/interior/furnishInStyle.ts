@@ -1,3 +1,4 @@
+import { floorsOf } from "../plan/levels";
 import { applyCommand } from "../commands/apply";
 import type { PlanCommand } from "../commands/types";
 import { canFurnish, furnishRoom } from "../furniture/furnish";
@@ -44,7 +45,7 @@ export function furnishInStyleCommands(document: PlanDocument, options: FurnishI
   const missing: FurnishInStyleResult["missing"] = [];
   let placed = 0;
 
-  for (const level of document.levels) {
+  for (const level of floorsOf(document)) {
     const keepOut = levelKeepOut(document, level.id);
     const remove: Id[] = [];
     const add: Furniture[] = [];
