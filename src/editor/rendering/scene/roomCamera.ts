@@ -102,7 +102,7 @@ const windowsOf = (ctx: NonNullable<ReturnType<typeof roomContext>>) =>
 const SMALL = 2.7;
 /** Across the picture in those, degrees. */
 const SMALL_LENS = 88;
-const SEATED: ReadonlySet<FurnitureKind> = new Set(["bed_king", "bed_double", "bed_single", "sofa_3", "sofa_2"]);
+const SEATED: ReadonlySet<FurnitureKind> = new Set(["bed_king", "bed_double", "bed_single", "sofa_3", "sofa_2", "corner_sofa"]);
 
 /** How much of the picture a piece's front fills, in radians of a {@link SMALL_LENS} view; none from behind or edge on. */
 function frontInView(item: Furniture, eye: Point2, angle: number): number {

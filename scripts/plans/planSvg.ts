@@ -1,5 +1,7 @@
 import { deriveLevelGeometry, deriveRoomRegions, deriveWallMass, openingPlacement, roomFaceIndices } from "@/domain/geometry/derive";
 import type { Ring } from "@/domain/geometry/polygons";
+import { planFurnitureFill } from "@/editor/rendering/scene/style";
+import { furnitureSymbol } from "@/editor/rendering/scene/furnitureSymbols";
 import type { Level, RoomType } from "@/domain/plan/types";
 
 /** A plain SVG of a level for reviewing planner output: rooms tinted by type, walls, doors (red) and windows (blue). */
@@ -14,6 +16,16 @@ const FILL: Record<RoomType, string> = {
   garage: "#bbbbbb",
   storage: "#cccccc",
   hall: "#eeeeee",
+  pool: "#7cc7e8",
+  spa: "#a8e0d6",
+  gym: "#d6c6ef",
+  cinema: "#c3b1e0",
+  games: "#f6d6a8",
+  library: "#d6c6ef",
+  playroom: "#f6d6a8",
+  wine_cellar: "#cccccc",
+  dressing: "#b9d3f0",
+  pantry: "#d8d8d8",
   primary_bedroom: "#9cc0ea",
   bedroom: "#b9d3f0",
   bathroom: "#a8e0d6",
@@ -27,7 +39,7 @@ const SCALE = 40;
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-export function planSvg(level: Level, frame: Level = level): string {
+export function planSvg(level: Level, frame: Level = level, furniture = false): string {
   const mass = deriveWallMass(level);
   // Drawn to the bounds of `frame` (the ground floor), so floors of different sizes line up.
   const bounds = deriveWallMass(frame);
@@ -46,6 +58,11 @@ export function planSvg(level: Level, frame: Level = level): string {
   const rooms = Object.values(level.rooms).map((room) => ({ room, region: regions[faceOf.get(room.id) ?? -1] }));
   for (const { room, region } of rooms) {
     for (const p of region?.clear ?? []) parts.push(`<polygon points="${points(p.outer)}" fill="${FILL[room.type]}"/>`);
+  }
+  if (furniture) {
+    const fill = planFurnitureFill();
+    for (const item of Object.values(level.furniture))
+      for (const part of furnitureSymbol(item).parts) parts.push(`<${part.closed ? "polygon" : "polyline"} points="${points(part.ring)}" fill="${part.tone === "none" || !part.closed ? "none" : fill[part.tone]}" stroke="#555" stroke-width="0.8"/>`);
   }
   for (const p of mass) parts.push(`<path d="${[p.outer, ...p.holes].map((r) => `M${points(r)}Z`).join(" ")}" fill="#222" fill-rule="evenodd"/>`);
   const geometry = deriveLevelGeometry(level);

@@ -11,7 +11,7 @@ export type { WindowSize } from "./roomRules";
  * free text. Sizes and rules come from roomRules.
  */
 
-const FLOOR_FOR: Partial<Record<RoomType, FloorMaterial>> = { bathroom: "tile", ensuite: "tile", wc: "tile", utility: "tile", garage: "concrete" };
+const FLOOR_FOR: Partial<Record<RoomType, FloorMaterial>> = { bathroom: "tile", ensuite: "tile", wc: "tile", utility: "tile", garage: "concrete", pool: "stone", spa: "stone", wine_cellar: "stone", pantry: "tile", gym: "vinyl", cinema: "carpet", dressing: "carpet", playroom: "boards" };
 
 /** The floor a generated room starts with: tiles where it gets wet, concrete in the garage, timber elsewhere. */
 export const floorFor = (type: RoomType): FloorMaterial => FLOOR_FOR[type] ?? "timber";

@@ -9,7 +9,7 @@ import type { InteriorStyle } from "@/domain/project/schema";
  */
 
 /** What a part of a piece is made of. */
-export type FurnitureMaterial = "wood" | "fabric" | "cushion" | "linen" | "duvet" | "white" | "worktop" | "metal" | "dark" | "water" | "leaf" | "rug";
+export type FurnitureMaterial = "wood" | "fabric" | "cushion" | "linen" | "duvet" | "white" | "worktop" | "metal" | "dark" | "water" | "leaf" | "pool" | "rug";
 
 type Styled = "wood" | "fabric" | "cushion" | "duvet" | "rug";
 
@@ -30,6 +30,7 @@ const PLAN_FIXED: Record<Exclude<FurnitureMaterial, Styled>, string> = {
   dark: "#4a4f4d",
   water: "#e3ecef",
   leaf: "#b7c99a",
+  pool: "#a9d5e2",
 };
 
 /** 3D colours; "cabinet" is the fronts of kitchen units and wardrobes, and "curtain" the window dressings. */

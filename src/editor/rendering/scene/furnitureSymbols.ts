@@ -129,6 +129,48 @@ function kitchenRun(w: number, d: number): Local[] {
   return parts;
 }
 
+/** An L: a long back, and a chaise coming forward on the left. */
+function cornerSofa(w: number, d: number): Local[] {
+  const x = w / 2;
+  const y = d / 2;
+  const deep = Math.min(0.95, d * 0.5, w * 0.4);
+  const back = 0.22;
+  const parts = [rect(-x, y - deep, x, y, "fabric", 0.08), rect(-x, -y, -x + deep, y, "fabric", 0.08), rect(-x + 0.02, y - back, x - 0.02, y - 0.01, "fabric", 0.05), rect(-x + 0.01, -y + 0.02, -x + back, y - 0.02, "fabric", 0.05), rect(x - 0.18, y - deep, x, y, "fabric", 0.06)];
+  const inner = w - deep - 0.18;
+  const seats = Math.max(1, Math.round(inner / 0.8));
+  for (let i = 0; i < seats; i++) parts.push(rect(-x + deep + (inner * i) / seats + 0.02, y - deep + 0.05, -x + deep + (inner * (i + 1)) / seats - 0.02, y - back - 0.02, "cushion", 0.05));
+  parts.push(rect(-x + back + 0.02, -y + 0.06, -x + deep - 0.04, y - back - 0.02, "cushion", 0.05));
+  return parts;
+}
+
+/** Rows of chairs side by side, each with arms and a back. */
+function seatRow(w: number, d: number): Local[] {
+  const n = Math.max(1, Math.round(w / 0.85));
+  const parts: Local[] = [];
+  for (let i = 0; i < n; i++) {
+    const x0 = -w / 2 + (w * i) / n;
+    const x1 = x0 + w / n;
+    parts.push(rect(x0 + 0.01, -d / 2, x1 - 0.01, d / 2, "fabric", 0.08), rect(x0 + 0.15, -d / 2 + 0.04, x1 - 0.15, d / 2 - 0.24, "cushion", 0.05), rect(x0 + 0.1, d / 2 - 0.2, x1 - 0.1, d / 2 - 0.03, "cushion", 0.05));
+  }
+  return parts;
+}
+
+/** A pool: a stone edge, the water, steps at one end and lanes of light on the water. */
+function pool(w: number, d: number): Local[] {
+  const x = w / 2;
+  const y = d / 2;
+  const e = 0.3;
+  const parts = [rect(-x, -y, x, y, "worktop", 0.04), rect(-x + e, -y + e, x - e, y - e, "pool", 0.03)];
+  for (let i = 1; i <= 3; i++) parts.push(line([-x + e + i * 0.3, -y + e], [-x + e + i * 0.3, y - e]));
+  const from = -x + e + 1.7;
+  for (let i = 0; i < 3; i++) {
+    const at = -y + e + ((d - 2 * e) * (i + 1)) / 4;
+    const shift = (i % 2) * 0.5;
+    if (x - e - 0.5 - from > 0.8) parts.push(line([from + shift, at], [Math.min(from + shift + (w - 2 * e) * 0.35, x - e - 0.3), at]));
+  }
+  return parts;
+}
+
 function symbolParts(kind: FurnitureKind, w: number, d: number): Local[] {
   const x = w / 2;
   const y = d / 2;
@@ -209,6 +251,77 @@ function symbolParts(kind: FurnitureKind, w: number, d: number): Local[] {
         parts.push(ellipse(Math.cos(t) * r * 0.45, Math.sin(t) * r * 0.45, r * 0.5, r * 0.5, "leaf", 12));
       }
       parts.push(ellipse(0, 0, r * 0.35, r * 0.35, "leaf", 14));
+      return parts;
+    }
+    case "corner_sofa":
+      return cornerSofa(w, d);
+    case "fireplace":
+      return [rect(-x, -y, x, y, "worktop"), rect(-x * 0.55, -y + 0.02, x * 0.55, y - 0.08, "dark"), line([-x * 0.4, -y + 0.1], [x * 0.4, -y + 0.1])];
+    case "grand_piano": {
+      const body = -y + 0.55;
+      const ring: Ring = [{ x: -x, y: body }, { x, y: body }, { x, y: body + 0.6 }];
+      // The curved side, narrowing to the tail.
+      for (let i = 1; i <= 8; i++) {
+        const t = i / 8;
+        ring.push({ x: x - (x * 1.05) * (0.5 - 0.5 * Math.cos(Math.PI * t)), y: body + 0.6 + (y - body - 0.6) * t });
+      }
+      ring.push({ x: -x, y });
+      return [{ ring, tone: "dark", closed: true }, rect(-x + 0.08, body + 0.04, x - 0.08, body + 0.2, "white"), rect(-0.38, -y, 0.38, -y + 0.36, "fabric", 0.05)];
+    }
+    case "dining_set_10":
+      return dining(w, d, 5);
+    case "freestanding_bath":
+      return [ellipse(0, 0, x, y, "white", 32), ellipse(0, 0, x - 0.09, y - 0.09, "water", 32), ellipse(0, 0, 0.03, 0.03, "dark", 10)];
+    case "double_basin":
+      return [rect(-x, -y, x, y, "worktop", 0.03), ...[-0.5, 0.5].flatMap((s) => [ellipse(s * x, -0.02, Math.min(0.24, x * 0.38), y * 0.6, "water"), ellipse(s * x, y - 0.07, 0.025, 0.025, "dark", 10)])];
+    case "swimming_pool":
+      return pool(w, d);
+    case "hot_tub": {
+      const r = Math.min(x, y);
+      const parts = [rect(-x, -y, x, y, "wood", 0.25), ellipse(0, 0, r - 0.16, r - 0.16, "pool", 32)];
+      for (let i = 0; i < 6; i++) parts.push(ellipse(Math.cos((i * Math.PI) / 3) * (r - 0.36), Math.sin((i * Math.PI) / 3) * (r - 0.36), 0.04, 0.04, "white", 10));
+      return parts;
+    }
+    case "sauna": {
+      const parts = [rect(-x, -y, x, y, "wood"), rect(-x + 0.06, -y + 0.06, x - 0.06, y - 0.06, "cushion"), rect(-x + 0.06, y - 0.62, x - 0.06, y - 0.06, "wood")];
+      for (let s = y - 0.5; s < y - 0.1; s += 0.12) parts.push(line([-x + 0.06, s], [x - 0.06, s]));
+      parts.push(rect(x - 0.46, -y + 0.1, x - 0.1, -y + 0.44, "dark"), rect(-0.35, -y, 0.35, -y + 0.06, "white"));
+      return parts;
+    }
+    case "lounger":
+      return [rect(-x, -y, x, y, "wood", 0.05), rect(-x + 0.05, -y + 0.05, x - 0.05, y - 0.62, "cushion", 0.04), rect(-x + 0.05, y - 0.6, x - 0.05, y - 0.05, "cushion", 0.04)];
+    case "treadmill":
+      return [rect(-x, -y, x, y, "metal", 0.06), rect(-x + 0.17, -y + 0.08, x - 0.17, y - 0.42, "dark", 0.02), rect(-x + 0.06, y - 0.32, x - 0.06, y - 0.12, "dark", 0.04)];
+    case "exercise_bike":
+      return [rect(-0.09, -y + 0.1, 0.09, y - 0.1, "metal", 0.05), rect(-x, -y, x, -y + 0.1, "dark", 0.03), rect(-x, y - 0.1, x, y, "dark", 0.03), ellipse(0, -y * 0.45, 0.14, 0.17, "dark", 16), rect(-0.25, y * 0.35, 0.25, y * 0.35 + 0.07, "dark", 0.03)];
+    case "weight_bench":
+      return [rect(-0.15, -y, 0.15, y - 0.2, "fabric", 0.05), rect(-x, y - 0.32, x, y - 0.27, "metal"), ...[-1, 1].flatMap((s) => [rect(s * (x - 0.05), y - 0.5, s * (x - 0.16), y - 0.09, "dark", 0.03), rect(s * 0.5, y - 0.4, s * 0.42, y - 0.18, "metal")])];
+    case "dumbbell_rack": {
+      const parts = [rect(-x, -y, x, y, "metal", 0.03)];
+      for (let s = -x + 0.17; s < x - 0.1; s += 0.26) parts.push(rect(s - 0.07, -y + 0.07, s + 0.07, -0.02, "dark", 0.03), rect(s - 0.07, 0.05, s + 0.07, y - 0.05, "dark", 0.03));
+      return parts;
+    }
+    case "exercise_mat":
+      return [rect(-x, -y, x, y, "duvet", 0.04), line([-x, y - 0.16], [x, y - 0.16])];
+    case "cinema_screen":
+      return [rect(-x, y - 0.08, x, y, "dark"), rect(-x + 0.05, y - 0.13, x - 0.05, y - 0.08, "white")];
+    case "cinema_seats":
+      return seatRow(w, d);
+    case "pool_table":
+      return [rect(-x, -y, x, y, "wood", 0.06), rect(-x + 0.13, -y + 0.13, x - 0.13, y - 0.13, "leaf"), ...[-1, 0, 1].flatMap((i) => [-1, 1].map((j) => ellipse(i * (x - 0.12), j * (y - 0.12), 0.06, 0.06, "dark", 12))), ellipse(-x * 0.45, 0, 0.03, 0.03, "white", 10)];
+    case "table_tennis":
+      return [rect(-x, -y, x, y, "leaf"), line([-x, 0], [x, 0]), rect(-0.015, -y - 0.05, 0.015, y + 0.05, "white")];
+    case "bar_counter": {
+      // Shelves on the wall, the walk behind, the counter, and stools in front.
+      const parts = [rect(-x, y - 0.3, x, y, "wood"), rect(-x, y - 1.35, x, y - 0.85, "worktop", 0.03), line([-x, y - 0.12], [x, y - 0.12])];
+      const n = Math.max(2, Math.floor(w / 0.65));
+      for (let i = 0; i < n; i++) parts.push(ellipse(-x + (w * (i + 0.5)) / n, -y + 0.18, 0.17, 0.17, "fabric", 16));
+      return parts;
+    }
+    case "wine_rack": {
+      const parts = [rect(-x, -y, x, y, "wood")];
+      for (let s = -x + 0.1; s < x - 0.05; s += 0.12) parts.push(ellipse(s, -y + 0.1, 0.035, 0.035, "dark", 8));
+      parts.push(line([-x, 0.03], [x, 0.03]));
       return parts;
     }
   }

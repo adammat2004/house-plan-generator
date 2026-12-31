@@ -37,6 +37,17 @@ export const ROOM_RULES: Record<RoomType, RoomRule> = {
   ensuite: { zone: "night", window: "none", habitable: false, minWidth: 1.2, maxProportion: 2.6, minArea: 3 },
   bathroom: { zone: "night", window: "small", habitable: false, minWidth: 1.5, maxProportion: 2.6, minArea: 3.8 },
   wc: { zone: "night", window: "small", habitable: false, minWidth: 0.8, maxProportion: 2.8, minArea: 1.2 },
+  // Dream-home rooms. None of them has to have daylight except a library, a playroom (people sit in them all day); the rest work in a basement.
+  pool: { zone: "day", window: "large", habitable: false, minWidth: 4.4, maxProportion: 3.2, minArea: 30 },
+  gym: { zone: "day", window: "standard", habitable: false, minWidth: 2.8, maxProportion: 2.6, minArea: 11 },
+  cinema: { zone: "day", window: "none", habitable: false, minWidth: 3.2, maxProportion: 2.4, minArea: 15 },
+  games: { zone: "day", window: "standard", habitable: false, minWidth: 3.6, maxProportion: 2.4, minArea: 18 },
+  library: { zone: "day", window: "standard", habitable: true, minWidth: 2.6, maxProportion: 2.4, minArea: 10 },
+  wine_cellar: { zone: "day", window: "none", habitable: false, minWidth: 1.6, maxProportion: 3.6, minArea: 4 },
+  spa: { zone: "day", window: "none", habitable: false, minWidth: 2.1, maxProportion: 2.8, minArea: 7 },
+  dressing: { zone: "night", window: "none", habitable: false, minWidth: 1.6, maxProportion: 3, minArea: 3.5 },
+  playroom: { zone: "day", window: "standard", habitable: true, minWidth: 2.6, maxProportion: 2.4, minArea: 9 },
+  pantry: { zone: "day", window: "none", habitable: false, minWidth: 1.1, maxProportion: 3.6, minArea: 2 },
   other: { zone: "day", window: "standard", habitable: false, minWidth: 0, maxProportion: Infinity, minArea: 0 },
   unspecified: { zone: "day", window: "standard", habitable: false, minWidth: 0, maxProportion: Infinity, minArea: 0 },
 };
@@ -66,6 +77,15 @@ export const ROOM_KINDS = {
   bathroom: { type: "bathroom", target: 5.5, minSlot: 1.8 },
   extra_bathroom: { type: "bathroom", target: 4.5, minSlot: 1.8 },
   wc: { type: "wc", target: 2, minSlot: 1.2 },
+  pool: { type: "pool", target: 62, minSlot: 5 },
+  gym: { type: "gym", target: 24, minSlot: 3.2 },
+  cinema: { type: "cinema", target: 26, minSlot: 3.8 },
+  games: { type: "games", target: 32, minSlot: 4.2 },
+  library: { type: "library", target: 18, minSlot: 3 },
+  wine_cellar: { type: "wine_cellar", target: 9, minSlot: 1.9 },
+  spa: { type: "spa", target: 13, minSlot: 2.5 },
+  playroom: { type: "playroom", target: 16, minSlot: 3 },
+  pantry: { type: "pantry", target: 4, minSlot: 1.4 },
 } as const satisfies Record<string, { type: RoomType; target: number; minSlot: number }>;
 
 export type RoomKind = keyof typeof ROOM_KINDS;

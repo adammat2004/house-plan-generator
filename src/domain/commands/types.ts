@@ -298,6 +298,13 @@ export type PlanCommand = CommandBase &
          */
         lineUp?: boolean;
       }
+    | {
+        /** A basement under the house, bare: as big as the ground floor, or with this outline (outside faces, plan coordinates), which may run out under the garden. */
+        type: "addBasement";
+        outline?: Point2[];
+        /** Ceiling height; 2.7 m by default. */
+        wallHeight?: number;
+      }
     | { type: "removeLevel"; levelId: Id }
     | { type: "addStairs"; staircase: Staircase }
     | { type: "updateStairs"; staircaseId: Id; changes: StairChanges }

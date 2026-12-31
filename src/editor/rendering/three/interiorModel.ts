@@ -108,10 +108,11 @@ const TILE_HEIGHT = 1.2;
 const TILE_DEPTH = 0.01;
 const WORKTOP_Z = 0.9;
 const WALL_UNIT = { z0: 1.45, z1: 2.15, depth: 0.34 };
-const CURTAINED = new Set<RoomType>(["living", "dining", "bedroom", "primary_bedroom", "office"]);
-const SOFA: ReadonlySet<string> = new Set(["sofa_3", "sofa_2"]);
-const TILED = new Set<RoomType>(["bathroom", "ensuite", "wc"]);
-const PENDANT = new Set<RoomType>(["living", "dining", "kitchen_dining", "bedroom", "primary_bedroom", "office"]);
+const CURTAINED = new Set<RoomType>(["living", "dining", "bedroom", "primary_bedroom", "office", "library", "playroom", "games"]);
+const SOFA: ReadonlySet<string> = new Set(["sofa_3", "sofa_2", "corner_sofa"]);
+const DINING: ReadonlySet<string> = new Set(["dining_set_4", "dining_set_6", "dining_set_10"]);
+const TILED = new Set<RoomType>(["bathroom", "ensuite", "wc", "spa", "pool"]);
+const PENDANT = new Set<RoomType>(["living", "dining", "kitchen_dining", "bedroom", "primary_bedroom", "office", "library", "playroom", "games"]);
 
 type Span = [number, number];
 
@@ -352,7 +353,7 @@ function roomInterior(level: Level, roomId: Id, styles: Map<Id, InteriorStyle>):
     }
     if (item.kind === "bedside_table") lamps.push({ kind: "table", at: item.position, z: base + item.height });
     if (item.kind === "sideboard") lamps.push({ kind: "table", at: toPlan(item, { x: item.width * 0.36, y: 0 }), z: base + item.height });
-    if (item.kind === "dining_set_4" || item.kind === "dining_set_6") vases.push({ at: item.position, z: base + item.height });
+    if (DINING.has(item.kind)) vases.push({ at: item.position, z: base + item.height });
     if (item.kind === "coffee_table") vases.push({ at: toPlan(item, { x: item.width * 0.22, y: 0 }), z: base + item.height });
     if (!edge) continue;
     const near = holes.get(edge)!;
@@ -367,7 +368,7 @@ function roomInterior(level: Level, roomId: Id, styles: Map<Id, InteriorStyle>):
       }
     }
     // Pictures over the sofa, bed or sideboard, where there's clear wall for them.
-    const count = item.kind === "sofa_3" || item.kind === "sideboard" ? 2 : item.kind === "sofa_2" || item.kind === "bed_double" || item.kind === "bed_king" ? 1 : 0;
+    const count = item.kind === "sofa_3" || item.kind === "corner_sofa" || item.kind === "sideboard" ? 2 : item.kind === "sofa_2" || item.kind === "bed_double" || item.kind === "bed_king" ? 1 : 0;
     const [pw, ph] = count === 2 ? [0.55, 0.75] : [0.95, 0.65];
     const total = count * pw + (count - 1) * 0.12;
     const [z0, z1] = [1.32, 1.32 + ph];
@@ -384,7 +385,7 @@ function roomInterior(level: Level, roomId: Id, styles: Map<Id, InteriorStyle>):
   }
 
   const lights: Lamp[] = [];
-  const table = items.find((i) => i.kind === "dining_set_4" || i.kind === "dining_set_6");
+  const table = items.find((i) => DINING.has(i.kind));
   const inFloor = (p: Point2) => ctx.clear.some((poly) => pointInPolygon(poly, p));
   const top = base + ceiling;
   if (PENDANT.has(room.type) && (table || inFloor(middle))) lights.push({ kind: "pendant", at: table?.position ?? middle, z: top, drop: table ? 0.75 : 0.42 });

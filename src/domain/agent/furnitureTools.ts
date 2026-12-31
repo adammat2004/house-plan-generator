@@ -33,7 +33,7 @@ const labelOf = (kind: FurnitureKind) => FURNITURE_CATALOG[kind].label.replace(/
 const counted = (kind: FurnitureKind, n: number) => (n === 1 ? `${/^[aeiou]/.test(labelOf(kind)) ? "an" : "a"} ${labelOf(kind)}` : `${n} × ${labelOf(kind)}`);
 
 /** Pieces with a front worth telling the user about. */
-const HAS_FRONT: ReadonlySet<FurnitureKind> = new Set(["sofa_3", "sofa_2", "armchair", "tv_unit"]);
+const HAS_FRONT: ReadonlySet<FurnitureKind> = new Set(["sofa_3", "sofa_2", "corner_sofa", "armchair", "tv_unit", "fireplace", "cinema_seats", "cinema_screen", "lounger", "treadmill"]);
 /** "facing east, the garden side". */
 function facingText(level: Level, item: Furniture): string {
   if (!HAS_FRONT.has(item.kind)) return "";

@@ -9,7 +9,7 @@ import { difference, interiorPoint, polygonArea, polygonBounds, rectToPolygon, t
 import { staircasePlan, staircasesOf, stairSpan, stairsLabel } from "../geometry/stairs";
 import type { Rect } from "../geometry/vector";
 import { LIMITS } from "../plan/defaults";
-import { replaceLevel, stackedElevations, storeyName } from "../plan/levels";
+import { basementElevation, floorAt, floorsOf, replaceLevel, stackedElevations, storeyName } from "../plan/levels";
 import type { Id, Level, PlanDocument } from "../plan/types";
 import { describeEntity } from "./describe";
 import { resizeFootprint } from "./handlers/footprint";
@@ -34,7 +34,7 @@ const floorWord = (index: number) => storeyName(index).toLowerCase();
 
 /** Issues found on a floor other than the one being edited say which floor. */
 export const onFloorIssues = (index: number, issues: PlanIssue[]): PlanIssue[] =>
-  issues.map((issue) => ({ ...issue, message: `On the ${floorWord(index)}: ${issue.message}` }));
+  issues.map((issue) => ({ ...issue, message: `${index < 0 ? "In" : "On"} the ${floorWord(index)}: ${issue.message}` }));
 
 /** Runs an edit to another floor, saying which floor if it fails. */
 function onFloor<T>(index: number, edit: () => T): T {
@@ -56,10 +56,11 @@ export function validateStack(doc: PlanDocument): PlanIssue[] {
   if (doc.levels.length > LIMITS.maxLevels) {
     return [{ code: "level-limit", message: `A house can have at most ${LIMITS.maxLevels} floors.`, entityIds: [] }];
   }
-  if (doc.levels.length === 1 && !doc.staircases) return [];
+  if (doc.levels.length === 1 && !doc.staircases && !doc.basement) return [];
 
   const owner = new Map<string, number>();
-  for (const [i, level] of doc.levels.entries()) {
+  for (const [at, level] of floorsOf(doc).entries()) {
+    const i = doc.basement ? at - 1 : at;
     for (const id of collectIds(level)) {
       const first = owner.get(id);
       if (first !== undefined && first !== i) {
@@ -76,6 +77,20 @@ export function validateStack(doc: PlanDocument): PlanIssue[] {
   doc.levels.forEach((level, i) => {
     if (i > 0 && level.extensions) issues.push({ code: "invalid-structure", message: "Extensions stand on the ground floor.", entityIds: Object.keys(level.extensions) });
   });
+  if (doc.basement) {
+    const { basement } = doc;
+    if (basement.elements || basement.extensions || basement.grounds || basement.wingRoofs) {
+      issues.push({ code: "invalid-structure", message: "A basement is underground, so it has nothing on its outside.", entityIds: [basement.id] });
+    }
+    const below = basementElevation(doc, basement);
+    if (Math.abs(basement.elevation - below) > STACK_TOLERANCE) {
+      issues.push({ code: "level-stack", message: `The basement should lie ${roundToPrecision(-below)} m down, under the ground floor, not at ${basement.elevation} m.`, entityIds: [basement.id] });
+    }
+    const tall = Object.values(basement.walls).find((w) => w.height > basement.defaultWallHeight + EPS);
+    if (tall) issues.push({ code: "level-stack", message: `${describeEntity(basement, tall.id)} in the basement can be at most ${basement.defaultWallHeight} m tall, the ceiling height, because the house stands on it.`, entityIds: [tall.id] });
+    const opening = Object.values(basement.openings).find((o) => basement.envelope.wallIds.includes(o.wallId));
+    if (opening) issues.push({ code: "invalid-value", message: "A basement's outside walls have earth behind them, so they can't have doors or windows.", entityIds: [opening.id] });
+  }
   const elevations = stackedElevations(doc);
   doc.levels.forEach((level, i) => {
     if (i > 0 && Math.abs(level.elevation - elevations[i]) > STACK_TOLERANCE) {
@@ -184,8 +199,8 @@ function stairIssues(doc: PlanDocument): PlanIssue[] {
     }
     const plan = staircasePlan(doc, s);
     for (let k = span.from; k <= span.to; k++) {
-      const level = doc.levels[k];
-      const where = `on the ${floorWord(k)}`;
+      const level = floorAt(doc, k)!;
+      const where = `${k < 0 ? "in" : "on"} the ${floorWord(k)}`;
       const env = analyzeEnvelope(level);
       if (!env.ok) continue;
       const inside: PolygonWithHoles = { outer: env.info.insideRing, holes: [] };

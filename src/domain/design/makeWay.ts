@@ -33,7 +33,7 @@ export interface Way extends Displaced {
 export const NOTHING_DISPLACED: Displaced = { moved: [], smaller: [], removed: [] };
 
 /** The next size down, for pieces that come in sizes. */
-const SMALLER: Partial<Record<FurnitureKind, FurnitureKind>> = { dining_set_6: "dining_set_4", sofa_3: "sofa_2" };
+const SMALLER: Partial<Record<FurnitureKind, FurnitureKind>> = { dining_set_10: "dining_set_6", dining_set_6: "dining_set_4", corner_sofa: "sofa_3", sofa_3: "sofa_2" };
 /** Pieces a kitchen can't do without. */
 const NEEDED: ReadonlySet<FurnitureKind> = new Set(["kitchen_run", "fridge", "kitchen_island"]);
 const TURNS: FurnitureRotation[] = [0, 90, 180, 270];

@@ -1,5 +1,5 @@
 import { STAIR_PRESET } from "../plan/defaults";
-import { floorToFloor, levelIndex } from "../plan/levels";
+import { floorIndex, floorToFloor } from "../plan/levels";
 import type { Id, PlanDocument, Point2, Staircase } from "../plan/types";
 import type { Rect } from "./vector";
 
@@ -137,11 +137,11 @@ function build(s: Staircase, n: number): StairPlan {
   return { risers: n, footprint, bounds, treads, departure: rect(s, -w / 2, w / 2, -reach, 0), arrival, path };
 }
 
-/** The floors a staircase climbs between, as indices, or null if either floor is missing or it doesn't go up. */
+/** The floors a staircase climbs between, as indices (the basement is -1), or null if either floor is missing or it doesn't go up. */
 export function stairSpan(doc: PlanDocument, s: Staircase): { from: number; to: number } | null {
-  const from = levelIndex(doc, s.fromLevelId);
-  const to = levelIndex(doc, s.toLevelId);
-  return from < 0 || to <= from ? null : { from, to };
+  const from = floorIndex(doc, s.fromLevelId);
+  const to = floorIndex(doc, s.toLevelId);
+  return from === null || to === null || to <= from ? null : { from, to };
 }
 
 /** Each storey's floor-to-floor height, bottom first. */
@@ -178,8 +178,8 @@ export interface LevelStair {
 
 /** The staircases a floor has a part in. */
 export function levelStairs(doc: PlanDocument, levelId: Id): LevelStair[] {
-  const index = levelIndex(doc, levelId);
-  if (index < 0) return [];
+  const index = floorIndex(doc, levelId);
+  if (index === null) return [];
   const out: LevelStair[] = [];
   for (const staircase of staircasesOf(doc)) {
     const span = stairSpan(doc, staircase);

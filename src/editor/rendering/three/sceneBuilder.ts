@@ -219,6 +219,11 @@ const FURNITURE: Record<FurnitureTone, { color: string; roughness: number }> = {
   glass: { color: "#a9c7da", roughness: 0.05 },
   paint: { color: "#8d969d", roughness: 0.35 },
   steel: { color: "#c3c6c7", roughness: 0.34 },
+  pool: { color: "#5fb4cc", roughness: 0.06 },
+  poolTile: { color: "#cfe4ea", roughness: 0.3 },
+  baize: { color: "#3f7a5c", roughness: 0.95 },
+  ember: { color: "#e08a4a", roughness: 0.9 },
+  screen: { color: "#dfe6ec", roughness: 0.4 },
 };
 
 const LIGHTS: Record<Lighting, { azimuth: number; elevation: number; sun: string; sunPower: number; sky: string; ground: string; hemi: number; background: string }> = {

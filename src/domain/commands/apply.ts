@@ -1,13 +1,13 @@
 import { deriveLevelGeometry } from "../geometry/derive";
 import { analyzeEnvelope } from "../geometry/envelope";
-import { levelHas, levelIndex, replaceLevel, restack } from "../plan/levels";
+import { BASEMENT, levelHas, levelIndex, replaceLevel, restack } from "../plan/levels";
 import type { Id, Level, PlanDocument, Point2 } from "../plan/types";
 import { createFootprint, resizeFootprint } from "./handlers/footprint";
 import { addElement, deleteElement, followElements, setWallFinish, updateElement } from "./handlers/exterior";
 import { addExtension, deleteExtension, forgetCovered, liftAll, LIFTS_EXTENSIONS, placeAll, pruneWingRoofs, setWingRoof, updateExtension, withoutExtensions } from "./handlers/extensions";
 import { addFurniture, deleteFurniture, replaceFurniture, updateFurniture } from "./handlers/furniture";
 import { addGround, deleteGround, setBareGarden, updateGround } from "./handlers/grounds";
-import { addLevel, removeLevel, updateLevel } from "./handlers/levels";
+import { addBasement, addLevel, removeLevel, updateLevel } from "./handlers/levels";
 import { setRearWall, updateRoom } from "./handlers/metadata";
 import { addOpening, deleteOpening, updateOpening } from "./handlers/openings";
 import { openingsGiveWay } from "./handlers/openingsGiveWay";
@@ -55,8 +55,41 @@ function run(document: PlanDocument, command: PlanCommand): CommandResult {
   }
 
   const ids = new IdSource(command.idPrefix, document);
+  if (command.type === "addBasement") {
+    const dug = addBasement(document, command, ids);
+    const settled = settleLevel(null, null, dug.basement!, ids, Object.values(document.levels[0].rooms).map((r) => r.name));
+    return settled.ok ? withBasement(dug, settled.level, ids) : settled;
+  }
+  if (document.basement && command.type !== "removeLevel" && inBasement(document, command)) return runUnder(document, command, ids);
   if (document.levels[0]?.extensions && LIFTS_EXTENSIONS.has(command.type)) return runLifted(document, command as FloorCommand, ids);
   return runOn(document, command, ids);
+}
+
+/** Whether a command acts on the basement: it names that floor, or something on it. */
+function inBasement(document: PlanDocument, command: FloorCommand): boolean {
+  if (command.levelId !== undefined) return command.levelId === document.basement!.id;
+  const id = namedEntity(command);
+  return typeof id === "string" && levelHas(document.basement!, id);
+}
+
+/** What a basement can't have: the outside of the house, and floors on top of it. */
+const ABOVE_GROUND: ReadonlySet<PlanCommand["type"]> = new Set(["addElement", "updateElement", "deleteElement", "addGround", "updateGround", "deleteGround", "setBareGarden", "addExtension", "updateExtension", "deleteExtension", "setWingRoof", "setWallFinish"]);
+
+/** Edits the basement as a floor on its own, then checks it under the house. */
+function runUnder(document: PlanDocument, command: FloorCommand, ids: IdSource): CommandResult {
+  if (ABOVE_GROUND.has(command.type)) fail("invalid-value", "A basement is underground, so there's nothing to change on its outside.", [document.basement!.id]);
+  const alone: PlanDocument = { ...document, levels: [document.basement!] };
+  delete alone.basement;
+  delete alone.staircases;
+  const result = runOn(alone, command, ids, true);
+  if (!result.ok) return { ok: false, issues: onFloorIssues(BASEMENT, result.issues) };
+  return result.changed ? withBasement(document, result.document.levels[0], ids) : unchanged(document);
+}
+
+function withBasement(document: PlanDocument, basement: Level, ids: IdSource): CommandResult {
+  const next = restack({ ...document, basement });
+  const issues = validateStack(next);
+  return issues.length ? { ok: false, issues } : { ok: true, document: next, createdIds: ids.created, changed: true };
 }
 
 /**
@@ -85,14 +118,14 @@ function runLifted(document: PlanDocument, command: FloorCommand, ids: IdSource)
   return { ok: true, document: next, createdIds: ids.created, changed: true };
 }
 
-function runOn(document: PlanDocument, command: FloorCommand, ids: IdSource): CommandResult {
-  const edit = transform(document, command, ids);
+function runOn(document: PlanDocument, command: FloorCommand, ids: IdSource, under = false): CommandResult {
+  const edit = transform(document, command, ids, under);
   if (edit.document === document) return unchanged(document);
 
   const settled = settle(document, edit, ids);
   if (!settled.ok) return settled;
   let next = settled.document;
-  if (next.levels.length > 1 || next.staircases) {
+  if (next.levels.length > 1 || next.staircases || next.basement) {
     next = restack(next);
     const issues = validateStack(next);
     if (issues.length) return { ok: false, issues };
@@ -174,9 +207,9 @@ function cornerOf(level: Level): Point2 {
 }
 
 /** Commands that edit floors, as opposed to replacing or renaming the whole document. */
-type FloorCommand = Exclude<PlanCommand, { type: "renameDocument" | "replaceDocument" }>;
+type FloorCommand = Exclude<PlanCommand, { type: "renameDocument" | "replaceDocument" | "addBasement" }>;
 
-function transform(document: PlanDocument, command: FloorCommand, ids: IdSource): Edit {
+function transform(document: PlanDocument, command: FloorCommand, ids: IdSource, under: boolean): Edit {
   if (command.type === "addLevel") {
     const doc = addLevel(document, command, ids);
     return { document: doc, target: doc.levels.length - 1, fresh: new Set([doc.levels[doc.levels.length - 1].id]) };
@@ -206,11 +239,11 @@ function transform(document: PlanDocument, command: FloorCommand, ids: IdSource)
 
   switch (command.type) {
     case "createFootprint":
-      next = createFootprint(level, command, ids, index > 0 ? cornerOf(document.levels[index - 1]) : undefined);
+      next = createFootprint(level, command, ids, index > 0 ? cornerOf(document.levels[index - 1]) : under ? cornerOf(level) : undefined);
       fresh.add(level.id);
       break;
     case "createOutline":
-      next = createOutline(level, command, ids, { asDrawn: index > 0 });
+      next = createOutline(level, command, ids, { asDrawn: index > 0 || under });
       fresh.add(level.id);
       break;
     case "resizeFootprint":
@@ -277,7 +310,7 @@ function transform(document: PlanDocument, command: FloorCommand, ids: IdSource)
       next = setRearWall(level, command.wallId);
       break;
     case "updateLevel":
-      next = updateLevel(document, index, command);
+      next = updateLevel(document, index, command, under);
       break;
     case "setWallFinish":
       next = setWallFinish(level, command.wallIds, command.finish, command.colour);

@@ -5,7 +5,7 @@ import type { FurnitureKind, RoomType } from "../plan/types";
  * conveniences for placing things, not regulatory or product dimensions.
  */
 
-export const FURNITURE_CATEGORIES = ["living", "dining", "kitchen", "bedroom", "bathroom", "utility", "office", "other"] as const;
+export const FURNITURE_CATEGORIES = ["living", "dining", "kitchen", "bedroom", "bathroom", "utility", "office", "leisure", "other"] as const;
 export type FurnitureCategory = (typeof FURNITURE_CATEGORIES)[number];
 
 export const FURNITURE_CATEGORY_LABEL: Record<FurnitureCategory, string> = {
@@ -16,6 +16,7 @@ export const FURNITURE_CATEGORY_LABEL: Record<FurnitureCategory, string> = {
   bathroom: "Bathroom",
   utility: "Utility & storage",
   office: "Office",
+  leisure: "Leisure",
   other: "Other",
 };
 
@@ -71,6 +72,27 @@ export const FURNITURE_CATALOG: Record<FurnitureKind, FurnitureSpec> = {
   worktop: spec("worktop", "Worktop", "utility", [1.2, 0.6, 0.9], "wall", 0.8),
   shelving: spec("shelving", "Shelving", "utility", [1, 0.4, 1.9], "wall", 0.6),
   car: spec("car", "Car", "other", [1.85, 4.5, 1.5], "free", 0.6),
+  corner_sofa: spec("corner_sofa", "Corner sofa", "living", [2.9, 2.2, 0.85], "wall", 0.4),
+  fireplace: spec("fireplace", "Fireplace", "living", [1.6, 0.4, 1.25], "wall", 0.9),
+  grand_piano: spec("grand_piano", "Grand piano", "living", [1.5, 2.3, 1], "free", 0.4),
+  dining_set_10: spec("dining_set_10", "Dining table for 10", "dining", [3.1, 1.95, 0.75], "free", 0.6),
+  freestanding_bath: spec("freestanding_bath", "Freestanding bath", "bathroom", [1.7, 0.8, 0.6], "free", 0.15),
+  double_basin: spec("double_basin", "Double basin", "bathroom", [1.4, 0.5, 0.85], "wall", 0.7),
+  swimming_pool: spec("swimming_pool", "Swimming pool", "leisure", [8, 3.5, 0.05], "free", 0.9),
+  hot_tub: spec("hot_tub", "Hot tub", "leisure", [2.1, 2.1, 0.9], "free", 0.3),
+  sauna: spec("sauna", "Sauna cabin", "leisure", [2, 1.6, 2.1], "wall", 0.7),
+  lounger: spec("lounger", "Lounger", "leisure", [0.7, 1.9, 0.4], "wall", 0.1),
+  treadmill: spec("treadmill", "Treadmill", "leisure", [0.9, 1.9, 1.4], "free", 0.3),
+  exercise_bike: spec("exercise_bike", "Exercise bike", "leisure", [0.6, 1.2, 1.3], "free", 0.3),
+  weight_bench: spec("weight_bench", "Weight bench", "leisure", [1.6, 1.5, 1.2], "free", 0.4),
+  dumbbell_rack: spec("dumbbell_rack", "Dumbbell rack", "leisure", [1.6, 0.5, 0.95], "wall", 0.8),
+  exercise_mat: spec("exercise_mat", "Exercise mat", "leisure", [0.7, 1.8, 0.02], "free", 0.15),
+  cinema_screen: spec("cinema_screen", "Cinema screen", "leisure", [2.8, 0.15, 2.1], "wall", 1.6),
+  cinema_seats: spec("cinema_seats", "Row of cinema seats", "leisure", [2.55, 1, 1.05], "free", 0.35),
+  pool_table: spec("pool_table", "Pool table", "leisure", [2.35, 1.3, 0.82], "free", 1),
+  table_tennis: spec("table_tennis", "Table tennis", "leisure", [2.74, 1.53, 0.76], "free", 0.9),
+  bar_counter: spec("bar_counter", "Bar with stools", "leisure", [2.4, 1.7, 1.1], "wall", 0.4),
+  wine_rack: spec("wine_rack", "Wine rack", "leisure", [1.2, 0.35, 2.1], "wall", 0.7),
   plant: spec("plant", "Plant", "other", [0.45, 0.45, 1.1], "free", 0),
 };
 
@@ -84,20 +106,30 @@ export const FURNITURE_BY_CATEGORY: ReadonlyArray<{ category: FurnitureCategory;
 
 /** What a room of each type usually holds, most useful first. */
 export const ROOM_FURNITURE: Partial<Record<RoomType, FurnitureKind[]>> = {
-  living: ["sofa_3", "sofa_2", "armchair", "coffee_table", "tv_unit", "bookcase", "plant"],
+  living: ["sofa_3", "sofa_2", "corner_sofa", "armchair", "coffee_table", "tv_unit", "fireplace", "bookcase", "grand_piano", "plant"],
   kitchen: ["kitchen_run", "fridge", "kitchen_island", "dining_set_4"],
-  kitchen_dining: ["kitchen_run", "fridge", "dining_set_6", "dining_set_4", "kitchen_island", "sideboard"],
-  dining: ["dining_set_6", "dining_set_4", "sideboard", "plant"],
+  kitchen_dining: ["kitchen_run", "fridge", "dining_set_6", "dining_set_4", "dining_set_10", "kitchen_island", "corner_sofa", "sideboard"],
+  dining: ["dining_set_6", "dining_set_4", "dining_set_10", "sideboard", "plant"],
   bedroom: ["bed_double", "bed_single", "bedside_table", "wardrobe", "chest_of_drawers", "desk"],
   primary_bedroom: ["bed_king", "bed_double", "bedside_table", "wardrobe", "chest_of_drawers", "armchair"],
-  bathroom: ["bath", "shower", "toilet", "basin"],
-  ensuite: ["shower", "toilet", "basin"],
+  bathroom: ["bath", "shower", "toilet", "basin", "freestanding_bath", "double_basin"],
+  ensuite: ["shower", "toilet", "basin", "double_basin", "freestanding_bath"],
   wc: ["toilet", "basin"],
   utility: ["washing_machine", "worktop", "shelving"],
   office: ["desk", "bookcase", "armchair", "shelving"],
   storage: ["shelving"],
   garage: ["car", "shelving", "worktop"],
   hall: ["shelving", "plant"],
+  pool: ["swimming_pool", "lounger", "hot_tub", "sauna", "plant"],
+  gym: ["treadmill", "exercise_bike", "weight_bench", "dumbbell_rack", "exercise_mat"],
+  cinema: ["cinema_screen", "cinema_seats", "sofa_3"],
+  games: ["pool_table", "table_tennis", "bar_counter", "sofa_3", "tv_unit"],
+  library: ["bookcase", "armchair", "sofa_2", "desk", "fireplace"],
+  wine_cellar: ["wine_rack", "shelving"],
+  spa: ["sauna", "hot_tub", "shower", "lounger"],
+  dressing: ["wardrobe", "chest_of_drawers", "armchair"],
+  playroom: ["sofa_2", "shelving", "table_tennis", "desk", "exercise_mat"],
+  pantry: ["shelving", "worktop"],
 };
 
 /** What a piece's own colour covers; kinds left out always look the same. */
@@ -124,10 +156,19 @@ export const COLOURED_PART: Partial<Record<FurnitureKind, "fabric" | "fronts" | 
   basin: "wood",
   shelving: "wood",
   fridge: "body",
+  corner_sofa: "fabric",
+  cinema_seats: "fabric",
+  lounger: "fabric",
+  exercise_mat: "fabric",
+  dining_set_10: "wood",
+  double_basin: "wood",
+  sauna: "wood",
+  wine_rack: "wood",
+  bar_counter: "fronts",
 };
 
 /** Pieces with a worktop of their own. */
-export const hasWorktop = (kind: FurnitureKind) => kind === "kitchen_run" || kind === "kitchen_island" || kind === "worktop";
+export const hasWorktop = (kind: FurnitureKind) => kind === "kitchen_run" || kind === "kitchen_island" || kind === "worktop" || kind === "bar_counter";
 
 /** Size limits for any piece, m. */
-export const FURNITURE_LIMITS = { minSize: 0.1, maxSize: 8, minHeight: 0.02, maxHeight: 3 } as const;
+export const FURNITURE_LIMITS = { minSize: 0.1, maxSize: 25, minHeight: 0.02, maxHeight: 3 } as const;
