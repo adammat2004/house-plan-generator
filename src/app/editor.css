@@ -231,6 +231,10 @@
   cursor: default;
 }
 
+.floor-card:has(.basement-picker) {
+  z-index: calc(var(--z-chrome) + 1);
+}
+
 /* Beside the card, not in it: grown taller, the card would run up under the tools. */
 .basement-picker {
   position: absolute;
