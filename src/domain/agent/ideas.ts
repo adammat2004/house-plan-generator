@@ -1,12 +1,13 @@
 import { BRIEF_LIMITS, type HouseBrief } from "../brief/schema";
 import { assessHouse, LIGHT_RATIO, neighbourRooms, roomRegion, roomWalls, type AssessedRoom } from "../design/analysis";
+import { STYLE_LOOKS, tasteOf, type StyleLook, type Taste } from "../design/taste";
 import { extensionParts } from "../exterior/extensions";
 import { compassSide, rearSideOf, streetSide, type StreetSide } from "../exterior/facing";
 import { furnitureInRoom } from "../furniture/layout";
 import { levelOf } from "../plan/levels";
 import type { FurnitureKind, Id, Level, PlanDocument, Room, RoomType } from "../plan/types";
-import { matchingPreset } from "../project/exterior";
-import type { Appearance } from "../project/schema";
+import { matchingPreset, type ExteriorPresetId } from "../project/exterior";
+import { INTERIOR_STYLE_LABEL, type Appearance } from "../project/schema";
 import type { Site } from "../project/site";
 import { wallsFacing } from "./exteriorTools";
 import { hasGarageDoor } from "./garage";
@@ -92,6 +93,11 @@ interface Facts {
   /** Window area per m² of a room's floor. */
   light: (r: AssessedRoom) => number;
   furnitureIn: (r: AssessedRoom) => ReadonlySet<FurnitureKind>;
+  /** What the person said they like, and what suits it. */
+  taste: Taste;
+  suits: StyleLook | undefined;
+  /** Why an idea suits their style, or `otherwise` when they haven't said. */
+  because: (otherwise: string) => string;
 }
 
 function factsOf(house: IdeaHouse): Facts {
@@ -105,7 +111,12 @@ function factsOf(house: IdeaHouse): Facts {
     }
   }
   const floor = (id: Id) => levelOf(document, id)!;
+  const taste = tasteOf(house.brief, house.appearance);
+  const suits = taste.style ? STYLE_LOOKS[taste.style] : undefined;
   return {
+    taste,
+    suits,
+    because: (otherwise) => (suits && taste.style ? `Suits the ${INTERIOR_STYLE_LABEL[taste.style].toLowerCase()} look you like` : otherwise),
     house,
     ground: document.levels[0],
     rooms,
@@ -169,7 +180,8 @@ const partition = (from: AssessedRoom, id: string, type: RoomType, size: [number
 function openUp(f: Facts, r: AssessedRoom): Idea[] {
   const near = new Set(neighbourRooms(f.levelOf(r.id), r.id));
   const day: RoomType[] = ["living", "kitchen", "kitchen_dining", "dining"];
-  if (!day.includes(r.type)) return [];
+  // Not for someone who has said they like separate rooms.
+  if (!day.includes(r.type) || f.taste.space === "separate") return [];
   return f.rooms
     .filter((o) => near.has(o.id) && day.includes(o.type) && !(o.type === "living" && r.type === "living"))
     .map((o) => ({
@@ -218,6 +230,9 @@ function planIdeas(f: Facts): Idea[] {
   const main = mainBedroom(f);
   const downstairs = f.rooms.filter((r) => f.ground.rooms[r.id]);
   if (kitchen) out.push(...openUp(f, kitchen));
+  const relay = (id: string, title: string, why: string, ask: string, rooms: Record<string, number>): Idea => ({ id, place: "plan", icon: "sofa", title, why, ask, try: { tool: "replan_house", input: { rooms } }, gives: { bedrooms: f.bedrooms.length } });
+  if (f.taste.space === "open" && kitchen && living) out.push(relay("all-open", "Lay it out open plan", "Kitchen, dining and living in one, as you like it", "Lay the house out again with an open-plan kitchen, dining and living space and the same bedrooms", { open_plan: 1 }));
+  if (f.taste.space === "separate" && kitchen && !living) out.push(relay("separate", "Give the living room its own door", "Separate rooms, as you like them", "Lay the house out again with a separate living room and a kitchen-diner, and the same bedrooms", { open_plan: 0 }));
   if (!downstairs.some((r) => r.type === "wc" || r.type === "bathroom") && !downstairs.some((r) => r.type === "ensuite" && document.levels.length === 1)) {
     for (const from of downstairs.filter((r) => ["hall", "utility", "living", "kitchen_dining", "kitchen"].includes(r.type)).sort((a, b) => Number(b.type === "hall") - Number(a.type === "hall"))) {
       out.push(partition(from, "wc", "wc", [1, 1.8], "bath", "Add a downstairs toilet", "There isn't one on the ground floor yet", `Add a downstairs toilet, about 1 by 1.8 m, in a corner of ${inSentence(from.name)}`));
@@ -304,8 +319,17 @@ function outsideIdeas(f: Facts): Idea[] {
   if (!hasGarageDoor(f.ground) && !f.has("garage") && !grounds.some((g) => g.kind === "garage")) {
     for (const side of ["right", "left"] as const) out.push(outside("garage", "car", "Add a double garage", `On the ${side}, with a drive to the street`, `Add a double garage on the ${side} of the house`, "add_garage", { side, cars: 2 }));
   }
-  const preset = matchingPreset(look);
-  if (preset !== "farmhouse") out.push(outside("farmhouse", "house", "Try it as a modern farmhouse", "White walls, a steep gable and black frames", "Restyle the outside as a modern farmhouse", "set_house_look", { preset: "farmhouse" }));
+  const now = matchingPreset(look);
+  const restyle = (id: ExteriorPresetId, title: string, why: string, ask: string) => (now === id ? [] : [outside(`look-${id}`, "house", title, f.suits?.outside === id ? "Goes with the look you like inside" : why, ask, "set_house_look", { preset: id })]);
+  const looks = [
+    ...restyle("farmhouse", "Try it as a modern farmhouse", "White walls, a steep gable and black frames", "Restyle the outside as a modern farmhouse"),
+    ...restyle("mediterranean", "Try it as a Mediterranean villa", "Warm render under a shallow clay-tile roof", "Restyle the outside in a Mediterranean style"),
+    ...restyle("modern", "Try it sleek and modern", "A flat roof, dark render and black frames", "Restyle the outside as modern"),
+    ...restyle("scandinavian", "Try it Scandinavian", "Timber cladding under a low gable", "Restyle the outside in a Scandinavian style"),
+    ...restyle("coastal", "Try it as a house by the sea", "Pale blue walls, grey frames and a yellow door", "Restyle the outside in a coastal style"),
+    ...restyle("traditional_brick", "Try it in traditional brick", "Red brick under a hipped slate roof", "Restyle the outside in traditional red brick"),
+  ].sort((a, b) => Number(b.try.input.preset === f.suits?.outside) - Number(a.try.input.preset === f.suits?.outside));
+  out.push(...looks.slice(0, 1));
   if (upstairs && plain(document.levels.at(-1)!) && look.exterior !== "timber") out.push(outside("timber-top", "paint", "Clad the upstairs in timber", "Warm boards over plain walls below", "Clad the top floor in timber and leave the ground floor as it is", "set_wall_finish", { finish: "timber", floor: document.levels.length - 1 }));
   out.push(outside("glass-back", "window", "Bigger windows onto the garden", "More light and more of the view", "Make the windows at the back of the house larger", "resize_windows", { size: "large", side: back }));
   if (pitched && !has("dormer")) out.push(outside("dormers", "house", "Add two dormers at the front", "Small gabled windows in the roof", "Add two dormer windows to the front of the roof", "add_dormers", { side: front, count: 2 }));
@@ -313,9 +337,9 @@ function outsideIdeas(f: Facts): Idea[] {
   if (!has("chimney") && pitched) for (const side of ["left", "right"] as const) out.push(outside("chimney", "house", "Build a brick chimney", `On the ${side} side, rising past the roof`, `Add a brick chimney on the ${side} side of the house`, "add_chimney", { side: compassSide(side, rear), finish: "brick" }));
   if (!Object.values(f.ground.openings).some((o) => o.kind === "window" && o.bay)) for (const at of ["left", "right"] as const) out.push(outside("bay", "window", "Turn a front window into a bay", "It stands out under a small roof of its own", `Turn the ${at} front window into a bay window`, "add_bay_window", { side: "front", at }));
   if (!look.doorColour || look.doorColour === "white") out.push(outside("door", "door", "Paint the front door navy", "A bit of colour as you arrive", "Paint the front door navy", "set_house_look", { frontDoor: "navy" }));
-  if (preset !== "mediterranean") out.push(outside("mediterranean", "house", "Try it as a Mediterranean villa", "Warm render under a shallow clay-tile roof", "Restyle the outside in a Mediterranean style", "set_house_look", { preset: "mediterranean" }));
+  out.push(...looks.slice(1, 2));
   out.push(outside("sash", "window", "Sash windows with shutters", "A traditional front", "Give the front windows sash glazing and shutters", "set_window_style", { style: "sash", shutters: true, side: front }));
-  if (preset !== "modern") out.push(outside("modern", "house", "Try it sleek and modern", "A flat roof, dark render and black frames", "Restyle the outside as modern", "set_house_look", { preset: "modern" }));
+  out.push(...looks.slice(2));
   return out;
 }
 
@@ -330,23 +354,34 @@ function insideRoomIdeas(f: Facts, r: AssessedRoom): Idea[] {
   const paint = (colour: string, words: string, why: string) => (room.wallColour ? [] : [inside("paint", r, "paint", `Paint ${name} ${words}`, why, `Paint the walls of ${name} ${words}`, "set_room_finishes", { walls: colour })]);
   const floor = (material: string, title: string, why: string, ask: string) => (room.floorMaterial === material ? [] : [inside("floor", r, "room", title, why, ask, "set_room_finishes", { floor: material })]);
   const add = (id: string, kind: FurnitureKind, icon: IdeaIcon, title: string, why: string, ask: string) => (holds.has(kind) ? [] : [inside(id, r, icon, title, why, ask, "add_furniture", { kind })]);
+  const suited = f.suits?.floor;
+  const suitedFloor =
+    suited && (room.floorMaterial !== suited.material || room.floorTone !== suited.tone)
+      ? [inside("floor", r, "room", `Lay ${suited.words} in ${name}`, f.because(""), `Lay a floor of ${suited.words} in ${name}`, "set_room_finishes", { floor: suited.material, ...(suited.tone ? { floorTone: suited.tone } : {}) })]
+      : [];
   const out: Idea[] = [];
   if (KITCHENS.has(r.type)) {
-    out.push(inside("cabinets", r, "paint", "Sage cabinets, marble worktops", `A new look for ${name}, same layout`, `Make the kitchen units in ${name} sage green with marble worktops`, "set_furniture_colour", { kinds: ["kitchen_run", "kitchen_island", "worktop"], colour: "sage", worktop: "marble" }));
+    const [colour, words] = f.suits?.cabinets ?? (["sage", "Sage"] as const);
+    const [worktop, top] = f.suits?.worktop ?? (["marble", "marble"] as const);
+    out.push(inside("cabinets", r, "paint", `${words} cabinets, ${top} worktops`, f.because(`A new look for ${name}, same layout`), `Make the kitchen units in ${name} ${words.toLowerCase()} with ${top} worktops`, "set_furniture_colour", { kinds: ["kitchen_run", "kitchen_island", "worktop"], colour, worktop }));
     out.push(...add("island", "kitchen_island", "room", `Put an island in ${name}`, "Somewhere to cook, sit and talk", `Add a kitchen island to ${name}`));
     if (r.type === "kitchen_dining" && ![...TABLES].some((k) => holds.has(k))) out.push(...add("table", "dining_set_6", "room", `Add a table for six to ${name}`, "There's nowhere to eat in it yet", `Add a dining table for six to ${name}`));
     out.push(...floor("stone", `Lay a stone floor in ${name}`, "Hard-wearing, and good by the garden", `Lay a stone floor in ${name}`));
   }
   if (r.type === "living") {
     // Wood is what it has already unless another floor was chosen, so the change is its shade.
-    if (!room.floorTone) out.push(inside("floor", r, "room", `Dark wood floors in ${name}`, "Richer than the usual oak", `Lay dark wood boards in ${name}`, "set_room_finishes", { floor: "boards", floorTone: "dark" }));
+    if (f.suits) out.push(...suitedFloor);
+    else if (!room.floorTone) out.push(inside("floor", r, "room", `Dark wood floors in ${name}`, "Richer than the usual oak", `Lay dark wood boards in ${name}`, "set_room_finishes", { floor: "boards", floorTone: "dark" }));
     out.push(...add("books", "bookcase", "storage", `Add a bookcase to ${name}`, "Somewhere for books and pictures", `Add a bookcase to ${name}`));
-    out.push(...paint("forest", "dark green", "Deep and cosy in the evening"));
-    out.push(inside("sofa", r, "sofa", "Terracotta sofas", `Warmer seating in ${name}`, `Make the sofas and armchairs in ${name} terracotta`, "set_furniture_colour", { kinds: ["sofa_3", "sofa_2", "armchair"], colour: "terracotta" }));
+    if (f.suits) out.unshift(...paint(...f.suits.wall, f.because("")));
+    else out.push(...paint("forest", "dark green", "Deep and cosy in the evening"));
+    const [seats, seatWords] = f.suits?.seats ?? (["terracotta", "terracotta"] as const);
+    out.push(inside("sofa", r, "sofa", `${seatWords.charAt(0).toUpperCase()}${seatWords.slice(1)} sofas in ${name}`, f.because("Something warmer to sit on"), `Make the sofas and armchairs in ${name} ${seatWords}`, "set_furniture_colour", { kinds: ["sofa_3", "sofa_2", "armchair"], colour: seats }));
     out.push(...add("armchair", "armchair", "sofa", `Add an armchair to ${name}`, "A corner to read in", `Add an armchair to ${name}`));
   }
   if (BEDS.has(r.type)) {
-    out.push(...paint(r.type === "primary_bedroom" ? "navy" : "sage", r.type === "primary_bedroom" ? "navy" : "sage green", r.type === "primary_bedroom" ? "Dark and restful, like a good hotel" : "Soft, and easy to live with"));
+    if (f.suits) out.push(...paint(...f.suits.bedroom, f.because("")));
+    else out.push(...paint(r.type === "primary_bedroom" ? "navy" : "sage", r.type === "primary_bedroom" ? "navy" : "sage green", r.type === "primary_bedroom" ? "Dark and restful, like a good hotel" : "Soft, and easy to live with"));
     out.push(...floor("carpet", `Put carpet in ${name}`, "Warm underfoot first thing", `Lay carpet in ${name}`));
     out.push(...add("desk", "desk", "desk", `Add a desk to ${name}`, "There's a free spot for one", `Add a desk to ${name}`));
     out.push(...add("armchair", "armchair", "sofa", `Add an armchair to ${name}`, "A quiet place to sit", `Add an armchair to ${name}`));

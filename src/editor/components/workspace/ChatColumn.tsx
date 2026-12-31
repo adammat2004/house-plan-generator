@@ -22,6 +22,7 @@ import { askWithPhoto } from "../assistant/askWithPhoto";
 import { PhotoInput } from "../assistant/RoomPhotoButton";
 import { picksOf } from "../designer/BriefPanel";
 import { Message } from "../designer/AiDesignerPanel";
+import { StyleCard, useStyleQuestions } from "./StyleCard";
 import { Ideas, Welcome, type ShownIdea } from "./Ideas";
 
 const PLACEHOLDER: Record<Mode, string> = {
@@ -163,7 +164,11 @@ function AssistantChat({ mode, reach }: { mode: Mode; reach: Reach }) {
       void askWithPhoto(idea.ask);
     } else sendFrom(reach, (text) => void askWithPhoto(text))(idea.ask);
   };
-  const list = !running && <Ideas key={`${place}-${focus?.id ?? ""}-${turns.length}`} ideas={fresh} looking={looking} busy={running} after={turns.length > 0} onPick={pick} />;
+  // What someone likes is asked where rooms are planned and furnished, not over the house outside.
+  const readOnly = useSessionState((s) => s.readOnly);
+  const asks = !turns.length && !readOnly && (place === "layout" || place === "inside");
+  const few = useStyleQuestions().asking !== null && asks;
+  const list = !running && <Ideas few={few} key={`${place}-${focus?.id ?? ""}-${turns.length}`} ideas={fresh} looking={looking} busy={running} after={turns.length > 0} onPick={pick} />;
   return (
     <div className="chat-log" ref={log} aria-live="polite" data-testid="assistant-log">
       <Opening />
@@ -174,10 +179,11 @@ function AssistantChat({ mode, reach }: { mode: Mode; reach: Reach }) {
       ) : (
         reach !== "open" && <NeedsPlan reach={reach} />
       )}
+      {asks && <StyleCard beforePlan={reach === "none"} />}
       {turns.map((turn) => (
         <Turn key={turn.id} turn={turn} />
       ))}
-      {reach === "none" ? <RoomsIdeas /> : list}
+      {reach === "none" ? <RoomsIdeas few={few} /> : list}
     </div>
   );
 }
@@ -235,6 +241,10 @@ function QuickChat({ mode, reach }: { mode: Mode; reach: Reach }) {
   const plan = useTargetPlan(reach);
   const areaText = useAreaText();
   const facts = plan && assessHouse(plan);
+  const readOnly = useSessionState((s) => s.readOnly);
+  const place = useSessionState(placeOf);
+  const asks = !chat.length && !readOnly && (place === "layout" || place === "inside");
+  const few = useStyleQuestions().asking !== null && asks;
   const asked = new Set(chat.filter((m) => m.role === "user").map((m) => m.text));
   // It can only change rooms, so it has nothing to suggest for the outside.
   const ideas = plan && mode !== "exterior" ? planSuggestions(plan).filter((text) => !asked.has(text)) : [];
@@ -262,12 +272,14 @@ function QuickChat({ mode, reach }: { mode: Mode; reach: Reach }) {
           <Message key={m.id} message={m} />
         ))}
         {running && <p className="ai-thinking">Working on it…</p>}
-        {reach === "none" && <RoomsIdeas />}
+        {asks && <StyleCard beforePlan={reach === "none"} />}
+        {reach === "none" && <RoomsIdeas few={few} />}
         {reach !== "none" && !running && (
           <Ideas
             key={chat.length}
             ideas={ideas.map((text) => ({ id: text, title: text, ask: text, ...(QUICK_IDEAS[text] ?? { icon: "house" as const, why: "" }) }))}
             busy={running}
+            few={few}
             after={chat.length > 0}
             onPick={(idea) => sendFrom(reach, (text) => void design.ask(text))(idea.ask)}
           />
@@ -305,7 +317,7 @@ function Opening() {
 }
 
 /** Before there's a plan: ideas for the list of rooms, which change it straight away. */
-function RoomsIdeas() {
+function RoomsIdeas({ few }: { few: boolean }) {
   const brief = useProjectState((p) => p.brief);
   const readOnly = useSessionState((s) => s.readOnly);
   if (readOnly) return null;
@@ -316,7 +328,7 @@ function RoomsIdeas() {
     goToStep("requirements");
     editor.setBrief(idea.next);
   };
-  return <Ideas ideas={ideas.map((i) => ({ ...i, ask: i.title }))} busy={false} onPick={pick} />;
+  return <Ideas ideas={ideas.map((i) => ({ ...i, ask: i.title }))} busy={false} few={few} onPick={pick} />;
 }
 
 function NeedsPlan({ reach }: { reach: Reach }) {

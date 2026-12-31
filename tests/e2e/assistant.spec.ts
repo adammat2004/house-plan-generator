@@ -137,6 +137,8 @@ test("before there are layouts, the chat has ideas for the rooms, and picking on
   await expect(page.getByTestId("chat-column")).toBeVisible();
   await expect(page.getByTestId("assistant-step-note")).toContainText("pressed Create");
   await expect(page.getByTestId("assistant-input")).toBeDisabled();
+  await page.getByTestId("taste-skip").click();
+  await page.getByTestId("taste-skip").click();
   await page.getByRole("button", { name: /Add a home office/ }).click();
   expect((await getProject(page)).brief.requiredSpaces).toContain("office");
   await expect(page.getByRole("button", { name: /Add a home office/ })).toHaveCount(0);
@@ -201,6 +203,11 @@ test("the chat opens with ideas for this house, in the place you're in, and send
   });
   await openRefine(page);
   const ideas = page.getByTestId("idea");
+  // Two quick questions first; both can be skipped, and the ideas are there meanwhile.
+  await expect(ideas).toHaveCount(2);
+  await page.getByTestId("taste-skip").click();
+  await page.getByTestId("taste-skip").click();
+  await expect(page.getByTestId("taste-card")).toHaveCount(0);
   await expect(ideas).toHaveCount(4);
   const first = await ideas.first().innerText();
   await page.getByTestId("more-ideas").click();
@@ -228,6 +235,30 @@ test("the chat opens with ideas for this house, in the place you're in, and send
   // From Finish, an idea for the outside is done there.
   await page.getByTestId("mode-finish").click();
   await page.getByRole("button", { name: /Face the front in stone/ }).click();
-  await expect(page.getByTestId("outside-dock").or(page.getByTestId("three-pane")).first()).toBeVisible();
+  await expect(page.getByTestId("three-pane")).toBeVisible();
   await expect.poll(() => asked.at(-1)?.context.tab).toBe("exterior");
+});
+
+test("the chat asks what you like, and the rooms and ideas follow", async ({ page }) => {
+  await page.route("**/api/design/agent", (route) => route.fulfill({ json: { available: true } }));
+  await freshHome(page);
+  await page.getByTestId("start-rooms").click();
+  await page.getByTestId("style-industrial").click();
+  await page.getByTestId("space-open").click();
+  await expect(page.getByTestId("taste-said")).toContainText("Industrial · Open plan");
+  const project = await getProject(page);
+  expect(project.appearance).toMatchObject({ interiorStyle: "industrial" });
+  expect(project.brief.preferences).toContain("open_plan");
+  expect((project.brief as unknown as { rooms: Record<string, number> }).rooms.open_plan).toBe(1);
+
+  await page.getByTestId("generate-layouts").click();
+  await page.getByTestId(/^open-concept-/).click();
+  await page.getByTestId("mode-interior").click();
+  await expect(page.getByTestId("idea").filter({ hasText: "Suits the industrial look you like" }).first()).toBeVisible();
+
+  // Changing your mind goes through both again.
+  await page.getByTestId("style-change").click();
+  await page.getByTestId("style-coastal").click();
+  await page.getByTestId("space-separate").click();
+  await expect(page.getByTestId("taste-said")).toContainText("Coastal · Separate rooms");
 });

@@ -27,6 +27,8 @@ export type ShownIdea = Pick<Idea, "id" | "icon" | "title" | "why" | "ask"> & Pa
 /** How many show before the first message, and under a reply. */
 const AT_FIRST = 4;
 const AFTER = 3;
+/** While the style questions are up. */
+const FEW = 2;
 
 /** How an empty chat opens: a mark, a line, and what's in it. */
 export function Welcome({ title, children }: { title: string; children: React.ReactNode }) {
@@ -47,9 +49,9 @@ export function Welcome({ title, children }: { title: string; children: React.Re
  * list of what could come next. "More ideas" goes on to the next few and
  * comes round again.
  */
-export function Ideas({ ideas, looking = false, busy, after = false, onPick }: { ideas: ShownIdea[]; looking?: boolean; busy: boolean; after?: boolean; onPick: (idea: ShownIdea) => void }) {
+export function Ideas({ ideas, looking = false, busy, after = false, few = false, onPick }: { ideas: ShownIdea[]; looking?: boolean; busy: boolean; after?: boolean; few?: boolean; onPick: (idea: ShownIdea) => void }) {
   const [page, setPage] = useState(0);
-  const size = after ? AFTER : AT_FIRST;
+  const size = few ? FEW : after ? AFTER : AT_FIRST;
   const pages = Math.max(1, Math.ceil(ideas.length / size));
   const from = (page % pages) * size;
   const shown = ideas.slice(from, from + size);

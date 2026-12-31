@@ -220,7 +220,7 @@ export function createAssistant(
         if (planChanged) {
           const applied = editor.replaceDesign(result.document, result.brief);
           if (!applied.ok) return patchTurn(id, () => ({ ...done, changes: [], error: applied.issues[0]?.message ?? "That change couldn't be applied." }));
-        }
+        } else if (result.brief) editor.setBrief(result.brief);
         const lookPatch: Partial<AssistantTurn> = {};
         if (result.appearance) {
           const lookBefore = look();

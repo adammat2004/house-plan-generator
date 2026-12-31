@@ -1,5 +1,6 @@
 import type { IdeaIcon } from "../agent/ideas";
 import { BRIEF_PRESETS, OPEN_KITCHEN, pickedBedrooms, type RoomPicks } from "./rooms";
+import { roomsWithSpace, tasteOf } from "../design/taste";
 import { withPicks, type HouseBrief } from "./schema";
 
 /** A change to the list of rooms worth suggesting before there's a plan. */
@@ -18,8 +19,9 @@ export function roomsIdeas(brief: HouseBrief, picks: RoomPicks): RoomsIdea[] {
   const add = (more: RoomPicks) => withPicks(brief, { ...picks, ...more });
   const beds = pickedBedrooms(picks);
   const out: RoomsIdea[] = [];
-  if (!n("open_plan") && OPEN_KITCHEN.some((id) => n(id)))
-    out.push({ id: "open", icon: "sofa", title: "Go open plan", why: "Kitchen, dining and living in one big space", next: add({ open_plan: 1, living_room: 0, ...Object.fromEntries(OPEN_KITCHEN.map((id) => [id, 0])) }) });
+  // Not to someone who has said they like separate rooms.
+  if (!n("open_plan") && OPEN_KITCHEN.some((id) => n(id)) && tasteOf(brief, undefined).space !== "separate")
+    out.push({ id: "open", icon: "sofa", title: "Go open plan", why: "Kitchen, dining and living in one big space", next: roomsWithSpace(brief, picks, "open") });
   if (brief.storeys !== 2 && beds >= 2) out.push({ id: "storeys", icon: "stairs", title: "Spread it over two floors", why: "Bedrooms upstairs, and more garden left over", next: { ...brief, storeys: 2 } });
   if (!n("office")) out.push({ id: "office", icon: "desk", title: "Add a home office", why: "A quiet room to work in", next: add({ office: 1 }) });
   if (n("master_bedroom") && !n("ensuite")) out.push({ id: "ensuite", icon: "bath", title: "Add an ensuite", why: "A bathroom of its own for the master bedroom", next: add({ ensuite: 1 }) });

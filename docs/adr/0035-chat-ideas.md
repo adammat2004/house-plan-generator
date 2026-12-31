@@ -16,6 +16,15 @@ The design chat opened with one sentence and three fixed examples, the same for 
 - **Before there's a plan**, the ideas (`domain/brief/ideas.ts`) change the list of rooms directly, with no AI.
 - **The tools are listed once**, in `domain/agent/allTools.ts`, for the server and the worker.
 
+## What people like
+
+The chat asks two quick questions where rooms are planned and furnished (Layout and Inside): how rooms should feel, and open plan or separate rooms. One shows at a time, each can be skipped, and ideas show under them meanwhile.
+
+- **Nothing new is stored.** The feel is the house's interior style (`appearance.interiorStyle`), which furniture and photos already follow. The space is a brief preference (`open_plan` or `separate_living_room`), which layouts already follow. `domain/design/taste.ts` reads and writes both. Only "skipped" is kept in the browser.
+- **Before there's a plan**, open or separate changes the list of rooms too. With a plan it moves no walls; it shapes ideas and later layouts.
+- **Ideas follow it.** `STYLE_LOOKS` gives each style its paint, floor, cabinets, seats and matching outside. A style with no entry gets the general ideas.
+- **The assistant is told** (`theyLike` in the plan summary), and records what people say they like with `set_style_preferences`.
+
 ## Adding an idea
 
 Add it to the list for its place in `ideas.ts`, with the tool call that does it. `tests/agent/ideas.test.ts` checks that the call is one the tool takes. A new kind of room or a new tool needs its own ideas; nothing finds them by itself.
