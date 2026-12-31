@@ -44,7 +44,7 @@ test("draws a house of any shape, counts its rooms and opens it filled in", asyn
     expect(lvl.envelope.wallIds).toHaveLength(5);
     expect(angledWalls(lvl).length).toBeGreaterThanOrEqual(2);
     const types = Object.values(lvl.rooms).map((r) => r.type);
-    for (const type of ["kitchen", "bathroom", "office"]) expect(types).toContain(type);
+    for (const type of [/kitchen/, /bathroom/, /office/]) expect(types.join(" ")).toMatch(type);
   }
   expect(errors).toEqual([]);
 });

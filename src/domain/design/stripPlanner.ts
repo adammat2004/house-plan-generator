@@ -116,6 +116,9 @@ export function planLayouts(request: PlanningRequest): PlanningResult {
 /** Bedrooms above which a drawn two-storey house goes straight to fillShape. */
 const MOST_BEDROOMS = 5;
 
+const SLEEP_AND_WASH: ReadonlySet<RoomType> = new Set(["primary_bedroom", "bedroom", "ensuite", "bathroom", "wc"]);
+const sleepAndWash = (doc: PlanDocument) => doc.levels.flatMap((l) => Object.values(l.rooms)).filter((r) => SLEEP_AND_WASH.has(r.type)).length;
+
 /**
  * With `fill`, a house the user drew always gets rooms: where the planners that keep to
  * the brief find nothing, or its walls run at an angle, the rooms are fitted
@@ -133,9 +136,12 @@ function planDrawnOrGenerated(request: PlanningRequest): PlanningResult {
   if (result?.candidates.length && !result.candidates.every(faulty)) return result;
   const filled = planDrawnShape(request);
   if (!result?.candidates.length) return filled.candidates.length || !result ? filled : result;
-  // Every layout breaks a rule no sensible house breaks (a bedroom with no window, a front door at the back): those fitted to the house come first, where they don't.
+  // Every layout breaks a rule no sensible house breaks (a bedroom with no window, a front door at the back): those fitted
+  // to the house come first, where they don't break one and don't leave out a bedroom or bathroom the others found a place for.
   const better = filled.candidates.filter((c) => !faulty(c));
-  return { ...result, candidates: [...better, ...result.candidates].slice(0, intent.count).map((c, seed) => ({ ...c, seed })) };
+  const [most] = result.candidates;
+  const first = better.filter((c) => sleepAndWash(c.document) >= sleepAndWash(most.document));
+  return { ...result, candidates: [...first, ...result.candidates, ...better.filter((c) => !first.includes(c))].slice(0, intent.count).map((c, seed) => ({ ...c, seed })) };
 }
 
 /**
