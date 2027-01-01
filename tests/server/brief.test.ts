@@ -46,6 +46,22 @@ describe("describe your home → brief", () => {
     expect(request[0].messages[0].content).toContain("about 200 m²");
   });
 
+  it("gives six bedrooms two floors when the number isn't said, and keeps a number that is", async () => {
+    const read = async (over: Partial<PromptReply>) => {
+      const result = await interpretBrief("six bedrooms, each with its own bathroom", claudeAnswering(reply({ bedrooms: 6, bathrooms: 7, ensuites: 6, targetArea: null, ...over })).client);
+      if (!result.ok) throw new Error(result.message);
+      return result;
+    };
+    const unsaid = await read({ storeys: null });
+    expect(unsaid.brief.storeys).toBe(2);
+    expect(unsaid.notes.join(" ")).toContain("You didn't say how many floors");
+    expect((await read({ storeys: 1 })).brief.storeys).toBeUndefined();
+    expect((await read({ storeys: 3 })).brief.storeys).toBe(3);
+    const family = await read({ bedrooms: 4, bathrooms: 2, ensuites: 1, storeys: null });
+    expect(family.brief.storeys).toBeUndefined();
+    expect(family.notes.join(" ")).not.toContain("floors");
+  });
+
   it("keeps a double garage double, and a single one single", async () => {
     const picks = async (garageCars: number | null) => {
       const result = await interpretBrief("a house with a garage", claudeAnswering(reply({ spaces: ["garage"], garageCars })).client);

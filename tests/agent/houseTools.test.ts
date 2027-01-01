@@ -159,9 +159,16 @@ describe("replan_house", () => {
   });
 
   it("reaches three floors, with the bedrooms shared between the upper two", () => {
-    const out = changed(call(made(), "replan_house", { bedrooms: 6, storeys: 3 }));
+    const out = changed(call(made(), "replan_house", { bedrooms: 6, storeys: 3, threeFloorsAskedFor: true }));
     expect(out.document.levels).toHaveLength(3);
     expect(countRooms(out.document).bedrooms).toBe(6);
+  });
+
+  it("gives a mansion two floors unless three were asked for", () => {
+    const doc = made();
+    const mansion = { bedrooms: 6, bathrooms: 7, rooms: { ensuite: 6, office: 1, utility: 1 }, outsideMayChange: true };
+    expect(call(doc, "replan_house", { ...mansion, storeys: 3 })).toMatchObject({ ok: false, code: "three-floors-unasked" });
+    expect(changed(call(doc, "replan_house", { ...mansion, storeys: 2 })).document.levels).toHaveLength(2);
   });
 
   it("opens the plan up, adds a study, and changes the shape", () => {

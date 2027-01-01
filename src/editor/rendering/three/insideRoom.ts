@@ -63,6 +63,8 @@ interface Host {
   covered(): number;
   /** Something in the scene changed without the plan changing. */
   redraw(): void;
+  /** Furniture that's to be moved about, drawn by itself; any other goes back with the rest. */
+  loosen(ids: Iterable<Id>): void;
 }
 
 interface Drag {
@@ -299,6 +301,7 @@ export class InsideRoom {
     const same = position.x === drag.item.position.x && position.y === drag.item.position.y && rotation === drag.item.rotation;
     // The plan changing draws the house again, with the piece where it was put.
     if (same || !this.handlers.move(drag.item.id, position, rotation)) this.letGo();
+    else this.host.loosen([]);
     this.drag = null;
     return true;
   }
@@ -308,7 +311,16 @@ export class InsideRoom {
     const drag = this.drag;
     if (!drag) return;
     this.drag = null;
-    if (drag.pivot) this.place(drag.pivot, drag.item);
+    if (drag.pivot) {
+      this.place(drag.pivot, drag.item);
+      // Back among the rest, unless the house has been built again since.
+      const house = this.host.house();
+      if (drag.pivot.parent === house) {
+        for (const o of [...drag.pivot.children]) house.attach(o);
+        house.remove(drag.pivot);
+      }
+      this.host.loosen([]);
+    }
     this.host.hold(false);
     this.say(null);
     this.outlinePicked();
@@ -358,6 +370,7 @@ export class InsideRoom {
     const ids = new Set([item.id]);
     const all = Object.values(level.furniture);
     if (mountOf(item.kind) === "floor") for (const f of all) if (mountOf(f.kind) === "top" && supportOf(all, f)?.id === item.id) ids.add(f.id);
+    this.host.loosen(ids);
     const pivot = new THREE.Group();
     house.add(pivot);
     this.place(pivot, item);

@@ -32,7 +32,9 @@ import type { WallAxis } from "@/domain/geometry/walls";
 import { ensureFurnitureModels, furnitureModels, furnitureModelsReady, placedItems, placementStyles } from "./furnitureAssets";
 import type { HouseModel, HouseModelOptions } from "./houseModel";
 import { flightsOf, roomCameraPose } from "../scene/roomCamera";
+import { batch, PICK_LAYER } from "./batching";
 import { Picture } from "./picture";
+import { syncTrees } from "./planting";
 import { applyLighting, buildHouse, clearGroup, disposeEnvironments, softwareRenderer, TextureCache, type Ground, type Lighting, type Sky } from "./sceneBuilder";
 
 export type { Lighting };
@@ -288,6 +290,8 @@ export class HouseViewer {
     // Lighter shadows read calmer, and keep the shaded side of the house legible.
     this.sun.shadow.intensity = this.shade();
     this.sun.shadow.radius = 2;
+    // Drawn again only when something that casts one may have changed, not for every new view (see `redraw`).
+    this.sun.shadow.autoUpdate = false;
     this.scene.add(this.hemi, this.sun, this.sun.target, this.house, this.nightLights);
     this.outline.visible = false;
     this.ghost.visible = false;
@@ -319,7 +323,8 @@ export class HouseViewer {
         plan: () => this.state?.plan ?? null,
         hold: (held) => void (this.controls.enabled = !held),
         covered: () => this.insets.right,
-        redraw: () => void (this.held.frames = 0),
+        redraw: () => this.redraw(),
+        loosen: (ids) => this.loosen(ids),
       },
       handlers.inside ?? { pickFurniture() {}, touch() {}, enter() {}, move: () => false, add() {} },
     );
@@ -335,6 +340,7 @@ export class HouseViewer {
     el.addEventListener("keydown", this.keyDown);
     el.addEventListener("keyup", this.keyUp);
     el.addEventListener("blur", () => this.keys.clear());
+    el.addEventListener("webglcontextrestored", () => this.redraw());
     this.resize();
     this.renderer.setAnimationLoop(this.tick);
   }
@@ -357,11 +363,11 @@ export class HouseViewer {
       this.showTargets();
       this.showTrees();
     }
-    this.held.frames = 0;
     this.inside.update(state.inside ?? null, rebuilt);
     // A change to the walls can leave the camera in one, or in the room next door: it goes back to where the room is seen best.
     if (rebuilt && prev && state.inside && this.mode === "interior" && this.standingIn(state.inside.roomId) === false) this.setCamera("interior", state.inside.roomId);
     if (!state.stepIn) this.pointAt(null);
+    this.redraw();
     if (prev?.problem !== state.problem) this.overlay.problem(state.problem ?? null);
     if (this.extensionDrag && !(state.editParts && (state.selectedPart?.kind === "extension" || state.selectedPart?.kind === "ground"))) this.endExtensionDrag(false);
     if (!state.editParts && this.partDrag) this.cancelPartDrag();
@@ -374,7 +380,9 @@ export class HouseViewer {
     this.active = active;
     // Sizes and handles stand over the picture, so they go when it does.
     this.labelRenderer.domElement.style.visibility = active ? "" : "hidden";
-    if (active) this.last = performance.now();
+    if (!active) return;
+    this.last = performance.now();
+    this.redraw();
   }
 
   /** Widths covered by panels on the left and right; the view is centred in what's left. */
@@ -390,7 +398,7 @@ export class HouseViewer {
     const w = Math.max(this.container.clientWidth, 1);
     const h = Math.max(this.container.clientHeight, 1);
     this.renderer.setSize(w, h);
-    this.held.frames = 0;
+    this.redraw();
     this.labelRenderer.setSize(w, h);
     this.camera.aspect = w / h;
     // Shift the picture left by half the covered width, and up by half the covered height, so the house sits in the visible part.
@@ -423,6 +431,7 @@ export class HouseViewer {
     this.floors = buildHouse(this.house, model, { appearance: state.appearance, ground: state.ground, landscape: state.display.landscape, labels: true, moving: !!this.extensionDrag }, this.textures, furnitureModels);
     this.dressRooms(model);
     this.groupParts();
+    batch(this.house, this.loose);
     this.extensionOf.clear();
     for (const level of state.plan.levels) {
       for (const x of extensionParts(level)) for (const id of [x.frontWallId, x.sideAId, x.sideBId]) this.extensionOf.set(id, x.extension.base ?? x.extension.id);
@@ -509,6 +518,7 @@ export class HouseViewer {
     if (!box.isEmpty()) box.expandByScalar(0.04);
     (this.outline.material as THREE.LineBasicMaterial).color.set(drag?.problem || (this.openingDrag?.moved && this.openingDrag.problem) ? BAD_COLOUR : OK_COLOUR);
     this.outline.visible = !box.isEmpty();
+    this.redraw();
   }
 
   /**
@@ -524,13 +534,20 @@ export class HouseViewer {
     // Which way the view comes from, and half the width of the house seen that way.
     const from = this.camera.position.clone().sub(c).setY(0).normalize();
     const half = (Math.abs(from.z) * (o.maxX - o.minX) + Math.abs(from.x) * (o.maxY - o.minY)) / 2 + 1;
+    let changed = false;
     for (const tree of this.house.children) {
       if (!tree.userData.tree) continue;
       const { x, z } = tree.position;
       const [dx, dz] = [x - c.x, z - c.z];
       const between = dx * from.x + dz * from.z > 0 && Math.abs(dx * from.z - dz * from.x) < half;
-      tree.visible = any && !(clear && between);
+      const show = any && !(clear && between);
+      if (show === tree.visible) continue;
+      tree.visible = show;
+      changed = true;
     }
+    if (!changed) return;
+    syncTrees(this.house);
+    this.redraw();
   }
 
   /** Lights up the walls that can take what's waiting to be put on one. */
@@ -539,7 +556,7 @@ export class HouseViewer {
       this.targets.remove(child);
       child.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
     }
-    this.held.frames = 0;
+    this.redraw();
     if (!this.state?.placing) return;
     for (const id of this.state.placing.walls) {
       const at = this.wallAxis(id);
@@ -724,7 +741,7 @@ export class HouseViewer {
     this.glide = null;
     for (const p of [this.camera.position, this.controls.target]) p.sub(c).applyAxisAngle(UP, by).add(c);
     this.controls.update();
-    this.held.frames = 0;
+    this.redraw();
   }
 
   /** Looks down on the whole plot from over the street. */
@@ -1045,7 +1062,6 @@ export class HouseViewer {
     this.over = roomId;
     this.renderer.domElement.style.cursor = roomId ? "pointer" : "";
     this.highlight();
-    this.held.frames = 0;
   }
 
   /** Whether the camera stands in this room; undefined when the room isn't in the house shown. */
@@ -1087,6 +1103,7 @@ export class HouseViewer {
     const rect = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     const ray = new THREE.Raycaster();
+    ray.layers.enable(PICK_LAYER);
     ray.setFromCamera(ndc, this.camera);
     return ray;
   }
@@ -1252,6 +1269,7 @@ export class HouseViewer {
     const group = this.parts.get(id);
     group?.position.set(0, 0, 0);
     group?.rotation.set(0, 0, 0);
+    this.redraw();
   }
 
   /**
@@ -1786,7 +1804,7 @@ export class HouseViewer {
     sealWalls(this.house, inside);
     if (this.model?.outside && this.textures.detail) lightGarden(this.house, this.scene, this.model.outside, inside ? this.scene.environmentIntensity : null);
     shutDoorsOf(this.house, this.mode === "interior" ? (this.room ?? null) : null);
-    this.held.frames = 0;
+    this.redraw();
     this.sun.shadow.intensity = this.shade();
     if (!inside) return this.look?.leave();
     if (!this.look) {
@@ -1849,13 +1867,58 @@ export class HouseViewer {
     }
     this.overlay.face(this.camera);
     // Gathering a room's light takes longer by choice, and says nothing about how the outside will draw.
-    if (this.picture?.shading && this.held.frames < HOLD) {
+    const resting = this.resting();
+    if (this.picture?.shading && this.held.frames < HOLD && !resting && !this.rested) {
       this.pace += (Math.min(dt * 1000, 100) - this.pace) * 0.04;
       if (this.pace > 38) this.picture.shading = false;
     }
+    this.rested = resting;
+    if (resting) return;
     this.draw();
     this.labelRenderer.render(this.scene, this.camera);
   };
+
+  /** Frames still to be drawn whatever the view: a second one, for what the first set going. */
+  private due = 2;
+  private drawn = "";
+  /** Whether the last frame was left as it was, so the time since says nothing about how long drawing takes. */
+  private rested = false;
+
+  /**
+   * Has the view and its shadows drawn again. The picture is left as it is
+   * while the camera's still, so call this after changing anything in the
+   * scene other than through `update`.
+   */
+  redraw() {
+    this.due = 2;
+    this.held.frames = 0;
+    this.sun.shadow.needsUpdate = true;
+  }
+
+  /** Whether the picture on show is already right: nothing has changed since it was drawn, and nobody has moved. */
+  private resting(): boolean {
+    const { camera: c, ghost: g } = this;
+    const view = [...c.position.toArray(), ...c.quaternion.toArray(), c.fov, ...(g.visible ? [...g.position.toArray(), ...g.scale.toArray(), g.rotation.y, (g.material as THREE.MeshBasicMaterial).color.getHex()] : [])].map((v) => v.toFixed(4)).join();
+    if (view !== this.drawn) {
+      this.drawn = view;
+      this.due = Math.max(this.due, 1);
+    }
+    // In a room, light goes on being gathered once the view is still; `gather` rests by itself.
+    if (this.room && this.look && !this.look.failed && this.textures.detail) return false;
+    if (this.due === 0) return true;
+    this.due--;
+    return false;
+  }
+
+  /** Furniture drawn by itself and not with the rest of its material. */
+  private loose: ReadonlySet<Id> = new Set();
+
+  /** Lets pieces of furniture be moved about: these are drawn by themselves from now on, and any others go back with the rest. Call `redraw` as they move. */
+  loosen(furnitureIds: Iterable<Id>) {
+    this.loose = new Set(furnitureIds);
+    batch(this.house, this.loose);
+    this.redraw();
+  }
 
   /** Houses replaced since the last frame. */
   private readonly stale: THREE.Group[] = [];
@@ -1903,10 +1966,14 @@ export class HouseViewer {
     const trees = visible ? this.house.children.filter((o) => o.userData.tree && !o.visible) : [];
     this.overlay.group.visible = false;
     for (const t of trees) t.visible = true;
+    syncTrees(this.house);
+    this.redraw();
     this.draw();
     // A room's picture is saved finished, however soon it's asked for.
     if (this.room && this.look && !this.look.failed && this.textures.detail && !this.look.settled) this.look.expose(this.scene, this.camera, undefined, false);
     for (const t of trees) t.visible = false;
+    syncTrees(this.house);
+    this.redraw();
     this.overlay.group.visible = visible;
     this.targets.visible = true;
     this.inside.hide(false);
@@ -1920,7 +1987,14 @@ export class HouseViewer {
     this.house.updateWorldMatrix(true, true);
     this.house.traverse((o) => {
       // Ceilings are for looking round inside; in a model they'd shut the open house.
-      if (!(o instanceof THREE.Mesh) || o.userData.overhead) return;
+      if (!(o instanceof THREE.Mesh) || o.userData.overhead || o.userData.batched) return;
+      // Trees drawn together are still a tree each in the model: not every app that opens it knows about the other kind.
+      if (o.userData.stand)
+        return void (o.userData.stand as THREE.Group[]).forEach((tree) => {
+          const one = new THREE.Mesh(o.geometry, o.material);
+          tree.matrixWorld.decompose(one.position, one.quaternion, one.scale);
+          meshes.add(one);
+        });
       // Library models sit inside a placed, scaled group: export each mesh where it actually is.
       const copy = o.clone(false);
       o.matrixWorld.decompose(copy.position, copy.quaternion, copy.scale);

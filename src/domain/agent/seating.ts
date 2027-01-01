@@ -36,6 +36,34 @@ export function seatOpenPlans(document: PlanDocument, idPrefix: string): PlanDoc
   return doc;
 }
 
+const BEDS: ReadonlySet<FurnitureKind> = new Set(["bed_king", "bed_double", "bed_single"]);
+
+/** Bedrooms with no bed in them. */
+export const bedless = (document: PlanDocument): Room[] =>
+  document.levels.flatMap((level) => Object.values(level.rooms).filter((r) => (r.type === "bedroom" || r.type === "primary_bedroom") && !furnitureInRoom(level, r.id).some((f) => BEDS.has(f.kind))));
+
+/** A bed in every bedroom that lost its own, as when a door that stays opens where it stood. A bed is worth more than what stands in its place. */
+export function bedsForAll(document: PlanDocument, idPrefix: string): PlanDocument {
+  let doc = document;
+  for (const { id: roomId } of bedless(document)) {
+    const level = doc.levels.find((l) => l.rooms[roomId])!;
+    const items = furnitureInRoom(level, roomId);
+    if (!items.length) continue;
+    const spare = items.filter((f) => f.kind !== "wardrobe");
+    tries: for (const out of [[], ...(spare.length ? [spare] : []), items]) {
+      const ctx = roomContext(level, roomId, new Set(out.map((f) => f.id)), levelKeepOut(doc, level.id));
+      for (const kind of ["bed_double", "bed_single"] as const) {
+        const spot = ctx && spotFor(ctx, items.filter((f) => !out.includes(f)), kind, {});
+        const done = spot && runAll(doc, [{ type: "replaceFurniture", remove: out.map((f) => f.id), add: [toFurniture(spot, `${idPrefix}${roomId}-bed`)], levelId: level.id }], idPrefix);
+        if (!done || !done.ok) continue;
+        doc = done.document;
+        break tries;
+      }
+    }
+  }
+  return doc;
+}
+
 /** A sofa away from the kitchen and the table, then what goes with it. Empty when no sofa fits. */
 function seats(doc: PlanDocument, level: Level, roomId: string, standing: Furniture[], out: Furniture[], idPrefix: string): Furniture[] {
   const ctx = roomContext(level, roomId, new Set(out.map((f) => f.id)), levelKeepOut(doc, level.id));

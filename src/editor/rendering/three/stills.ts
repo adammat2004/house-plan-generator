@@ -11,7 +11,9 @@ import type { StillTarget } from "@/domain/design/renderRequest";
 import { buildBuildingModel, planOf } from "./buildingModel";
 import { ensureFurnitureModels, furnitureModels, furnitureModelsGeneration } from "./furnitureAssets";
 import type { HouseModel } from "./houseModel";
+import { batch } from "./batching";
 import { Picture } from "./picture";
+import { syncTrees } from "./planting";
 import { applyLighting, buildHouse, clearGroup, disposeEnvironments, disposeSky, softwareRenderer, TextureCache, type LightOptions, type LightTarget } from "./sceneBuilder";
 import { clearGlass, InteriorLook, lightGarden, sealWalls } from "./interiorLook";
 import { buildInteriors, roomAround, type RoomInterior } from "./interiorModel";
@@ -120,6 +122,7 @@ function prepare(plan: PlanDocument, appearance: Appearance, mode: StillView["ki
     clearGlass(group, true);
     sealWalls(group, true);
   }
+  batch(group);
   const entry: Prepared = { plan, model, key, group, scene, renderer: r, hemi, sun, nightLights, exposure: 1, rooms };
   applyLighting(entry, model, dusk ? DUSK : LIGHT, textures);
   entry.exposure = r.toneMappingExposure;
@@ -189,6 +192,7 @@ function clearView(group: THREE.Group, eye: { x: number; y: number }, o: Rect) {
     const a = aside(at);
     tree.visible = Math.hypot(at.x - eye.x, at.y - eye.y) > far || a < left || a > right;
   }
+  syncTrees(group);
 }
 
 function draw(source: Level | PlanDocument, view: StillView, opts: StillOptions): HTMLCanvasElement | null {
