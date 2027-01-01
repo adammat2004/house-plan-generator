@@ -1,4 +1,7 @@
 import { backDirection, furnitureRect, rectOverlapArea, toPlan } from "@/domain/furniture/geometry";
+import { mountOf, takesRoom } from "@/domain/furniture/catalog";
+import { heights, supportOf } from "@/domain/furniture/mounts";
+import { assetForItem, footOf } from "../assets/manifest";
 import { furnitureInRoom, roomContext, type RoomEdge } from "@/domain/furniture/layout";
 import { deriveLevelGeometry } from "@/domain/geometry/derive";
 import { extensionParts } from "@/domain/exterior/extensions";
@@ -54,6 +57,11 @@ export interface Lamp {
   z: number;
   /** For a pendant: how far its shade's bottom hangs below `z`. */
   drop?: number;
+  /** The piece it stands on, whose height depends on the style shown. */
+  on?: Furniture;
+  style?: InteriorStyle;
+  /** One of the user's own pieces, drawn with the furniture: here it only gives light. */
+  own?: boolean;
 }
 
 /** A window as a source of daylight: its middle on the inside face, its size and the way the light goes. */
@@ -99,7 +107,7 @@ export interface RoomInterior {
   rugs: Rug[];
   curtains: Curtain[];
   lamps: Lamp[];
-  vases: Array<{ at: Point2; z: number }>;
+  vases: Array<{ at: Point2; z: number; on?: Furniture; style?: InteriorStyle }>;
 }
 
 const SKIRTING = { height: 0.11, depth: 0.014 };
@@ -110,7 +118,8 @@ const WORKTOP_Z = 0.9;
 const WALL_UNIT = { z0: 1.45, z1: 2.15, depth: 0.34 };
 const CURTAINED = new Set<RoomType>(["living", "dining", "bedroom", "primary_bedroom", "office", "library", "playroom", "games"]);
 const SOFA: ReadonlySet<string> = new Set(["sofa_3", "sofa_2", "corner_sofa"]);
-const DINING: ReadonlySet<string> = new Set(["dining_set_4", "dining_set_6", "dining_set_10"]);
+/** Tables laid for a meal, with a light over them. */
+const LAID: ReadonlySet<string> = new Set(["dining_set_4", "dining_set_6", "dining_set_8", "dining_set_10", "dining_set_round", "dining_table"]);
 const TILED = new Set<RoomType>(["bathroom", "ensuite", "wc", "spa", "pool"]);
 const PENDANT = new Set<RoomType>(["living", "dining", "kitchen_dining", "bedroom", "primary_bedroom", "office", "library", "playroom", "games"]);
 
@@ -320,7 +329,7 @@ function roomInterior(level: Level, roomId: Id, styles: Map<Id, InteriorStyle>):
       const hung: Span[] = [];
       for (const [a, b] of [[w.from - panel + 0.06, w.from + 0.06], [w.to - 0.06, w.to + panel - 0.06]] as Span[]) {
         const strip = against(edge, a, b, 0, 0.16);
-        const blocked = a < edge.from || b > edge.to || doors.some((d) => d.to + CASING.width > a && d.from - CASING.width < b) || items.some((i) => rectOverlapArea(strip, furnitureRect(i)) > 1e-4);
+        const blocked = a < edge.from || b > edge.to || doors.some((d) => d.to + CASING.width > a && d.from - CASING.width < b) || items.some((i) => (takesRoom(i.kind) || mountOf(i.kind) === "wall") && rectOverlapArea(strip, furnitureRect(i)) > 1e-4);
         if (blocked) continue;
         curtains.push({ at: onFace(edge, (a + b) / 2), into: inward(edge), width: b - a, z0: 0.015, z1: top - 0.02, ...(style ? { style } : {}) });
         hung.push([a, b]);
@@ -335,26 +344,34 @@ function roomInterior(level: Level, roomId: Id, styles: Map<Id, InteriorStyle>):
   const lamps: Lamp[] = [];
   const vases: RoomInterior["vases"] = [];
   const rugs: Rug[] = [];
+  const usersRugs = items.filter((i) => mountOf(i.kind) === "rug").map(furnitureRect);
+  const hung = items.filter((i) => mountOf(i.kind) === "wall").map((i) => ({ rect: furnitureRect(i), z: heights(i) }));
+  /** Whether the wall there has something of the user's own on it. */
+  const taken = (r: Rect, z0: number, z1: number) => hung.some((h) => h.z[0] < z1 && h.z[1] > z0 && rectOverlapArea(h.rect, r) > 0);
+  const laden = new Set(items.filter((i) => mountOf(i.kind) === "top").map((i) => supportOf(items, i)?.id));
+  const ownRug = (r: Rect) => usersRugs.some((u) => rectOverlapArea(u, r) > 0.05);
+  const boundsOf = (ring: Point2[]): Rect => ({ minX: Math.min(...ring.map((p) => p.x)), maxX: Math.max(...ring.map((p) => p.x)), minY: Math.min(...ring.map((p) => p.y)), maxY: Math.max(...ring.map((p) => p.y)) });
   for (const item of items) {
     const own = styles.get(item.id);
-    decor.push(...fitOut(item, own));
+    if (item.kind !== "wardrobe" || !assetForItem(item, own)) decor.push(...fitOut(item, own));
     const edge = wallBehind(item, ctx.edges);
     const ring = furnitureRug(item);
-    if (ring) {
+    if (ring && !ownRug(boundsOf(ring))) {
       const shape = ctx.clear.flatMap((floor) => intersection({ outer: ring, holes: [] }, floor));
       if (shape.length) rugs.push({ shape, z: base, ...(own ? { style: own } : {}) });
     }
     // A sofa with no table before it still has a rug to put your feet on.
     if (!ring && SOFA.has(item.kind) && !items.some((i) => i.kind === "coffee_table")) {
       const r = local(item, -item.width / 2 - 0.15, item.width / 2 + 0.15, -item.depth / 2 - 1.45, -item.depth / 2 + 0.25);
-      const outer = [{ x: r.minX, y: r.minY }, { x: r.maxX, y: r.minY }, { x: r.maxX, y: r.maxY }, { x: r.minX, y: r.maxY }];
-      const shape = ctx.clear.flatMap((floor) => intersection({ outer, holes: [] }, floor));
+      const outer = ownRug(r) ? [] : [{ x: r.minX, y: r.minY }, { x: r.maxX, y: r.minY }, { x: r.maxX, y: r.maxY }, { x: r.minX, y: r.maxY }];
+      const shape = outer.length ? ctx.clear.flatMap((floor) => intersection({ outer, holes: [] }, floor)) : [];
       if (shape.length) rugs.push({ shape, z: base, ...(own ? { style: own } : {}) });
     }
-    if (item.kind === "bedside_table") lamps.push({ kind: "table", at: item.position, z: base + item.height });
-    if (item.kind === "sideboard") lamps.push({ kind: "table", at: toPlan(item, { x: item.width * 0.36, y: 0 }), z: base + item.height });
-    if (DINING.has(item.kind)) vases.push({ at: item.position, z: base + item.height });
-    if (item.kind === "coffee_table") vases.push({ at: toPlan(item, { x: item.width * 0.22, y: 0 }), z: base + item.height });
+    const bare = !laden.has(item.id);
+    if (bare && item.kind === "bedside_table") lamps.push({ kind: "table", at: item.position, z: base + item.height, on: item, ...(own ? { style: own } : {}) });
+    if (bare && item.kind === "sideboard") lamps.push({ kind: "table", at: toPlan(item, { x: item.width * 0.36, y: 0 }), z: base + item.height, on: item, ...(own ? { style: own } : {}) });
+    if (bare && LAID.has(item.kind)) vases.push({ at: item.position, z: base + item.height, on: item, ...(own ? { style: own } : {}) });
+    if (bare && item.kind === "coffee_table") vases.push({ at: toPlan(item, { x: item.width * 0.22, y: 0 }), z: base + item.height, on: item, ...(own ? { style: own } : {}) });
     if (!edge) continue;
     const near = holes.get(edge)!;
     const [a, b] = alongOf(edge, furnitureRect(item));
@@ -362,7 +379,7 @@ function roomInterior(level: Level, roomId: Id, styles: Map<Id, InteriorStyle>):
     if (item.kind === "kitchen_run") kitchenWall(edge, item, near, items, ceiling, own, decor);
     if (item.kind === "basin") {
       const w = Math.min(item.width, 0.7) / 2;
-      if (!near.some((h) => h.to > mid - w && h.from < mid + w && h.z1 > 1.1)) {
+      if (!near.some((h) => h.to > mid - w && h.from < mid + w && h.z1 > 1.1) && !taken(against(edge, mid - w, mid + w, 0, 0.05), 1.1, 1.9)) {
         decor.push({ rect: against(edge, mid - w - 0.015, mid + w + 0.015, 0, TILE_DEPTH + 0.018), z0: 1.1, z1: 1.9, tone: "metal" });
         decor.push({ rect: against(edge, mid - w, mid + w, 0, TILE_DEPTH + 0.022), z0: 1.115, z1: 1.885, tone: "mirror" });
       }
@@ -373,7 +390,7 @@ function roomInterior(level: Level, roomId: Id, styles: Map<Id, InteriorStyle>):
     const total = count * pw + (count - 1) * 0.12;
     const [z0, z1] = [1.32, 1.32 + ph];
     const clear = !near.some((h) => h.to + 0.1 > mid - total / 2 && h.from - 0.1 < mid + total / 2) && mid - total / 2 > edge.from + 0.05 && mid + total / 2 < edge.to - 0.05;
-    if (count && clear && z1 < ceiling - 0.15) {
+    if (count && clear && !taken(against(edge, mid - total / 2, mid + total / 2, 0, 0.05), z0, z1) && z1 < ceiling - 0.15) {
       for (let i = 0; i < count; i++) {
         const s0 = mid - total / 2 + i * (pw + 0.12);
         const s1 = s0 + pw;
@@ -385,10 +402,19 @@ function roomInterior(level: Level, roomId: Id, styles: Map<Id, InteriorStyle>):
   }
 
   const lights: Lamp[] = [];
-  const table = items.find((i) => DINING.has(i.kind));
-  const inFloor = (p: Point2) => ctx.clear.some((poly) => pointInPolygon(poly, p));
   const top = base + ceiling;
-  if (PENDANT.has(room.type) && (table || inFloor(middle))) lights.push({ kind: "pendant", at: table?.position ?? middle, z: top, drop: table ? 0.75 : 0.42 });
+  const table = items.find((i) => LAID.has(i.kind));
+  const inFloor = (p: Point2) => ctx.clear.some((poly) => pointInPolygon(poly, p));
+  const overhead = items.filter((i) => mountOf(i.kind) === "ceiling");
+  for (const item of items) {
+    const at = item.position;
+    const drop = Math.min(0.9, item.height);
+    if (item.kind === "pendant_light" || item.kind === "ceiling_fan") lights.push({ kind: "pendant", at, z: top, drop, own: true });
+    // A lamp's light comes from 0.2 to 0.35 above where it stands.
+    if (item.kind === "floor_lamp") lamps.push({ kind: "table", at, z: base + Math.max(0, item.height - 0.45), own: true });
+    if (item.kind === "table_lamp" || item.kind === "wall_light") lamps.push({ kind: "table", at, z: base + footOf(item, items, ceiling, (f) => styles.get(f.id)), own: true });
+  }
+  if (!overhead.length && PENDANT.has(room.type) && (table || inFloor(middle))) lights.push({ kind: "pendant", at: table?.position ?? middle, z: top, drop: table ? 0.75 : 0.42 });
   if (!PENDANT.has(room.type) || room.type === "kitchen_dining") {
     const { bounds: r } = ctx;
     const [nx, ny] = [r.maxX - r.minX, r.maxY - r.minY].map((d) => Math.min(8, Math.max(1, Math.round(d / 1.5))));

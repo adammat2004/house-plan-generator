@@ -6,6 +6,7 @@ import { validateDocument } from "@/domain/commands";
 import { addFilledBasement } from "@/domain/design/basement";
 import { layoutFaults } from "@/domain/agent/knockOns";
 import { planLayouts } from "@/domain/design/stripPlanner";
+import { applyCommands, furnishInStyleCommands } from "@/domain/interior/furnishInStyle";
 import { furnitureIssues } from "@/domain/furniture/issues";
 import { levelKeepOut } from "@/domain/geometry/stairs";
 import { floorsOf } from "@/domain/plan/levels";
@@ -71,6 +72,18 @@ describe("mansions", () => {
       return f.width * f.depth * 2;
     };
     expect(area(600)).toBeGreaterThan(area(400) + 100);
+  });
+
+  it("are furnished in a style from the basement up", () => {
+    const [{ document }] = plan(mansion).candidates;
+    for (const style of ["traditional", "mid_century", "cosy"] as const) {
+      const made = furnishInStyleCommands(document, { style, idPrefix: "s" })!;
+      const dressed = applyCommands(document, made.commands)!;
+      sound(dressed, style);
+      const below = Object.values(dressed.basement!.furniture).map((f) => f.kind);
+      expect(below, style).toEqual(expect.arrayContaining(["swimming_pool", "cinema_seats", "treadmill"]));
+      expect(floorsOf(dressed).flatMap((l) => Object.values(l.rooms)).filter((r) => r.type !== "hall" && !r.interiorStyle && r.type !== "other" && r.type !== "storage"), style).toEqual([]);
+    }
   });
 
   it("plan the same house the same way every time", () => {

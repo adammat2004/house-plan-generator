@@ -1,5 +1,5 @@
 import type { PlanCommand } from "../commands/types";
-import { FURNITURE_CATALOG } from "../furniture/catalog";
+import { FURNITURE_CATALOG, mountOf } from "../furniture/catalog";
 import { furnishRoom, toFurniture } from "../furniture/furnish";
 import { furnitureRect, rectOverlapArea } from "../furniture/geometry";
 import { best, freeSpots, furnitureInRoom, occupy, roomContext, wallSpots, type Placement } from "../furniture/layout";
@@ -63,7 +63,7 @@ const placed = (was: Furniture, p: Placement): Furniture => ({ ...was, ...toFurn
 
 /** How the room makes way for `stairs` (their footprint and the way onto them); `keepOut` is all the stairs on the floor, these included. `pieces` are what the room held, when its walls have moved since. */
 export function makeWay(level: Level, roomId: Id, stairs: readonly Rect[], keepOut: KeepOut, prefix: string, pieces: readonly Furniture[] = furnitureInRoom(level, roomId)): Way {
-  const inWay = (f: Furniture) => stairs.some((r) => rectOverlapArea(furnitureRect(f), r) > 0.005);
+  const inWay = (f: Furniture) => (mountOf(f.kind) === "floor" || mountOf(f.kind) === "rug") && stairs.some((r) => rectOverlapArea(furnitureRect(f), r) > 0.005);
   const blocked = pieces.filter(inWay).sort((a, b) => Number(NEEDED.has(b.kind)) - Number(NEEDED.has(a.kind)) || b.width * b.depth - a.width * a.depth || a.id.localeCompare(b.id));
   if (!blocked.length) return wayOf([]);
 

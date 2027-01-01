@@ -8,18 +8,8 @@ import { canFurnish } from "@/domain/furniture/furnish";
 import { furnitureInRoom } from "@/domain/furniture/layout";
 import type { Id } from "@/domain/plan/types";
 import { INTERIOR_STYLE_LABEL, INTERIOR_STYLES, type InteriorStyle } from "@/domain/project/schema";
-import { borrowedStyleNote } from "../../rendering/assets/manifest";
+import { PieceArt } from "./DesignPicker";
 import { editor, useDocumentState, useProjectState, useSessionState } from "../../state/editor";
-
-/** Says a style borrows another's pieces, rather than silently showing them. */
-export function StyleNote({ style }: { style: InteriorStyle }) {
-  const note = borrowedStyleNote(style);
-  return note ? (
-    <small className="field-hint" data-testid="style-note">
-      {note} for now
-    </small>
-  ) : null;
-}
 
 /** Chooses an interior style and furnishes the rooms in it, after saying what it replaces. */
 export function FurnishInStyleDialog() {
@@ -56,10 +46,13 @@ function Dialog({ roomIds }: { roomIds?: Id[] }) {
         <div className="swatch-grid" role="radiogroup" aria-label="Interior style" data-testid="furnish-style-choices">
           {INTERIOR_STYLES.map((s) => (
             <button key={s} type="button" role="radio" aria-checked={style === s} className={style === s ? "is-active" : undefined} onClick={() => setStyle(s)} data-testid={`furnish-style-${s}`}>
-              <span>
+              <span className="style-choice">
+                <span className="style-choice-art">
+                  {(["sofa_3", "dining_chair", "floor_lamp"] as const).map((kind) => (
+                    <PieceArt key={kind} kind={kind} style={s} size={46} />
+                  ))}
+                </span>
                 {INTERIOR_STYLE_LABEL[s]}
-                <br />
-                <StyleNote style={s} />
               </span>
             </button>
           ))}

@@ -9,7 +9,7 @@ import { BALUSTRADES, DRIVEWAY_SURFACES, ELEMENT_LIMITS, ELEMENT_ROOFS, PORCH_ST
  * geometric validity is checked by the command layer.
  */
 
-export const CURRENT_SCHEMA_VERSION = 14 as const;
+export const CURRENT_SCHEMA_VERSION = 15 as const;
 
 const idSchema = z.string().min(1).max(200);
 const lengthSchema = z.number().positive();
@@ -115,7 +115,7 @@ const areaSchema = z.number().positive().max(10_000);
 export const CIRCULATION_KINDS = ["entry", "corridor", "landing", "hub"] as const;
 
 /** The interior styles (furniture, floors and photo renders); the project picks one and a room may choose its own. */
-export const INTERIOR_STYLES = ["modern", "scandinavian", "warm_minimal", "industrial", "farmhouse", "coastal"] as const;
+export const INTERIOR_STYLES = ["modern", "scandinavian", "warm_minimal", "industrial", "farmhouse", "coastal", "cosy", "mid_century", "traditional"] as const;
 
 /** The curated paint colours a room's walls can take (their shades live in src/domain/interior/paint.ts). */
 export const PAINT_COLOURS = ["chalk", "linen", "stone", "sage", "sky", "blush", "clay", "ochre", "navy", "charcoal", "forest"] as const;
@@ -198,6 +198,40 @@ export const FURNITURE_KINDS = [
   "table_tennis",
   "bar_counter",
   "wine_rack",
+  "daybed",
+  "ottoman",
+  "side_table",
+  "console_table",
+  "cabinet",
+  "piano",
+  "dining_table",
+  "dining_set_8",
+  "dining_set_round",
+  "dining_chair",
+  "bar_stool",
+  "bench",
+  "cooker",
+  "bunk_bed",
+  "cot",
+  "dressing_table",
+  "coat_stand",
+  "room_divider",
+  "floor_clock",
+  "basket",
+  "floor_lamp",
+  "table_lamp",
+  "pendant_light",
+  "ceiling_fan",
+  "wall_light",
+  "rug",
+  "mirror",
+  "wall_art",
+  "wall_shelf",
+  "wall_clock",
+  "vase",
+  "books",
+  "ornament",
+  "tabletop_plant",
 ] as const;
 
 /** Colours a piece can take in place of its style's (shades in src/domain/interior/furnitureColours.ts). */
@@ -228,6 +262,10 @@ export const furnitureSchema = z.object({
   colour: z.enum(FURNITURE_COLOURS).optional(),
   /** Kitchen units, islands and worktops only: the top; absent means the usual grey. */
   top: z.enum(WORKTOP_MATERIALS).optional(),
+  /** Which design of its kind it is (src/domain/furniture/designs.ts); absent means the one that goes with the room's style. */
+  design: idSchema.optional(),
+  /** Pieces hung on a wall only: how far their foot is off the floor; absent means the kind's usual height. */
+  elevation: z.number().min(0).max(10).optional(),
 });
 
 const hostedShape = {

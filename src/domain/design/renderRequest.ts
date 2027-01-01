@@ -222,6 +222,9 @@ export const STYLE_WORDS: Record<InteriorStyle, string> = {
   industrial: "industrial loft interior, exposed concrete, black steel, leather and dark timber",
   farmhouse: "modern farmhouse interior, painted panelling, rustic oak, warm brass, cosy textiles",
   coastal: "relaxed coastal interior, whitewashed timber, sand and sea-glass tones, rattan",
+  cosy: "cosy interior, warm lamplight, boucle and chunky wool, soft rounded furniture, oak and terracotta tones",
+  mid_century: "mid-century modern interior, walnut furniture on tapered legs, mustard, teal and tan leather, globe lights",
+  traditional: "classic traditional interior, dark polished wood, carved and buttoned upholstery, patterned rugs, brass lamps",
 };
 
 const FLOOR_WORDS: Record<NonNullable<Extract<RenderView, { kind: "room" }>["floor"]>, string> = {
@@ -483,7 +486,7 @@ function floorKey(level: Level, target: StillTarget, appearance: Appearance, sty
   if (target.kind === "aerial") {
     const walls = Object.values(level.walls).map((w) => [w.id, level.vertices[w.startVertexId], level.vertices[w.endVertexId]]);
     const openings = Object.values(level.openings).map((o) => [o.wallId, o.kind, r2(o.offset), r2(o.width)]);
-    const furniture = Object.values(level.furniture).map((f) => [f.kind, r2(f.position.x), r2(f.position.y), f.rotation]);
+    const furniture = Object.values(level.furniture).map((f) => [f.kind, r2(f.position.x), r2(f.position.y), f.rotation, ...(f.design ? [f.design] : [])]);
     const rooms = Object.values(level.rooms).map((r) => [r.type, r.floorMaterial ?? null, ...(r.wallColour || r.interiorStyle ? [r.wallColour ?? null, r.interiorStyle ?? null] : [])]);
     return hash(JSON.stringify(["aerial", walls, openings, furniture, rooms, style]));
   }

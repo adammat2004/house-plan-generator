@@ -389,7 +389,7 @@ export function carryInterior(from: PlanDocument, to: PlanDocument, idPrefix: st
       ...(room.floorTone ? { floorTone: room.floorTone } : {}),
       ...(room.interiorStyle ? { interiorStyle: room.interiorStyle } : {}),
     };
-    const coloured = furnitureInRoom(level, room.id).filter((f) => f.colour || f.top);
+    const coloured = furnitureInRoom(level, room.id).filter((f) => f.colour || f.top || f.design);
     const dressed = Object.keys(changes).length > 0 || coloured.length > 0;
     if (!dressed && !named) continue;
     const target = pairs.get(room.id);
@@ -402,7 +402,7 @@ export function carryInterior(from: PlanDocument, to: PlanDocument, idPrefix: st
       { type: "updateRoom", roomId: target, changes: { ...changes, ...(named ? { name: room.name } : {}) } },
       ...furnitureInRoom(home, target).flatMap((f): PlanCommand[] => {
         const like = coloured.find((c) => c.kind === f.kind);
-        return like ? [{ type: "updateFurniture", furnitureId: f.id, changes: { ...(like.colour ? { colour: like.colour } : {}), ...(like.top ? { top: like.top } : {}) } }] : [];
+        return like ? [{ type: "updateFurniture", furnitureId: f.id, changes: { ...(like.colour ? { colour: like.colour } : {}), ...(like.top ? { top: like.top } : {}), ...(like.design ? { design: like.design } : {}) } }] : [];
       }),
     ];
     const result = runAll(doc, commands, `${idPrefix}r${i}-`);

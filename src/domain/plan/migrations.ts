@@ -68,8 +68,10 @@ const STEPS: Record<number, (raw: Record<string, unknown>) => Record<string, unk
   11: (raw) => ({ ...raw, schemaVersion: 12 }),
   // v12 → v13: pools, pergolas, garden rooms, planting, walls and gates joined the garden, and the house gained porch styles, window shapes, roof features and facings. All optional, so every v12 file is a valid v13 one.
   12: (raw) => ({ ...raw, schemaVersion: 13 }),
-  // v13 → v14: a house may have a basement, and there are more kinds of room (pool, gym, cinema…) and furniture for them. Every v13 file is a valid v14 one.
+  // v13 → v14: many more kinds of furniture, three interior styles, and a piece may name its design and how high it hangs. All optional, so every v13 file is a valid v14 one.
   13: (raw) => ({ ...raw, schemaVersion: 14 }),
+  // v14 → v15: a house may have a basement, and there are more kinds of room (pool, gym, cinema…) and furniture for them. Every v14 file is a valid v15 one.
+  14: (raw) => ({ ...raw, schemaVersion: 15 }),
 };
 
 /** Brings a raw parsed file up to the current schema version. */

@@ -47,6 +47,21 @@ export function recolourPixels(data: Uint8ClampedArray, shade: string, part: Rec
   }
 }
 
+/** Which of a model's materials each kind of colour covers, for models made of separate materials. */
+const COVERS: Record<RecolourPart, readonly string[]> = {
+  fabric: ["fabric", "cushion", "duvet"],
+  wood: ["wood"],
+  body: ["body"],
+  fronts: ["body", "wood"],
+};
+/** Whether a model says what its materials are, so a colour goes on the right ones rather than being picked out of a picture. */
+export const covered = (material: THREE.Material, part: RecolourPart, parts: ReadonlySet<string>): boolean => {
+  const own = material.userData.part as string | undefined;
+  // Doors are a painted body where there is one, else wood.
+  const wanted = COVERS[part].filter((p) => parts.has(p));
+  return !!own && (part === "fronts" ? wanted[0] === own : wanted.includes(own));
+};
+
 const made = new Map<string, THREE.Material>();
 
 /** A shared copy of a model's material in the shade; the material itself where it can't be recoloured. */
@@ -56,6 +71,13 @@ export function recoloured(material: THREE.Material, shade: string, part: Recolo
   if (known) return known;
   const map = (material as THREE.MeshStandardMaterial).map;
   const image = map?.image as (CanvasImageSource & { width: number; height: number }) | undefined;
+  if (!map && material.userData.part) {
+    const plain = material.clone() as THREE.MeshStandardMaterial;
+    plain.color.set(shade);
+    plain.userData.sharedAsset = true;
+    made.set(key, plain);
+    return plain;
+  }
   if (!map || !image?.width || typeof document === "undefined") return material;
   const canvas = document.createElement("canvas");
   canvas.width = image.width;
@@ -70,6 +92,8 @@ export function recoloured(material: THREE.Material, shade: string, part: Recolo
   copy.map = map.clone();
   copy.map.source = new THREE.Source(canvas);
   copy.map.needsUpdate = true;
+  // A tint over the picture would tint the new colour too.
+  if (material.userData.part) copy.color.set("#ffffff");
   copy.userData.sharedAsset = true;
   made.set(key, copy);
   return copy;

@@ -13,6 +13,8 @@ import { elementGeometry } from "./exteriorElements";
 import type { Site } from "@/domain/project/site";
 import { buildGarden, pavingOf, thingsOf, type Garden, type Paving } from "../scene/garden";
 import { groundsGeometry } from "./groundsModel";
+import { mountOf } from "@/domain/furniture/catalog";
+import { footOf } from "../assets/manifest";
 import { furnitureBoxes, type FurnitureTone } from "./furnitureModel";
 import { basin, canSink, poolHole } from "./sunkenPool";
 import { ridgeAxis, rearSideOf } from "@/domain/exterior/facing";
@@ -188,6 +190,9 @@ export interface FurniturePlacement {
   style?: InteriorStyle;
   /** In a cutaway, nothing rises more than this above its floor. */
   cap: number;
+  /** What else is on the floor, and how high the ceiling is: for a piece that stands on another or hangs. */
+  among?: Iterable<Furniture>;
+  ceiling?: number;
 }
 
 export interface HouseModelOptions {
@@ -283,12 +288,18 @@ function build(level: Level, options: HouseModelOptions): HouseModel {
   if (options.furniture) {
     const cap = options.cutaway ? CUTAWAY_HEIGHT : Infinity;
     const ownStyles = itemRoomStyles(level);
-    for (const item of Object.values(level.furniture)) {
+    const all = Object.values(level.furniture);
+    for (const item of all) {
       const style = ownStyles.get(item.id);
+      // Lights hang from a ceiling the cut takes away.
+      if (options.cutaway && mountOf(item.kind) === "ceiling") continue;
+      const ceiling = level.defaultWallHeight;
+      const foot = footOf(item, all, ceiling, (f) => ownStyles.get(f.id));
+      if (foot >= cap) continue;
       // Only the edge and handrails of a pool let into the floor are above it.
-      const own = pools.includes(item) ? [...furnitureBoxes(item, cap).filter((b) => b.tone !== "pool"), ...basin(item)] : furnitureBoxes(item, cap);
+      const own = pools.includes(item) ? [...furnitureBoxes(item, cap).filter((b) => b.tone !== "pool"), ...basin(item)] : furnitureBoxes(item, cap, foot);
       boxes.push(...own.map((b) => (style ? { ...b, style } : b)));
-      furniture.push({ item, z: 0, cap, ...(style ? { style } : {}) });
+      furniture.push({ item, z: 0, cap, ...(mountOf(item.kind) === "floor" ? {} : { among: all, ceiling }), ...(style ? { style } : {}) });
     }
   }
 

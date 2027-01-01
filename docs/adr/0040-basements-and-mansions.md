@@ -12,7 +12,7 @@ leftover space to the hall.
 
 ## Decision
 
-- **The basement is its own field**, `doc.basement` (schema v14), not a level
+- **The basement is its own field**, `doc.basement` (schema v15), not a level
   at index 0. `doc.levels` still starts at the ground floor, so everything that
   reads `levels[0]` as "the house" stays right. Code about the inside goes
   through `floorsOf` (bottom up) or `floorsListed` (the way people read a

@@ -2,7 +2,11 @@
 
 import { describeEntity, type FurnitureChanges } from "@/domain/commands";
 import { roomAtPoint } from "@/domain/design/analysis";
-import { COLOURED_PART, FURNITURE_CATALOG, hasWorktop } from "@/domain/furniture/catalog";
+import { COLOURED_PART, FURNITURE_CATALOG, hasWorktop, mountOf } from "@/domain/furniture/catalog";
+import { designById, designsFor, sizeIn } from "@/domain/furniture/designs";
+import { wallFoot } from "@/domain/furniture/mounts";
+import { designChanges } from "@/domain/furniture/swap";
+import { DEFAULT_INTERIOR_STYLE } from "@/domain/design/renderRequest";
 import { backDirection } from "@/domain/furniture/geometry";
 import { FURNITURE_PROBLEM_TEXT, furnitureIssues } from "@/domain/furniture/issues";
 import { FURNITURE_COLOUR_SWATCH, WORKTOP_SWATCH } from "@/domain/interior/furnitureColours";
@@ -11,8 +15,8 @@ import { levelKeepOut } from "@/domain/geometry/stairs";
 import type { Furniture, Level } from "@/domain/plan/types";
 import { Button, MenuItem, NumberField } from "@/components/ui/controls";
 import { CopyIcon, RefreshIcon, TrashIcon } from "@/components/ui/icons";
-import { editor, useDocumentState } from "../../state/editor";
-import { FurnitureArt } from "../furniture/FurnitureArt";
+import { editor, useDocumentState, useProjectState } from "../../state/editor";
+import { DesignPicker, PieceArt } from "../furniture/DesignPicker";
 import { InspectorFrame, MM_FIELD, mm, run, Section } from "./frame";
 import { SwatchDots } from "./SwatchDots";
 
@@ -41,6 +45,10 @@ export function FurnitureInspector({ level, item }: { level: Level; item: Furnit
   const plan = useDocumentState((s) => s.history.present);
   const problem = furnitureIssues(level, levelKeepOut(plan, level.id)).get(id);
   const part = COLOURED_PART[item.kind];
+  const houseStyle = useProjectState((s) => s.appearance?.interiorStyle) ?? DEFAULT_INTERIOR_STYLE;
+  const style = (roomId && level.rooms[roomId].interiorStyle) || houseStyle;
+  const own = designById(item.design);
+  const usual = "The design's own";
   return (
     <InspectorFrame
       title={describeEntity(level, id)}
@@ -53,25 +61,30 @@ export function FurnitureInspector({ level, item }: { level: Level; item: Furnit
             </span>
             <small>⌘D</small>
           </MenuItem>
-          <MenuItem onSelect={() => update({ width: spec.width, depth: spec.depth, height: spec.height })}>Reset to standard size</MenuItem>
+          <MenuItem onSelect={() => update(own ? sizeIn(item.kind, own) : { width: spec.width, depth: spec.depth, height: spec.height })}>Reset to standard size</MenuItem>
         </>
       }
     >
       <div className="product-row">
         <span className="product-thumb">
-          <FurnitureArt kind={item.kind} width={item.width} depth={item.depth} size={72} />
+          <PieceArt kind={item.kind} style={style} design={item.design} size={80} />
         </span>
         <div className="product-info">
           <strong data-testid="furniture-size">
             {mm(item.width)} × {mm(item.depth)} mm
           </strong>
-          <span className="field-hint">Facing {facing(item)}</span>
+          <span className="field-hint">{own ? own.label : `Facing ${facing(item)}`}</span>
         </div>
       </div>
       {problem && (
         <p className="furniture-problem" role="status" data-testid="furniture-problem">
           {FURNITURE_PROBLEM_TEXT[problem]} Drag it clear, or use Furnish room to lay the room out again.
         </p>
+      )}
+      {designsFor(item.kind).length > 1 && (
+        <Section title="Design">
+          <DesignPicker kind={item.kind} style={style} value={own?.id} onChange={(d) => update(designChanges(item, designById(d ?? undefined)))} />
+        </Section>
       )}
       {(part || hasWorktop(item.kind)) && (
         <Section title="Colour">
@@ -80,7 +93,7 @@ export function FurnitureInspector({ level, item }: { level: Level; item: Furnit
               label={PART_LABEL[part]}
               testId="furniture-colour"
               value={item.colour ?? null}
-              usual="The room's style"
+              usual={usual}
               options={FURNITURE_COLOURS.map((c) => ({ value: c, ...FURNITURE_COLOUR_SWATCH[c] }))}
               onChange={(colour) => update({ colour })}
             />
@@ -114,6 +127,7 @@ export function FurnitureInspector({ level, item }: { level: Level; item: Furnit
           <NumberField label="Depth" value={item.depth} {...MM_FIELD} testId="furniture-depth" onCommit={(depth) => update({ depth })} />
         </div>
         <NumberField label="Height" value={item.height} {...MM_FIELD} testId="furniture-height" onCommit={(height) => update({ height })} />
+        {mountOf(item.kind) === "wall" && <NumberField label="Height off the floor" value={wallFoot(item)} {...MM_FIELD} testId="furniture-elevation" onCommit={(elevation) => update({ elevation })} />}
       </Section>
       <div className="card-footer">
         <Button variant="danger" className="btn-block" onClick={() => run({ type: "deleteFurniture", furnitureId: id })} data-testid="delete-furniture">

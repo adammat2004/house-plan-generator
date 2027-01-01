@@ -7,7 +7,7 @@ import type { InteriorStyle } from "@/domain/project/schema";
 export const PROMPT_VERSION = 2;
 
 /** What each piece is, in enough words that the picture shows the right thing. */
-const WHAT: Record<FurnitureKind, string> = {
+const WHAT: Partial<Record<FurnitureKind, string>> = {
   corner_sofa: "large L-shaped corner sofa with loose cushions",
   fireplace: "stone fireplace surround with a low fire burning in it",
   grand_piano: "black grand piano with its lid open and a stool",
@@ -67,6 +67,9 @@ const MATERIALS: Record<InteriorStyle, string> = {
   industrial: "dark stained timber, charcoal fabric, cognac leather, black steel",
   farmhouse: "honey-toned rustic oak, cream and stone linen, aged brass, painted wood",
   coastal: "whitewashed oak, sand and pale blue linen, rattan and cane",
+  cosy: "honey oak, boucle and chunky knits, terracotta and cream",
+  mid_century: "walnut, mustard and teal wool, tapered legs, brass",
+  traditional: "dark polished wood, green and red velvet, turned legs, aged brass",
 };
 
 const dims = (kind: FurnitureKind) => {
@@ -82,7 +85,7 @@ const dims = (kind: FurnitureKind) => {
 export function referencePrompt(kind: FurnitureKind, style: InteriorStyle | "any"): string {
   const look = style === "any" ? "a neutral contemporary design" : `a ${STYLE_WORDS[style]} look: ${MATERIALS[style]}`;
   return [
-    `A product photograph of a single unbranded ${WHAT[kind]}, about ${dims(kind)}, in ${look}.`,
+    `A product photograph of a single unbranded ${WHAT[kind] ?? FURNITURE_CATALOG[kind].label.toLowerCase()}, about ${dims(kind)}, in ${look}.`,
     "The whole object is in frame and centred, seen in a three-quarter view from the front left and slightly above, at about 20 degrees.",
     "Isolated on a plain seamless light grey (#e8e8e8) studio background with soft, even, diffuse studio light and a faint shadow under it. No lighting equipment, backdrop edges or props visible.",
     "Realistic materials and proportions. No other objects, no room, no people, no text, no logos, no watermark.",
