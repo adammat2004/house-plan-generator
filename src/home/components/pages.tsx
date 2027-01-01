@@ -240,7 +240,7 @@ const STEPS = [
   },
   {
     title: "Shape the outside",
-    text: "Outside is your house in 3D. Pick something from the bar at the bottom and click the wall where you want it. Style is where you choose the roof, walls, window frames and front door. Click anything on the house to change it. No floor plan needed: you can work on the outside alone.",
+    text: "Outside is your house in 3D. Pick something from the bar at the bottom and click the wall where you want it. Style turns it into another kind of house, such as a ski chalet, a Japanese house or a neoclassical villa, and is where you choose the roof, walls, window frames and front door. Click anything on the house to change it. No floor plan needed: you can work on the outside alone.",
   },
   {
     title: "Arrange the rooms, if you want to",

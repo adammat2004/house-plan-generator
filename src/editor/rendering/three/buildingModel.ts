@@ -285,7 +285,7 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
     for (let i = 0; i <= top; i++) {
       if (i === top && top < n - 1) continue;
       const above = i < top ? { outline: outlines[i + 1], floor: doc.levels[i + 1].elevation } : null;
-      const made = floorRoof(doc.levels[i], { pitched, pitch: base.roofPitch === undefined ? undefined : pitchRadians(base.roofPitch), ridge, wallTop: wallTops[i], above });
+      const made = floorRoof(doc.levels[i], { pitched, pitch: base.roofPitch === undefined ? undefined : pitchRadians(base.roofPitch), ridge, eaves: base.eaves, profile: base.roofProfile, wallTop: wallTops[i], above });
       roofs.push(...made.pieces);
       boxes.push(...made.boxes);
     }
@@ -321,5 +321,5 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
     }
   }
   const flatTop = base.roof && !base.cutaway && !pitched && top === n - 1 ? ROOF_SLAB + PARAPET : 0;
-  return { boxes, floors, ...(wells.length ? { wells } : {}), outside: g.outside, outline: g.outline, slabs: [], wallHeight: height, labels, externalWallIds, site: g.site, paving: g.paving, ...(g.things ? { things: g.things } : {}), ceilings, furniture, ...(roofs.length ? { roofs } : {}), ...(elementRoofs.length ? { elementRoofs } : {}), top: Math.max(elementTop, height + flatTop, roofTop(roofs), ...extensionParts(doc.levels[0]).map((x) => x.height)) };
+  return { boxes, floors, ...(wells.length ? { wells } : {}), outside: g.outside, outline: g.outline, slabs: [], wallHeight: height, labels, externalWallIds, site: g.site, paving: g.paving, ...(g.things ? { things: g.things } : {}), ceilings, furniture, ...(roofs.length ? { roofs } : {}), ...(elementRoofs.length ? { elementRoofs } : {}), ...(base.roof && !base.cutaway && top === n - 1 ? { storeys: outlines.flatMap((outline, i) => (outline.length ? [{ outline, z0: doc.levels[i].elevation, z1: wallTops[i] }] : [])) } : {}), top: Math.max(elementTop, height + flatTop, roofTop(roofs), ...extensionParts(doc.levels[0]).map((x) => x.height)) };
 }

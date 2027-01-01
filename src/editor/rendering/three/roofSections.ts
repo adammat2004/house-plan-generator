@@ -1,13 +1,14 @@
 import { SECTION_PITCH } from "@/domain/exterior/catalog";
 import { extensionParts, houseOutline, openWings } from "@/domain/exterior/extensions";
-import { edgeNormal, isAngled, normalizeRing, outlineEdges, reflexVertices, SIDE_NORMAL, type EnvelopeSide } from "@/domain/geometry/outline";
+import { edgeNormal, isAngled, normalizeRing, offsetRing, outlineEdges, reflexVertices, SIDE_NORMAL, type EnvelopeSide } from "@/domain/geometry/outline";
 import { difference, pointInRing, rectToPolygon, type Ring } from "@/domain/geometry/polygons";
 import type { Rect } from "@/domain/geometry/vector";
+import type { Eaves, RoofProfile } from "@/domain/project/schema";
 import type { Id, Level, SectionRoof, Wall } from "@/domain/plan/types";
 import { roofAt } from "./exteriorElements";
 import type { Box } from "./houseModel";
 import { platesOver, subtractRects } from "./plates";
-import { leanToRoof, pitchedRoof, pitchRadians, ROOF_FASCIA, ROOF_OVERHANG, roofHeight, roofTop, SILL_CLEARANCE, type RectSide, type RoofPiece } from "./roofModel";
+import { EAVES_OUT, leanToRoof, pitchedRoof, pitchRadians, ROOF_FASCIA, ROOF_OVERHANG, roofHeight, roofTop, SILL_CLEARANCE, type RectSide, type RoofPiece } from "./roofModel";
 
 /**
  * The roofs over one floor, section by section: the house's own form over the
@@ -27,6 +28,8 @@ const TUCK = 0.1;
 /** A lean-to keeps at least this slope, however little room there is above it. */
 const LEAST_SLOPE = Math.tan((3 * Math.PI) / 180);
 const TINY = 1e-6;
+/** How far a flat roof with deep eaves floats out past the walls. */
+const FLAT_OVERHANG = 0.9;
 
 const BACK: Record<EnvelopeSide, RectSide> = { north: "minY", south: "maxY", east: "minX", west: "maxX" };
 const FRONT: Record<EnvelopeSide, RectSide> = { north: "maxY", south: "minY", east: "maxX", west: "minX" };
@@ -51,6 +54,9 @@ export interface FloorRoofOptions {
   pitched: "hipped" | "gabled" | null;
   pitch?: number;
   ridge?: "x" | "y";
+  /** How far it stands out; on a flat roof, deep does away with the parapet. */
+  eaves?: Eaves;
+  profile?: RoofProfile;
   /** The top of the house's walls on this floor. */
   wallTop: number;
   /** The floor above: its outline and where it stands. */
@@ -140,12 +146,17 @@ export function floorRoof(level: Level, o: FloorRoofOptions): FloorRoof {
   const pieces: RoofPiece[] = [];
   const boxes: Box[] = [];
   for (const ring of rest) {
-    if (o.pitched && !above) pieces.push(...pitchedRoof(o.pitched, ring, o.wallTop, o.pitch, o.ridge));
-    else if (o.pitched && above && !isAngled(ring) && !isAngled(above.outline)) pieces.push(...leanToRoof(ring, above.outline, o.wallTop, above.floor));
-    else {
-      const plates = platesOver(ring, [], above?.outline ?? null);
+    if (o.pitched && !above) pieces.push(...pitchedRoof(o.pitched, ring, o.wallTop, o.pitch, o.ridge, { eaves: o.eaves, profile: o.profile }));
+    else if (o.pitched && above && !isAngled(ring) && !isAngled(above.outline)) pieces.push(...leanToRoof(ring, above.outline, o.wallTop, above.floor, o.eaves === "deep" ? 0.7 : o.eaves ? EAVES_OUT[o.eaves] : undefined));
+    else if (!o.pitched && !above && o.eaves === "deep") {
+      // A slab floating out past the walls all round, with nothing on its edge.
+      for (const { rect, shape } of platesOver(offsetRing(ring, FLAT_OVERHANG))) boxes.push({ ...rectBox("roof", rect, o.wallTop, ROOF_SLAB), ...(shape ? { shape } : {}) });
+    } else {
+      // With slim eaves the walls run up past the roof, and its edge doesn't show.
+      const hidden = o.eaves === "slim" && !above;
+      const plates = platesOver(hidden ? offsetRing(ring, -PARAPET_THICKNESS / 2) : ring, [], above?.outline ?? null);
       for (const { rect, shape } of plates) boxes.push({ ...rectBox("roof", rect, o.wallTop, ROOF_SLAB), ...(shape ? { shape } : {}) });
-      if (plates.length) boxes.push(...exposedParapets(ring, o.wallTop + ROOF_SLAB, above?.outline ?? null));
+      if (plates.length) boxes.push(...exposedParapets(ring, o.wallTop + ROOF_SLAB, above?.outline ?? null).map((b) => (hidden ? { ...b, z0: o.wallTop, height: b.height + ROOF_SLAB } : b)));
     }
   }
 

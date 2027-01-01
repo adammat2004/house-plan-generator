@@ -69,7 +69,8 @@ export function lookSummary(a: Appearance) {
     ...(a.wallColour ? { wallColour: a.wallColour } : {}),
     frames: a.frames,
     frontDoor: a.doorColour ?? "white",
-    roof: { form, finish: a.roof, ...(form !== "flat" ? { pitch: effectiveRoofPitch(a) } : {}), ...(form === "gabled" ? { gables: a.gableFacing ?? "longest way" } : {}) },
+    roof: { form, finish: a.roof, ...(form !== "flat" ? { pitch: effectiveRoofPitch(a) } : {}), ...(form === "gabled" ? { gables: a.gableFacing ?? "longest way" } : {}), ...(a.roofProfile ? { profile: a.roofProfile } : {}), ...(a.eaves ? { eaves: a.eaves } : {}) },
+    ...(a.trim ? { trim: a.trim } : {}),
     ...(a.exteriorStyle ? { style: a.exteriorStyle } : {}),
   };
 }

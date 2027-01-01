@@ -1,4 +1,4 @@
-import { effectiveRoofPitch } from "@/domain/project/exterior";
+import { roofOptions } from "@/domain/project/exterior";
 import type { Appearance } from "@/domain/project/schema";
 import type { Id, PlanDocument } from "@/domain/plan/types";
 import { buildBuildingModel } from "./buildingModel";
@@ -28,9 +28,7 @@ function roofsOf(plan: PlanDocument, look: Appearance) {
     dimensions: false,
     landscape: false,
     furniture: false,
-    roofForm: look.roofForm as "hipped" | "gabled",
-    roofPitch: effectiveRoofPitch(look),
-    ...(look.gableFacing ? { gableFacing: look.gableFacing } : {}),
+    ...roofOptions(look),
   });
   return model.roofs ?? [];
 }
