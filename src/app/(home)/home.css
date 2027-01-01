@@ -83,11 +83,6 @@
   border-radius: 50%;
 }
 
-.home-profile .menu-panel {
-  right: 0;
-  left: auto;
-}
-
 .home-profile-chip .avatar {
   display: grid;
   place-items: center;

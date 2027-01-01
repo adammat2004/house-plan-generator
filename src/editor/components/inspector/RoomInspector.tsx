@@ -433,6 +433,8 @@ function RoomActions({ level, roomId }: { level: Level; roomId: string }) {
       </button>
       <Menu
         label="Swap with another room"
+        side="above"
+        fill
         testId="swap-room"
         className="swap-menu"
         summary={
