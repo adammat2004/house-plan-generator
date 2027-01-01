@@ -486,6 +486,14 @@ export const CopyIcon = (p: IconProps) => (
   </svg>
 );
 
+/** A quarter turn. */
+export const RotateIcon = (p: IconProps) => (
+  <svg {...base} {...p}>
+    <path d="M20 12a8 8 0 1 1-2.6-5.9" />
+    <path d="M20 3v4.5h-4.5" />
+  </svg>
+);
+
 export const OrbitIcon = (p: IconProps) => (
   <svg {...base} {...p}>
     <ellipse cx="12" cy="12" rx="9" ry="4" />

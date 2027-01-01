@@ -1,4 +1,4 @@
-import { EXTENSION_LIMITS, SECTION_PITCH, SECTION_ROOF_FINISHES, SECTION_ROOF_FORMS } from "../../exterior/catalog";
+import { EXTENSION_LIMITS, SECTION_PITCH, SECTION_ROOF_FINISHES, SECTION_ROOF_FORMS, inRoof } from "../../exterior/catalog";
 import { extensionById, extensionOfWall, extensionParts, extensionSetback, extensionWallIds, wingsOf, type ExtensionParts } from "../../exterior/extensions";
 import { deriveLevelGeometry, openingHostIntervals } from "../../geometry/derive";
 import { analyzeEnvelope } from "../../geometry/envelope";
@@ -77,7 +77,7 @@ function withElements(level: Level, elements: Record<Id, ExteriorElement>): Leve
 
 /** Whether something along a wall runs over a stretch of it. */
 const over = (o: { offset: number; width: number }, from: number, to: number) => o.offset < to - EPS && o.offset + o.width > from + EPS;
-const groupOf = (e: ExteriorElement) => (e.kind === "dormer" ? "roof" : "ground");
+const groupOf = (e: ExteriorElement) => (inRoof(e.kind) ? "roof" : "ground");
 
 /** Takes an extension off: the house wall is whole again, with the doors and windows it covered back in it. */
 export function liftExtension(level: Level, id: Id): { level: Level; lifted: LiftedExtension } {
