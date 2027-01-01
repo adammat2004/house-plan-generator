@@ -12,7 +12,9 @@ export default defineConfig({
   timeout: 120_000,
   use: {
     baseURL: `http://localhost:${PORT}`,
-    trace: "retain-on-failure",
+    // Recording every test takes a third of its time where 3D is drawn without a graphics card,
+    // so GitHub records only the second go at one that failed.
+    trace: process.env.CI ? "on-first-retry" : "retain-on-failure",
     // Allow software WebGL as a fallback, so the 3D view renders on machines without a GPU.
     launchOptions: { args: ["--enable-unsafe-swiftshader"] },
   },
