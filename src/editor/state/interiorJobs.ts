@@ -75,6 +75,8 @@ export interface InteriorJobsOptions {
   /** True while the chat is changing the house, which a room landing would spoil. */
   chatBusy?: () => boolean;
   now?: () => number;
+  /** How long to wait for another tab to let go of this project's queue, ms. */
+  lockWait?: number;
 }
 
 /** Rooms asked for at once, after the first has set the look. */
@@ -111,7 +113,7 @@ const browserStorage = (): JobStorage | null => {
 };
 
 export function createInteriorJobs(stores: EditorStores, editor: EditorActions, options: InteriorJobsOptions = {}) {
-  const { endpoint = "/api/design/interior", storage = browserStorage, retryAfter = [4_000, 15_000], chatBusy = () => false, now = Date.now } = options;
+  const { endpoint = "/api/design/interior", storage = browserStorage, retryAfter = [4_000, 15_000], chatBusy = () => false, now = Date.now, lockWait = 3_000 } = options;
   const store = createStore<InteriorJobsState>(() => ({ jobs: {} }));
   const running = new Map<Id, AbortController>();
   let landing: ReturnType<typeof setTimeout> | null = null;
@@ -228,11 +230,20 @@ export function createInteriorJobs(stores: EditorStores, editor: EditorActions, 
     const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
     try {
       if (!locks) await work(projectId, controller.signal);
-      else
-        await locks.request(keyOf(projectId), { ifAvailable: true }, async (lock) => {
-          if (lock) await work(projectId, controller.signal);
-          else halt(projectId, "This house is open in another tab, which is designing it.");
-        });
+      else {
+        // A page just reloaded, or a run just stopped, takes a moment to let go of it.
+        const patience = AbortSignal.timeout(lockWait);
+        let ours = false;
+        await locks
+          .request(keyOf(projectId), { signal: AbortSignal.any([controller.signal, patience]) }, () => {
+            ours = true;
+            return work(projectId, controller.signal);
+          })
+          .catch((error) => {
+            if (ours) throw error;
+            if (!controller.signal.aborted) halt(projectId, "This house is open in another tab, which is designing it.");
+          });
+      }
     } finally {
       if (running.get(projectId) === controller) running.delete(projectId);
     }

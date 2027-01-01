@@ -25,12 +25,15 @@ const memory = (): JobStorage & { data: Map<string, string> } => {
   return { data, getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v), removeItem: (k) => void data.delete(k) };
 };
 
+let projects = 0;
 function setup(storage = memory(), from = threeRooms()) {
   const stores = createEditorStores(from.doc);
   const editor = createEditorActions(stores);
+  // Its own project, so a test that fails doesn't keep the lock from the next.
+  stores.project.setState({ id: `project-${++projects}` });
   stores.session.setState({ ready: true });
   const chat = { busy: false };
-  const jobs = createInteriorJobs(stores, editor, { storage: () => storage, retryAfter: [1, 1], chatBusy: () => chat.busy });
+  const jobs = createInteriorJobs(stores, editor, { storage: () => storage, retryAfter: [1, 1], lockWait: 200, chatBusy: () => chat.busy });
   const present = () => stores.documents.getState().history.present;
   const job = () => jobs.store.getState().jobs[stores.project.getState().id];
   const statuses = () => job().rooms.map((r) => r.status);
@@ -55,6 +58,8 @@ function server(answer: (body: RoomDesignRequest, n: number) => unknown = () => 
     asked,
     settle,
     async release(n = Infinity) {
+      // The browser's lock on the queue takes a moment to be given.
+      if (!waiting.length) await settle();
       for (const go of waiting.splice(0, n)) go();
       await settle();
     },
@@ -186,6 +191,32 @@ describe("designing rooms in the background", () => {
     expect(again.asked).toHaveLength(1);
     expect(again.asked[0].wishes).toBe("snug");
     expect(second.statuses()).toEqual(["in", "in", "in"]);
+  });
+
+  it("waits a moment for the last run to let go, and leaves the rooms to another tab that doesn't", async () => {
+    let held = Promise.resolve();
+    vi.stubGlobal("navigator", {
+      locks: {
+        request: (_name: string, { signal }: { signal: AbortSignal }, go: () => Promise<void>) =>
+          new Promise<void>((resolve, reject) => {
+            signal.addEventListener("abort", () => reject(signal.reason));
+            void held.then(() => (signal.aborted ? undefined : go().then(resolve, reject)));
+          }),
+      },
+    });
+    const ai = server();
+    held = new Promise((r) => setTimeout(r, 5));
+    const soon = setup();
+    soon.jobs.start();
+    await ai.finish();
+    expect(soon.statuses()).toEqual(["in", "in", "in"]);
+
+    held = new Promise(() => {});
+    const other = setup();
+    const before = ai.asked.length;
+    other.jobs.start();
+    await vi.waitFor(() => expect(other.job().stopped).toContain("another tab"));
+    expect(ai.asked).toHaveLength(before);
   });
 
   it("tries a busy AI again, skips a room that fails, and stops when every room would", async () => {
