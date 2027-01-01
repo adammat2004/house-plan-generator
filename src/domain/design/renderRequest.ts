@@ -107,7 +107,7 @@ const exteriorViewSchema = z.object({
     .optional(),
   /** Extensions, and wings with a roof of their own, by the side they reach out on. */
   sections: z
-    .array(z.object({ kind: z.enum(["extension", "wing"]), where: z.enum(HOUSE_SIDES), roof: z.enum(SECTION_ROOF_FORMS), covering: z.enum(ROOF_FINISHES) }))
+    .array(z.object({ kind: z.enum(["extension", "wing"]), where: z.enum(HOUSE_SIDES), roof: z.enum(SECTION_ROOF_FORMS), covering: z.enum(ROOF_FINISHES), storeys: z.number().int().min(2).max(3).optional() }))
     .max(8)
     .optional(),
 });
@@ -420,7 +420,7 @@ function exteriorDetailWords(view: ExteriorView): string[] {
   for (const { words, side, count } of garden.values()) parts.push(`${words}${count > 1 ? ` (${count} of them)` : ""} on ${side}`);
   for (const x of view.sections ?? []) {
     const side = seen[x.where];
-    if (side) parts.push(`a ${x.kind === "extension" ? "single-storey extension" : "wing"} on ${side} with its own ${x.roof === "lean_to" ? "lean-to" : x.roof} ${ROOF_WORDS[x.covering]} roof${x.roof === "lean_to" ? " sloping down from the house" : ""}`);
+    if (side) parts.push(`a ${x.kind === "extension" ? `${{ 2: "two", 3: "three" }[x.storeys ?? 0] ?? "single"}-storey extension` : "wing"} on ${side} with its own ${x.roof === "lean_to" ? "lean-to" : x.roof} ${ROOF_WORDS[x.covering]} roof${x.roof === "lean_to" ? " sloping down from the house" : ""}`);
   }
   return parts;
 }

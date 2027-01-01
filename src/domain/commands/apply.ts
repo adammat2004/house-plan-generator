@@ -4,7 +4,8 @@ import { BASEMENT, levelHas, levelIndex, replaceLevel, restack } from "../plan/l
 import type { Id, Level, PlanDocument, Point2 } from "../plan/types";
 import { createFootprint, resizeFootprint } from "./handlers/footprint";
 import { addElement, deleteElement, followElements, setWallFinish, updateElement } from "./handlers/exterior";
-import { addExtension, deleteExtension, forgetCovered, liftAll, LIFTS_EXTENSIONS, placeAll, pruneWingRoofs, setWingRoof, updateExtension, withoutExtensions } from "./handlers/extensions";
+import { forgetCovered, LIFTS_EXTENSIONS, pruneWingRoofs, setWingRoof, withoutExtensions } from "./handlers/extensions";
+import { addExtension, deleteExtension, liftAll, placeAll, updateExtension } from "./handlers/extensionStoreys";
 import { addFurniture, deleteFurniture, replaceFurniture, updateFurniture } from "./handlers/furniture";
 import { addGround, deleteGround, setBareGarden, updateGround } from "./handlers/grounds";
 import { addBasement, addLevel, removeLevel, updateLevel } from "./handlers/levels";
@@ -98,22 +99,25 @@ function withBasement(document: PlanDocument, basement: Level, ids: IdSource): C
  * edit of the extension.
  */
 function runLifted(document: PlanDocument, command: FloorCommand, ids: IdSource): CommandResult {
-  const ground = document.levels[0];
-  const { level: bare, lifted } = liftAll(ground);
-  const own = withoutExtensions(ground, command, bare) as FloorCommand;
+  const { document: bare, lifted } = liftAll(document);
+  const at = command.type === "addLevel" || command.type === "removeLevel" ? 0 : targetIndex(document, command);
+  const own = withoutExtensions(document, at, command, bare.levels[at]) as FloorCommand;
   if (own.type === "updateExtension") return runOn(document, own, ids);
-  const result = runOn(replaceLevel(document, 0, bare), own, ids);
+  const result = runOn(bare, own, ids);
   if (!result.ok) {
     // Something put away behind an extension can't be seen, so it gives way rather than stop the edit.
-    const without = forgetCovered(ground, new Set(result.issues.flatMap((i) => i.entityIds)));
-    return without === ground ? result : runLifted(replaceLevel(document, 0, without), command, new IdSource(command.idPrefix, document));
+    const named = new Set(result.issues.flatMap((i) => i.entityIds));
+    const levels = document.levels.map((l) => (l.extensions ? forgetCovered(l, named) : l));
+    return levels.every((l, i) => l === document.levels[i]) ? result : runLifted({ ...document, levels }, command, new IdSource(command.idPrefix, document));
   }
   if (!result.changed) return unchanged(document);
-  const level = placeAll(result.document.levels[0], lifted, ids, result.document.levels.length > 1);
-  const next = replaceLevel(result.document, 0, level);
-  const issues = [...validateLevel(level), ...validateStack(next)];
+  const next = placeAll(result.document, lifted, ids);
+  const issues = [...next.levels.flatMap((l, i) => (l === result.document.levels[i] ? [] : i ? onFloorIssues(i, validateLevel(l)) : validateLevel(l))), ...validateStack(next)];
   if (issues.length) return { ok: false, issues };
-  const pinned = pinnedRoomChanges(ground, level, { furniture: false });
+  const pinned = document.levels.flatMap((was) => {
+    const now = next.levels.find((l) => l.id === was.id);
+    return now && was.extensions ? pinnedRoomChanges(was, now, { furniture: false }) : [];
+  });
   if (pinned.length) return { ok: false, issues: pinned.map((p) => ({ code: "room-pinned", message: pinnedMessage(p.name), entityIds: [p.roomId] })) };
   return { ok: true, document: next, createdIds: ids.created, changed: true };
 }
@@ -224,6 +228,11 @@ function transform(document: PlanDocument, command: FloorCommand, ids: IdSource,
           : deleteStairs(document, command.staircaseId);
     return { document: doc, target: 0, fresh: new Set() };
   }
+
+  // An extension is edited on every floor it's on.
+  if (command.type === "addExtension") return { document: addExtension(document, command.extension, ids), target: 0, fresh: new Set(), whole: true };
+  if (command.type === "updateExtension") return { document: updateExtension(document, command.extensionId, command.changes, ids), target: 0, fresh: new Set(), whole: true };
+  if (command.type === "deleteExtension") return { document: deleteExtension(document, command.extensionId), target: 0, fresh: new Set(), whole: true };
 
   const index = targetIndex(document, command);
   const level = document.levels[index];
@@ -338,19 +347,6 @@ function transform(document: PlanDocument, command: FloorCommand, ids: IdSource,
               ? deleteGround(level, command.groundId)
               : setBareGarden(level, command.part, command.bare);
       break;
-    case "addExtension":
-    case "updateExtension":
-    case "deleteExtension": {
-      if (index > 0) fail("invalid-value", "Extensions stand on the ground floor.");
-      const elsewhere = new Set(document.levels.slice(1).flatMap((l) => Object.values(l.rooms).map((r) => r.name)));
-      next =
-        command.type === "addExtension"
-          ? addExtension(level, command.extension, ids, !place.top, elsewhere)
-          : command.type === "updateExtension"
-            ? updateExtension(level, command.extensionId, command.changes, ids, !place.top)
-            : deleteExtension(level, command.extensionId);
-      return next === level ? { document, target: index, fresh } : { document: replaceLevel(document, index, next), target: index, fresh, whole: true };
-    }
     case "setWingRoof":
       next = setWingRoof(level, command.wallId, command.roof);
       break;

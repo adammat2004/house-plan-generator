@@ -32,6 +32,6 @@ From outside you could add storeys, doors, windows, porches, chimneys and dormer
 
 ## Not done (next)
 
-- Extensions of more than one storey or room, and extensions on an extension.
+- Extensions of more than one room, and extensions on an extension. (More than one storey: [ADR 0043](0043-extensions-of-several-storeys.md).)
 - Resizing the house's own wings by handles.
 - Balconies, garages, canopies, bay windows and landscaping.

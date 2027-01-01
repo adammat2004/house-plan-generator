@@ -81,6 +81,26 @@ describe("roofs by section", () => {
     expect(own.roofs!.some((p) => p.section?.kind === "wing" && p.gable)).toBe(true);
   });
 
+  it("roofs a two-storey extension once, over its top storey", () => {
+    const low = extended({ form: "gabled" }, {}, { type: "addLevel", lineUp: true });
+    const doc = apply(low, { type: "updateExtension", extensionId: "x", changes: { storeys: 2 } });
+    const m = model(doc, "hipped");
+    const own = m.roofs!.filter((p) => p.section?.id === "x");
+    const eaves = doc.levels[1].elevation + 2.4;
+    expect(own.length).toBeGreaterThan(0);
+    for (const p of own) expect(p.z0).toBeGreaterThanOrEqual(eaves - 1e-6);
+    // The ground floor's walls run up to the next floor's, with no roof or gap between them.
+    const front = extensionParts(doc.levels[0])[0].frontWallId;
+    const up = extensionParts(doc.levels[1])[0].frontWallId;
+    const over = m.boxes.filter((b) => b.wallId === up && b.kind === "wall");
+    expect(Math.max(...m.boxes.filter((b) => b.wallId === front && b.kind === "wall").map((b) => b.z0 + b.height))).toBeCloseTo(Math.min(...over.map((b) => b.z0)));
+    // Its flat roof goes to the top too.
+    const flat = model(apply(doc, { type: "updateExtension", extensionId: "x", changes: { roof: { form: "flat" } } }), "hipped");
+    expect(flat.boxes.filter((b) => b.kind === "roof").map((b) => b.z0 >= eaves - 0.01)).toEqual([true]);
+    const rear = buildElevations(doc, "hipped")[1];
+    expect(rear.walls.some((w) => w.z1 > doc.levels[1].elevation + 2)).toBe(true);
+  });
+
   it("shows in the elevations, with the house's wall above it", () => {
     const [front, rear] = buildElevations(extended({ form: "flat" }, { height: 2.3 }), "hipped");
     expect(rear.bands.length).toBeGreaterThan(front.bands.length - 4);

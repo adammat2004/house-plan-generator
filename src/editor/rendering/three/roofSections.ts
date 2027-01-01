@@ -1,5 +1,5 @@
 import { SECTION_PITCH } from "@/domain/exterior/catalog";
-import { extensionParts, houseOutline, openWings } from "@/domain/exterior/extensions";
+import { extensionParts, houseOutline, openWings, type ExtensionParts } from "@/domain/exterior/extensions";
 import { edgeNormal, isAngled, normalizeRing, offsetRing, outlineEdges, reflexVertices, SIDE_NORMAL, type EnvelopeSide } from "@/domain/geometry/outline";
 import { difference, pointInRing, rectToPolygon, type Ring } from "@/domain/geometry/polygons";
 import type { Rect } from "@/domain/geometry/vector";
@@ -40,7 +40,7 @@ const grow = (r: Rect, side: RectSide, by: number): Rect => ({ ...r, [side]: r[s
 /** Which part of the house a roof covers, when it isn't the main part. */
 export interface RoofSection {
   kind: "extension" | "wing";
-  /** The extension's id, or the wall at the end of the wing. */
+  /** The extension's id (its ground floor's), or the wall at the end of the wing. */
   id: Id;
 }
 
@@ -61,6 +61,8 @@ export interface FloorRoofOptions {
   wallTop: number;
   /** The floor above: its outline and where it stands. */
   above?: { outline: Ring; floor: number } | null;
+  /** Whether an extension carries on up past this floor, and so has no roof here. */
+  built?: (x: ExtensionParts) => boolean;
 }
 
 const rectBox = (kind: Box["kind"], r: Rect, z0: number, height: number): Box => ({
@@ -169,10 +171,10 @@ export function floorRoof(level: Level, o: FloorRoofOptions): FloorRoof {
   const common = { houseTop: o.wallTop, sills: above ? above.floor + SILL_CLEARANCE : Infinity, behind };
   const own = wings.map((w) => sectionRoof({ ...common, section: { kind: "wing", id: w.wallId }, rect: w.rect, facing: w.facing, roof: level.wingRoofs![w.wallId], top: o.wallTop, thickness: PARAPET_THICKNESS, overhang: ROOF_OVERHANG, wall: facingOf(level.walls[w.wallId]) }));
   own.forEach(add);
-  const extensions = extensionParts(level).map((x) =>
+  const extensions = extensionParts(level).filter((x) => !o.built?.(x)).map((x) =>
     sectionRoof({
       ...common,
-      section: { kind: "extension", id: x.extension.id },
+      section: { kind: "extension", id: x.extension.base ?? x.extension.id },
       rect: x.rect,
       facing: x.facing,
       roof: x.extension.roof,

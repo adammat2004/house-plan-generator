@@ -2,7 +2,10 @@ import { z } from "zod";
 import { applyCommand, type PlanCommand } from "../commands";
 import { ELEMENT_LABEL, BAY, inRoof, PORCH_STYLE_SIZE, PORCH_STYLES, WINDOW_SHAPE_LABEL, WINDOW_SHAPES, elementGroup, ELEMENT_LIMITS, ELEMENT_ROOFS, EXTENSION_LIMITS, EXTERIOR_FINISH_LABEL, EXTERIOR_FINISHES, ROOF_FINISHES, SECTION_ROOF_FINISHES, SECTION_ROOF_FORMS, SECTION_ROOF_LABEL, takesWallColour, WALL_COLOURS, WINDOW_STYLE_LABEL, WINDOW_STYLES } from "../exterior/catalog";
 import { balconyCommands } from "../exterior/balcony";
-import { extensionById, extensionParts, extensionReach, extensionSetback, extensionWallIds, wingsOf } from "../exterior/extensions";
+import { raiseExtension } from "../design/extensionStoreys";
+import { LIMITS } from "../plan/defaults";
+import { storeysWord } from "../plan/levels";
+import { extensionById, extensionParts, extensionReach, extensionSetback, extensionStoreys, extensionWallIds, storeysOf, wingsOf } from "../exterior/extensions";
 import { newlyHidden } from "../exterior/hidden";
 import { compassSide, rearSideOf, ridgeAlongX, ridgeAxis } from "../exterior/facing";
 import { shapeChanges } from "../exterior/windowShape";
@@ -368,10 +371,12 @@ function sectionRoof(now: SectionRoof, ask: { roof?: SectionRoof["form"]; pitch?
 }
 export const place = z.enum(["left", "centre", "right"]).describe("Where along the wall, seen from outside facing it.");
 const offsetFor = (where: "left" | "centre" | "right", min: number, max: number, width: number) => roundToPrecision(where === "left" ? min : where === "right" ? max - width : (min + max - width) / 2);
-const sizeWords = (level: Level, id: Id) => {
-  const x = extensionById(level, id)!;
-  return `${m(x.width)} × ${m(x.depth)} m`;
+const sizeWords = (document: PlanDocument, id: Id) => {
+  const x = extensionById(document.levels[0], id)!;
+  const storeys = storeysOf(document, id);
+  return `${m(x.width)} × ${m(x.depth)} m${storeys > 1 ? `, ${storeysWord(storeys)}` : ""}`;
 };
+const storeysInput = z.number().int().min(1).max(LIMITS.maxLevels).optional();
 
 /** What the extension put out of sight, for the assistant to pass on. */
 const hiddenNote = (before: PlanDocument, after: PlanDocument) => {
@@ -379,13 +384,16 @@ const hiddenNote = (before: PlanDocument, after: PlanDocument) => {
   return hidden ? ` ${hidden}` : "";
 };
 
+const tooTall = (document: PlanDocument) => `The house is ${storeysWord(document.levels.length)}, and an extension can't be taller than the house. Add a floor to the house first (add_floor) if the user wants one.`;
+
 const addExtensionTool = tool({
   name: "add_extension",
   description:
-    "Build a single-storey extension: one new room standing out from an outside wall of the ground floor, open to the house through a door, with its own glazing and its own roof. Doors, windows and porches it covers on the house come back if it's moved or removed.",
-  input: z.object({ side: sideSchema, widthM: lengthSchema(EXTENSION_LIMITS.width), depthM: lengthSchema(EXTENSION_LIMITS.depth), heightM: lengthSchema(EXTENSION_LIMITS.height).describe("To the top of its walls; the house's ceiling height if left out."), place: place.optional(), ...sectionRoofInput, finish: z.enum(EXTERIOR_FINISHES).optional().describe("Its walls, when not the house's own.") }),
-  run({ document, idPrefix }, { side, widthM, depthM, heightM, place: where, finish, ...ask }) {
+    "Build an extension standing out from an outside wall of the ground floor: a new room on each of its storeys, open to the house through a door, with its own glazing and its own roof. It can have as many storeys as the house has floors above ground (one unless asked); the rooms upstairs are fitted to the landing or the room they open off, and the summary says how. Doors, windows and porches it covers on the house come back if it's moved or removed.",
+  input: z.object({ side: sideSchema, widthM: lengthSchema(EXTENSION_LIMITS.width), depthM: lengthSchema(EXTENSION_LIMITS.depth), heightM: lengthSchema(EXTENSION_LIMITS.height).describe("From its top storey's floor to the top of its walls; the house's ceiling height if left out."), storeys: storeysInput.describe("How many floors it has; 2 for a two-storey (double-storey) extension."), place: place.optional(), ...sectionRoofInput, finish: z.enum(EXTERIOR_FINISHES).optional().describe("Its walls, when not the house's own.") }),
+  run({ document, idPrefix }, { side, widthM, depthM, heightM, storeys = 1, place: where, finish, ...ask }) {
     const ground = document.levels[0];
+    if (storeys > document.levels.length) return fail("no-space", tooTall(document));
     const roof = sectionRoof({ form: "flat" }, ask);
     if (typeof roof === "string") return fail("invalid", roof);
     const own = extensionWallIds(ground);
@@ -400,7 +408,7 @@ const addExtensionTool = tool({
       const dark = darkRooms(ground);
       // In the middle, unless that would cover some room's only window and an end of the wall wouldn't.
       const tried = (where ? [where] : (["centre", "left", "right"] as const)).map((at) => {
-        const result = runAll(document, [{ type: "addExtension", extension: { id, wallId, width: roundToPrecision(width), offset: offsetFor(at, gap, axis.length - gap, width), roof, ...(depthM ? { depth: depthM } : {}), ...(heightM ? { height: heightM } : {}), ...(finish ? { finish } : {}) } }], idPrefix);
+        const result = runAll(document, [{ type: "addExtension", extension: { id, wallId, width: roundToPrecision(width), offset: offsetFor(at, gap, axis.length - gap, width), roof, ...(depthM ? { depth: depthM } : {}), ...(heightM && storeys === 1 ? { height: heightM } : {}), ...(finish ? { finish } : {}) } }], idPrefix);
         return { result, darkened: result.ok ? [...darkRooms(result.document.levels[0])].filter((r) => !dark.has(r)).length : Infinity };
       });
       const { result } = tried.reduce((best, x) => (x.darkened < best.darkened ? x : best));
@@ -408,8 +416,13 @@ const addExtensionTool = tool({
         why = result.message;
         continue;
       }
-      const made = result.document.levels[0];
-      return { ok: true, kind: "change", document: result.document, summary: `Added a ${sizeWords(made, id)} extension on the ${side} side with a ${SECTION_ROOF_LABEL[roof.form].toLowerCase()} roof.${hiddenNote(document, result.document)}`, roomIds: [made.extensions![id].roomId] };
+      const raised = storeys > 1 ? raiseExtension(result.document, id, storeys, `${idPrefix}up`, heightM ? { height: heightM } : {}) : null;
+      if (raised && !raised.ok) {
+        why = raised.issues[0].message;
+        continue;
+      }
+      const made = raised?.document ?? result.document;
+      return { ok: true, kind: "change", document: made, summary: `Added a ${sizeWords(made, id)} extension on the ${side} side with a ${SECTION_ROOF_LABEL[roof.form].toLowerCase()} roof.${raised ? ` ${raised.text}` : ""}${hiddenNote(document, made)}`, roomIds: extensionStoreys(made, id).map((x) => x.extension.roomId) };
     }
     return fail("no-space", why);
   },
@@ -417,17 +430,19 @@ const addExtensionTool = tool({
 
 const updateExtensionTool = tool({
   name: "update_extension",
-  description: "Resize an extension, slide it along its wall, move it to another side of the house, or change its roof or its walls' finish. Takes its id from the ground floor's outside in the summary. Only give what should change.",
-  input: z.object({ extensionId: z.string().min(1), widthM: lengthSchema(EXTENSION_LIMITS.width), depthM: lengthSchema(EXTENSION_LIMITS.depth), heightM: lengthSchema(EXTENSION_LIMITS.height), side: sideSchema.optional(), place: place.optional(), ...sectionRoofInput, finish: z.enum([...EXTERIOR_FINISHES, "house"]).optional() }),
-  run({ document, idPrefix }, { extensionId, widthM, depthM, heightM, side, place: where, finish, ...ask }) {
+  description: "Resize an extension, slide it along its wall, move it to another side of the house, give it more or fewer storeys, or change its roof or its walls' finish. Every storey moves and resizes together. Takes its id from the ground floor's outside in the summary. Only give what should change.",
+  input: z.object({ extensionId: z.string().min(1), widthM: lengthSchema(EXTENSION_LIMITS.width), depthM: lengthSchema(EXTENSION_LIMITS.depth), heightM: lengthSchema(EXTENSION_LIMITS.height).describe("Of its top storey's walls."), storeys: storeysInput.describe("How many floors it should have, up to the house's own; taking one off takes its room."), side: sideSchema.optional(), place: place.optional(), ...sectionRoofInput, finish: z.enum([...EXTERIOR_FINISHES, "house"]).optional() }),
+  run({ document, idPrefix }, { extensionId, widthM, depthM, heightM, storeys, side, place: where, finish, ...ask }) {
     const ground = document.levels[0];
-    const x = extensionById(ground, extensionId);
+    const all = extensionStoreys(document, extensionId);
+    const x = all[0];
+    if (storeys && storeys > document.levels.length) return fail("no-space", tooTall(document));
     if (!x) return fail("not-found", `There is no extension with id "${extensionId}".`);
     const roof = sectionRoof(x.extension.roof, ask);
     if (typeof roof === "string") return fail("invalid", roof);
     const width = widthM ?? x.width;
-    const base = { width, ...(depthM ? { depth: depthM } : {}), ...(heightM ? { height: heightM } : {}), roof };
-    const faced: PlanCommand[] = finish ? [{ type: "setWallFinish", wallIds: [x.sideAId, x.frontWallId, x.sideBId], finish: finish === "house" ? null : finish }] : [];
+    const base = { width, ...(depthM ? { depth: depthM } : {}), ...(heightM && !(storeys && storeys > all.length) ? { height: heightM } : {}), ...(storeys && storeys < all.length ? { storeys } : {}), roof };
+    const faced: PlanCommand[] = finish ? all.slice(0, storeys).map((s) => ({ type: "setWallFinish", wallIds: [s.sideAId, s.frontWallId, s.sideBId], finish: finish === "house" ? null : finish })) : [];
     const attempts: PlanCommand[] = [];
     if (side && side !== x.facing) {
       const own = extensionWallIds(ground);
@@ -449,15 +464,17 @@ const updateExtensionTool = tool({
       if (result.ok) break;
     }
     if (!result!.ok) return result!;
-    if (result!.document === document) return fail("no-change", "The extension is already like that.");
-    const made = result!.document.levels[0];
-    return { ok: true, kind: "change", document: result!.document, summary: `Changed the extension: ${sizeWords(made, extensionId)} on the ${extensionById(made, extensionId)!.facing} side, ${SECTION_ROOF_LABEL[roof.form].toLowerCase()} roof.${hiddenNote(document, result!.document)}`, roomIds: [x.extension.roomId] };
+    const raised = storeys && storeys > all.length ? raiseExtension(result!.document, extensionId, storeys, `${idPrefix}up`, heightM ? { height: heightM } : {}) : null;
+    if (raised && !raised.ok) return fail("no-space", raised.issues[0].message);
+    const made = raised?.document ?? result!.document;
+    if (made === document) return fail("no-change", "The extension is already like that.");
+    return { ok: true, kind: "change", document: made, summary: `Changed the extension: ${sizeWords(made, extensionId)} on the ${extensionById(made.levels[0], extensionId)!.facing} side, ${SECTION_ROOF_LABEL[roof.form].toLowerCase()} roof.${raised ? ` ${raised.text}` : ""}${hiddenNote(document, made)}`, roomIds: extensionStoreys(made, extensionId).map((s) => s.extension.roomId) };
   },
 });
 
 const removeExtensionTool = tool({
   name: "remove_extension",
-  description: "Take an extension off the house by its id, room and all. The house wall behind comes back as it was.",
+  description: "Take an extension off the house by its id, with every storey and the rooms in them. The house wall behind comes back as it was.",
   input: z.object({ extensionId: z.string().min(1) }),
   run({ document, idPrefix }, { extensionId }) {
     if (!document.levels[0].extensions?.[extensionId]) return fail("not-found", `There is no extension with id "${extensionId}".`);
@@ -485,7 +502,7 @@ const setWingRoofTool = tool({
 export const exteriorTools: AgentTool[] = [setWallFinish, setWindowStyle, addPorch, addChimney, addDormers, addToRoof, withKnockOns(addExtensionTool), withKnockOns(updateExtensionTool), withKnockOns(removeExtensionTool, { allowLoss: true }), setWingRoofTool, withKnockOns(fillMarkedArea), withKnockOns(removeElement)];
 
 /** What the model sees of a floor's outside: finishes that differ from the house's, window styles, and elements with their ids. */
-export function exteriorSummary(level: Level) {
+export function exteriorSummary(level: Level, document?: PlanDocument) {
   const env = analyzeEnvelope(level);
   const sideOf = (wallId: Id) => (env.ok ? env.info.sideOfWall[wallId] : undefined);
   const finishes = Object.values(level.walls)
@@ -499,7 +516,8 @@ export function exteriorSummary(level: Level) {
   }
   const elements = Object.values(level.elements ?? {}).map((e) => ({ id: e.id, kind: e.kind, side: sideOf(e.wallId), widthM: round1(e.width), ...("depth" in e ? { depthM: round1(e.depth) } : {}), ...("roof" in e ? { roof: e.roof } : {}), ...(e.kind === "porch" ? { style: e.style ?? "posts" } : {}), ...(e.kind === "balcony" ? { balustrade: e.balustrade ?? "metal" } : {}) }));
   const roofWords = (r: SectionRoof) => ({ roof: r.form, ...(r.pitch !== undefined ? { pitch: r.pitch } : {}), ...(r.finish ? { covering: r.finish } : {}) });
-  const extensions = extensionParts(level).map((x) => ({ id: x.extension.id, side: x.facing, roomId: x.extension.roomId, widthM: round1(x.width), depthM: round1(x.depth), heightM: round1(x.height), ...roofWords(x.extension.roof) }));
+  // An upper storey goes with its extension, which is listed on the ground floor.
+  const extensions = extensionParts(level).filter((x) => !x.extension.base).map((x) => ({ id: x.extension.id, ...(document && storeysOf(document, x.extension.id) > 1 ? { storeys: storeysOf(document, x.extension.id) } : {}), side: x.facing, roomId: x.extension.roomId, widthM: round1(x.width), depthM: round1(x.depth), heightM: round1(x.height), ...roofWords(x.extension.roof) }));
   const wings = wingsOf(level).map((w) => ({ id: w.wallId, reaches: w.facing, ...(level.wingRoofs?.[w.wallId] ? roofWords(level.wingRoofs[w.wallId]) : { roof: "house" }) }));
   return {
     ...(finishes.length ? { wallFinishes: finishes } : {}),

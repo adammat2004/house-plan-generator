@@ -1,10 +1,10 @@
 import { bayJoins } from "./bayWindow";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
-import { edgeNormal, offsetRing, outlineEdges, SIDE_NORMAL } from "@/domain/geometry/outline";
+import { edgeNormal, offsetRing, outlineEdges, SIDE_NORMAL, type EnvelopeSide } from "@/domain/geometry/outline";
 import { difference, rectToPolygon, type Ring } from "@/domain/geometry/polygons";
 import { levelStairs, type StairPlan } from "@/domain/geometry/stairs";
 import type { Rect } from "@/domain/geometry/vector";
-import { extensionParts, houseOutline } from "@/domain/exterior/extensions";
+import { extensionParts, hasStoreyOver, houseOutline, type ExtensionParts } from "@/domain/exterior/extensions";
 import { BASEMENT, floorAt, floorIndex, floorThicknessOf, floorToFloor } from "@/domain/plan/levels";
 import { CURRENT_SCHEMA_VERSION } from "@/domain/plan/schema";
 import type { Id, Level, PlanDocument, Point2 } from "@/domain/plan/types";
@@ -20,8 +20,8 @@ import { lengthText } from "@/components/units";
  * The whole house in 3D: every floor's model from `buildHouseModel`, raised
  * to its elevation, with the floor structure between storeys (open where
  * stairs come up), the stairs themselves, a rail round each stairwell, and a
- * flat roof over whatever no floor above covers, such as a single-storey
- * extension. Heights are baked into the data rather than group transforms,
+ * flat roof over whatever no floor above covers. An extension has a floor
+ * and walls for each of its storeys, and its roof over the top one. Heights are baked into the data rather than group transforms,
  * so exports keep them. A house of one floor is exactly `buildHouseModel`. A
  * basement is there under the ground floor, for the rooms in it and the way
  * down the stairs; `undergroundView` lifts it out to be looked at by itself.
@@ -203,6 +203,43 @@ function floorEdge(below: Level, level: Level, z0: number, height: number): { bo
   return { boxes, inside: offsetRing(own.ring, thickness.map((t) => -t)) };
 }
 
+/** The same for an upper storey of an extension, and the floor inside its walls. */
+function storeyEdge(below: Level, level: Level, x: ExtensionParts, z0: number, height: number): Box[] {
+  const under = extensionParts(below).find((p) => (p.extension.base ?? p.extension.id) === x.extension.base) ?? null;
+  const t = level.walls[x.frontWallId].thickness;
+  const out = SIDE_NORMAL[x.facing];
+  const r = x.rect;
+  const boxes: Box[] = [];
+  const side = (facing: EnvelopeSide, id: Id, lower: Id | undefined) => {
+    const n = SIDE_NORMAL[facing];
+    const horizontal = n.y !== 0;
+    const line = facing === "north" ? r.maxY : facing === "south" ? r.minY : facing === "east" ? r.maxX : r.minX;
+    const across = line - (horizontal ? n.y : n.x) * (t / 2);
+    const wall = (lower ? below.walls[lower] : undefined) ?? level.walls[id];
+    boxes.push({
+      kind: "wall",
+      center: horizontal ? { x: (r.minX + r.maxX) / 2, y: across } : { x: across, y: (r.minY + r.maxY) / 2 },
+      z0,
+      length: horizontal ? r.maxX - r.minX : r.maxY - r.minY,
+      depth: t,
+      height,
+      angle: horizontal ? 0 : Math.PI / 2,
+      wallId: wall.id,
+      outward: n,
+      buried: [true, true],
+      ...(wall.finish ? { finish: { exterior: wall.finish, ...(wall.finishColour ? { colour: wall.finishColour } : {}) } } : {}),
+    });
+  };
+  const facingAlong = (k: number): EnvelopeSide => (Object.keys(SIDE_NORMAL) as EnvelopeSide[]).find((f) => SIDE_NORMAL[f].x === -out.y * k && SIDE_NORMAL[f].y === out.x * k) ?? x.facing;
+  side(x.facing, x.frontWallId, under?.frontWallId);
+  // Going round counterclockwise, its first side faces clockwise of its front.
+  side(facingAlong(-1), x.sideAId, under?.sideAId);
+  side(facingAlong(1), x.sideBId, under?.sideBId);
+  const inner: Rect = { minX: r.minX + (out.x === 1 ? 0 : t), maxX: r.maxX - (out.x === -1 ? 0 : t), minY: r.minY + (out.y === 1 ? 0 : t), maxY: r.maxY - (out.y === -1 ? 0 : t) };
+  boxes.push(rectBox("slab", inner, z0, height));
+  return boxes;
+}
+
 function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseModel {
   const n = doc.levels.length;
   // Extensions stand beside the floors above, so what's over them is worked out apart from the house.
@@ -250,6 +287,7 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
       const edge = floorEdge(doc.levels[i - 1], level, z - t, t);
       boxes.push(...edge.boxes);
       for (const { rect, shape } of platesOver(edge.inside, holes)) boxes.push({ ...rectBox("slab", rect, z - t, t), ...(shape ? { shape } : {}) });
+      for (const x of extensionParts(level)) boxes.push(...storeyEdge(doc.levels[i - 1], level, x, z - t, t));
     } else if (i > lowest) {
       // Under the ground floor its edge is in the soil, so only the floor itself is there.
       const t = floorToFloor(doc, BASEMENT) - doc.basement!.defaultWallHeight;
@@ -285,7 +323,7 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
     for (let i = 0; i <= top; i++) {
       if (i === top && top < n - 1) continue;
       const above = i < top ? { outline: outlines[i + 1], floor: doc.levels[i + 1].elevation } : null;
-      const made = floorRoof(doc.levels[i], { pitched, pitch: base.roofPitch === undefined ? undefined : pitchRadians(base.roofPitch), ridge, eaves: base.eaves, profile: base.roofProfile, wallTop: wallTops[i], above });
+      const made = floorRoof(doc.levels[i], { pitched, pitch: base.roofPitch === undefined ? undefined : pitchRadians(base.roofPitch), ridge, eaves: base.eaves, profile: base.roofProfile, wallTop: wallTops[i], above, built: (x) => i < top && hasStoreyOver(doc.levels[i + 1], x) });
       roofs.push(...made.pieces);
       boxes.push(...made.boxes);
     }
@@ -321,5 +359,5 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
     }
   }
   const flatTop = base.roof && !base.cutaway && !pitched && top === n - 1 ? ROOF_SLAB + PARAPET : 0;
-  return { boxes, floors, ...(wells.length ? { wells } : {}), outside: g.outside, outline: g.outline, slabs: [], wallHeight: height, labels, externalWallIds, site: g.site, paving: g.paving, ...(g.things ? { things: g.things } : {}), ceilings, furniture, ...(roofs.length ? { roofs } : {}), ...(elementRoofs.length ? { elementRoofs } : {}), ...(base.roof && !base.cutaway && top === n - 1 ? { storeys: outlines.flatMap((outline, i) => (outline.length ? [{ outline, z0: doc.levels[i].elevation, z1: wallTops[i] }] : [])) } : {}), top: Math.max(elementTop, height + flatTop, roofTop(roofs), ...extensionParts(doc.levels[0]).map((x) => x.height)) };
+  return { boxes, floors, ...(wells.length ? { wells } : {}), outside: g.outside, outline: g.outline, slabs: [], wallHeight: height, labels, externalWallIds, site: g.site, paving: g.paving, ...(g.things ? { things: g.things } : {}), ceilings, furniture, ...(roofs.length ? { roofs } : {}), ...(elementRoofs.length ? { elementRoofs } : {}), ...(base.roof && !base.cutaway && top === n - 1 ? { storeys: outlines.flatMap((outline, i) => (outline.length ? [{ outline, z0: doc.levels[i].elevation, z1: wallTops[i] }] : [])) } : {}), top: Math.max(elementTop, height + flatTop, roofTop(roofs), ...doc.levels.slice(0, top + 1).flatMap((l) => extensionParts(l).map((x) => l.elevation + x.height))) };
 }

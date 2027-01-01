@@ -109,8 +109,10 @@ export interface NewExtension {
   offset: number;
   width?: number;
   depth?: number;
-  /** To the top of its walls; the floor's ceiling height by default. */
+  /** From its top storey's floor to the top of its walls; the floor's ceiling height by default. */
   height?: number;
+  /** How many storeys it has, up to as many as the house; one by default. */
+  storeys?: number;
   roof?: SectionRoof;
   finish?: WallFinish;
   finishColour?: WallColour;
@@ -118,7 +120,7 @@ export interface NewExtension {
   copyOf?: Id;
 }
 
-export type ExtensionChanges = Partial<Pick<NewExtension, "wallId" | "offset" | "width" | "depth" | "height" | "roof">>;
+export type ExtensionChanges = Partial<Pick<NewExtension, "wallId" | "offset" | "width" | "depth" | "height" | "storeys" | "roof">>;
 
 /** Room metadata edits. `null` clears an optional program field. */
 export interface RoomChanges {
