@@ -6,15 +6,14 @@ Deferred from the Drafted-parity engineering review (2026-10-09). The work in sc
 
 What a proper architectural app has inside that this one doesn't yet, in the order to build it (ADR 0040).
 
-1. **Mansions in any shape.** `grandPlanner.ts` only lays out rectangles. Give it wings: an L or U round a courtyard, or an outline someone drew. Effort L.
-2. **Double-height rooms and voids.** A galleried hall or living room open to the floor above. Needs a hole in a floor as data, not only for stairs. Effort M.
-3. **Ceiling height per room, and dropped or vaulted ceilings.** Today a floor has one height. Effort M.
-4. **Feature stairs and a lift.** Curved, winder and half-landing stairs; a lift through every floor. Generated houses only use one straight flight. Effort M.
-5. **Openings between rooms.** Wide cased openings, internal glass walls and sliding or folding doors inside. Effort S.
-6. **Walls at an angle, and curved ones.** All geometry is square to the grid. Effort XL.
-7. **Fitted joinery drawn to size.** Kitchen runs with chosen units, islands and wardrobes built wall to wall. Effort L.
-8. **Light to a basement.** Lightwells, or a garden dug down to it, so it can hold bedrooms. Effort M.
-9. **More than one basement, and more than three floors.** Effort S once the lift is there.
+1. **Double-height rooms and voids.** A galleried hall or living room open to the floor above. Needs a hole in a floor as data, not only for stairs. Effort M.
+2. **Ceiling height per room, and dropped or vaulted ceilings.** Today a floor has one height. Effort M.
+3. **Feature stairs and a lift.** Curved, winder and half-landing stairs; a lift through every floor. Generated houses only use one straight flight. Effort M.
+4. **Openings between rooms.** Wide cased openings, internal glass walls and sliding or folding doors inside. Effort S.
+5. **Walls at an angle, and curved ones.** All geometry is square to the grid. Effort XL.
+6. **Fitted joinery drawn to size.** Kitchen runs with chosen units, islands and wardrobes built wall to wall. Effort L.
+7. **Light to a basement.** Lightwells, or a garden dug down to it, so it can hold bedrooms. Effort M.
+8. **More than one basement, and more than three floors.** Effort S once the lift is there.
 
 ## Design workspace
 

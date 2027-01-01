@@ -9,7 +9,7 @@ import { edgeNormal, OPPOSITE_SIDE, outlineEdges } from "../geometry/outline";
 import { interiorPoint, intersection, overlapArea, pointInRing, polygonArea, rectToPolygon } from "../geometry/polygons";
 import { insideSpans } from "../geometry/stepped";
 import { dot, sub, type Rect } from "../geometry/vector";
-import { axialParam, pointOnAxis } from "../geometry/walls";
+import { axialParam, pointOnAxis, pointAtParam } from "../geometry/walls";
 import { DEFAULT_HOUSE, DOOR_PRESET, LIMITS } from "../plan/defaults";
 import type { Id, Level, Opening, PlanDocument, Point2, RoomType } from "../plan/types";
 import { floorFor, type WindowSize } from "./program";
@@ -31,6 +31,8 @@ export const WINDOW_WIDTH: Record<WindowSize, number> = { large: 2.4, standard: 
 export const GARDEN_DOOR = 1.6;
 /** In a glazed house, about how much outside wall each window has, m. */
 const GLAZED_BAY = 3.3;
+/** Wall a good window beside the garden doors takes, m. */
+const GLASS_BESIDE = 1.8;
 /** Rooms with glass down to the floor on the garden side. */
 const GLASS_WALLED = new Set<RoomType>(["living", "kitchen_dining", "dining", "pool"]);
 /** Clearance between a corner door and the end of its stretch of wall. */
@@ -358,9 +360,16 @@ export function emitLayout(shell: PlanDocument, plan: LayoutPlan, opts: EmitOpti
     }
     const outs = [...(outside.get(r) ?? [])].sort((p, q) => q.hi - q.lo - (p.hi - p.lo));
     let doorOut: Run | undefined;
+    let gardenDoor = 0;
     if (room.gardenDoor && !opts.upper) {
       const toGarden = outs.find((o) => o.facing === rear && o.hi - o.lo >= GARDEN_DOOR + 0.6);
-      if (toGarden && place("door", toGarden, GARDEN_DOOR, 0.6)) doorOut = toGarden;
+      // On the one wall a room of a glazed house has, too short for glass on both sides, the doors stand at an end.
+      const oneSided = opts.glazed && toGarden && toGarden.hi - toGarden.lo < GARDEN_DOOR + 2 * GLASS_BESIDE && !outs.some((o) => o !== toGarden && o.hi - o.lo >= GLASS_BESIDE);
+      const end = oneSided ? pointAlong(doc.levels[0], toGarden, toGarden.lo) : undefined;
+      if (toGarden && place("door", toGarden, GARDEN_DOOR, 0.6, "standard", end)) {
+        doorOut = toGarden;
+        gardenDoor = openingCount;
+      }
     }
     if (room.window === "none" || !outs.length) continue;
     if (opts.glazed && room.window !== "small" && outs[0].hi - outs[0].lo >= GLAZED_BAY) {
@@ -369,8 +378,9 @@ export function emitLayout(shell: PlanDocument, plan: LayoutPlan, opts: EmitOpti
       let lit = 0;
       for (const o of outs) {
         const glass = open && o.facing === rear;
-        // The garden doors stand in the middle of their wall, so windows go in what's left each side of them.
-        const clear = o === doorOut ? [{ ...o, hi: (o.lo + o.hi - GARDEN_DOOR) / 2 }, { ...o, lo: (o.lo + o.hi + GARDEN_DOOR) / 2 }] : [o];
+        // Windows go in what the garden doors leave each side of them.
+        const doors = o === doorOut ? spanOn(doc.levels[0], o, `${opts.prefix}-o${gardenDoor}`) : null;
+        const clear = doors ? [{ ...o, hi: doors[0] }, { ...o, lo: doors[1] }] : [o];
         for (const c of clear) {
           const long = c.hi - c.lo;
           const n = Math.max(1, Math.round(long / GLAZED_BAY));
@@ -462,6 +472,32 @@ export function fitOpening(level: Level, r: Run, kind: "door" | "window", width:
 }
 
 const midpoint = (r: Run): Point2 => (r.wallId ? r.inside : r.horizontal ? { x: (r.lo + r.hi) / 2, y: r.line } : { x: r.line, y: (r.lo + r.hi) / 2 });
+
+/** The wall a run is on, and what turns a place on the run into one along that wall. */
+function hostOf(level: Level, r: Run) {
+  const axes = deriveLevelGeometry(level).axes;
+  const mid = (r.lo + r.hi) / 2;
+  const axis = r.wallId ? axes.get(r.wallId) : [...axes.values()].find((a) => (a.orientation === "horizontal") === r.horizontal && pointOnAxis(a, r.horizontal ? { x: mid, y: r.line } : { x: r.line, y: mid }, 1e-6));
+  return axis && { axis, param: (t: number) => (r.wallId ? t : axialParam(axis, r.horizontal ? { x: t, y: r.line } : { x: r.line, y: t })) };
+}
+
+/** The point at a place on a run. */
+function pointAlong(level: Level, r: Run, t: number): Point2 | undefined {
+  if (!r.wallId) return r.horizontal ? { x: t, y: r.line } : { x: r.line, y: t };
+  const host = hostOf(level, r);
+  return host && pointAtParam(host.axis, t);
+}
+
+/** Where an opening stands on a run, from lower to higher. */
+function spanOn(level: Level, r: Run, openingId: string): [number, number] | null {
+  const opening = level.openings[openingId];
+  const host = opening && hostOf(level, r);
+  if (!host) return null;
+  const [s0, s1] = [host.param(r.lo), host.param(r.hi)];
+  const at = (s: number) => r.lo + ((s - s0) * (r.hi - r.lo)) / (s1 - s0);
+  const [a, b] = [at(opening.offset), at(opening.offset + opening.width)];
+  return [Math.min(a, b), Math.max(a, b)];
+}
 
 /** The point on the other side of a run from its `inside`. */
 function flip(r: Run): Point2 {
