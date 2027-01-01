@@ -364,6 +364,7 @@ export function CreateBar({ plan, picks }: { plan: PlanDocument | null; picks: R
           <Menu
             label="House shape"
             align="right"
+            side="above"
             className="studio-shape"
             testId="studio-shape"
             summary={

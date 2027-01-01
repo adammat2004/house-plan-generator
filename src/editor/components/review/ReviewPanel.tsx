@@ -139,7 +139,8 @@ function Review() {
           label="More downloads"
           testId="export-menu"
           className="export-menu"
-          align="right"
+          side="above"
+          fill
           summary={
             <span className="btn btn-secondary btn-block btn-md">
               More downloads <ChevronDownIcon width={16} height={16} />

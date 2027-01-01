@@ -52,6 +52,7 @@ function ProfileMenu() {
   return (
     <Menu
       label="Profile"
+      align="right"
       className="home-profile"
       summary={
         <span className="home-profile-chip">

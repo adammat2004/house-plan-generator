@@ -112,8 +112,7 @@
 
 .plan-menu .menu-panel {
   min-width: 300px;
-  max-height: 440px;
-  overflow-y: auto;
+  max-height: min(440px, var(--menu-room));
 }
 
 .plan-option {
@@ -3169,13 +3168,10 @@
 }
 
 .versions-menu .menu-panel {
-  display: flex;
-  flex-direction: column;
   gap: var(--space-3);
   width: 300px;
-  max-height: 60vh;
+  max-height: min(60vh, var(--menu-room));
   padding: var(--space-3);
-  overflow-y: auto;
 }
 
 .versions-menu .versions-list {
@@ -3876,11 +3872,4 @@ circle.plot-grab {
 
 .review-footer .export-menu > summary .btn {
   width: 100%;
-}
-
-.review-footer .export-menu .menu-panel {
-  top: auto;
-  right: 0;
-  bottom: calc(100% + var(--space-1));
-  left: 0;
 }

@@ -526,14 +526,52 @@ export function ReadoutRow({ label, value, testId }: { label: string; value: str
   );
 }
 
+/** Space between a menu and the window's edge. */
+const MENU_MARGIN = 8;
+
+/**
+ * Puts an open menu beside its button and wholly inside the window: on the other side
+ * when there's more room there, and scrolling inside itself when it's taller than that.
+ */
+function placeMenu(button: HTMLElement, panel: HTMLElement, side: MenuSide, align: "left" | "right", fill: boolean) {
+  const at = button.getBoundingClientRect();
+  const gap = side === "right" ? 16 : 6;
+  const { clientWidth: width, clientHeight: height } = document.documentElement;
+  const scrolled = panel.scrollTop;
+  panel.style.width = fill ? `${at.width}px` : "";
+  // Its full height first, to see whether that fits.
+  panel.style.setProperty("--menu-room", `${height - 2 * MENU_MARGIN}px`);
+  const tall = panel.offsetHeight;
+  let top = at.top;
+  let left = at.right + gap;
+  if (side !== "right") {
+    const above = at.top - gap - MENU_MARGIN;
+    const below = height - at.bottom - gap - MENU_MARGIN;
+    const up = side === "above" ? tall <= above || above >= below : tall > below && above > below;
+    const room = Math.max(up ? above : below, 0);
+    panel.style.setProperty("--menu-room", `${room}px`);
+    top = up ? at.top - gap - Math.min(tall, room) : at.bottom + gap;
+    left = align === "right" ? at.right - panel.offsetWidth : at.left;
+  }
+  const keepIn = (v: number, size: number, limit: number) => Math.max(MENU_MARGIN, Math.min(v, limit - size - MENU_MARGIN));
+  panel.style.top = `${keepIn(top, panel.offsetHeight, height)}px`;
+  panel.style.left = `${keepIn(left, panel.offsetWidth, width)}px`;
+  panel.scrollTop = scrolled;
+}
+
+export type MenuSide = "below" | "above" | "right";
+
 /**
  * Disclosure menu built on <details>: keyboard and screen-reader friendly,
  * closes on outside pointer down, Escape, or when an item is picked.
+ * The panel is a popover, drawn over the whole page, so no card or canvas it sits in can cut it off.
  */
 export function Menu({
   label,
   summary,
   align = "left",
+  side = "below",
+  fill = false,
   testId,
   className,
   role = "menu",
@@ -544,11 +582,41 @@ export function Menu({
   /** "group" for a panel that holds more than menu entries. */
   role?: "menu" | "group";
   align?: "left" | "right";
+  /** Where it opens, if there's room. */
+  side?: MenuSide;
+  /** As wide as its button. */
+  fill?: boolean;
   testId?: string;
   className?: string;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDetailsElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const panel = panelRef.current;
+    const button = ref.current?.querySelector("summary");
+    if (!open || !panel || !button) return;
+    panel.showPopover();
+    // Stays by its button: the panel the button is in can scroll or fill in above it, the window
+    // can change size, and so can the menu's own contents.
+    let placedFor = "";
+    let frame = 0;
+    const follow = () => {
+      const at = button.getBoundingClientRect();
+      const now = [at.left, at.top, at.width, at.height, window.innerWidth, window.innerHeight, panel.scrollWidth, panel.scrollHeight].join();
+      if (now !== placedFor) {
+        placeMenu(button, panel, side, align, fill);
+        placedFor = now;
+      }
+      frame = requestAnimationFrame(follow);
+    };
+    follow();
+    return () => {
+      cancelAnimationFrame(frame);
+      if (panel.isConnected) panel.hidePopover();
+    };
+  }, [open, side, align, fill]);
   useEffect(() => {
     const onPointer = (e: PointerEvent) => {
       if (ref.current?.open && !ref.current.contains(e.target as Node)) ref.current.open = false;
@@ -567,11 +635,11 @@ export function Menu({
     };
   }, []);
   return (
-    <details className={`menu${className ? ` ${className}` : ""}`} ref={ref}>
+    <details className={`menu${className ? ` ${className}` : ""}`} ref={ref} onToggle={(e) => e.target === e.currentTarget && setOpen(e.currentTarget.open)}>
       <summary aria-label={label} data-testid={testId}>
         {summary}
       </summary>
-      <div className={`menu-panel menu-${align}`} role={role} aria-label={role === "group" ? label : undefined}>
+      <div className="menu-panel" ref={panelRef} popover="manual" role={role} aria-label={role === "group" ? label : undefined}>
         {children}
       </div>
     </details>
