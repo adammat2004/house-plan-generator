@@ -153,7 +153,7 @@ export const EXTERIOR_PRESETS: Record<ExteriorPresetId, ExteriorPreset> = {
     blurb: "Pale stone under a steep mansard with dormers",
     style: "chateau",
     look: { exterior: "limestone", frames: "white", roof: "slate", roofForm: "hipped", roofProfile: "mansard", roofPitch: 30, doorColour: "navy", trim: "classical" },
-    parts: { windows: { style: "casement" }, porch: { style: "columns", roof: "flat", width: 3.6, depth: 1.8 }, chimneys: { sides: ["left", "right"], finish: "limestone" }, dormers: 3 },
+    parts: { windows: { style: "casement" }, porch: { style: "columns", roof: "flat", width: 2.6, depth: 1.8 }, chimneys: { sides: ["left", "right"], finish: "limestone" }, dormers: 3 },
   },
   southern_mansion: {
     id: "southern_mansion",
@@ -225,7 +225,7 @@ export const EXTERIOR_PRESETS: Record<ExteriorPresetId, ExteriorPreset> = {
     blurb: "Earth-coloured walls, arches, a flat roof",
     style: "moroccan",
     look: { exterior: "white_render", wallColour: "terracotta", frames: "bronze", roof: "tile", roofForm: "flat", roofPitch: 35, doorColour: "navy" },
-    parts: { windows: { style: "grid", shape: "arched" }, porch: { style: "columns", roof: "flat", width: 4, depth: 2 } },
+    parts: { windows: { style: "grid", shape: "arched" }, porch: { style: "columns", roof: "flat", width: 2.6, depth: 1.8 } },
   },
   prairie: {
     id: "prairie",
