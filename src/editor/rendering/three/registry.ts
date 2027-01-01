@@ -110,3 +110,13 @@ export function wallPointOnScreen(...args: Parameters<HouseViewer["wallPointOnSc
 export function handleOnScreen(...args: Parameters<HouseViewer["handleOnScreen"]>): ReturnType<HouseViewer["handleOnScreen"]> {
   return current?.handleOnScreen(...args) ?? null;
 }
+
+/** Which way the 3D view looks, in quarter turns anticlockwise from up the plan. */
+export function facing3d(): 0 | 1 | 2 | 3 {
+  return current?.facing() ?? 0;
+}
+
+/** Where on the page a click in the room stood in would land on this, for tests; null if it isn't in view. */
+export function insideOnScreen(...args: Parameters<HouseViewer["insideOnScreen"]>): ReturnType<HouseViewer["insideOnScreen"]> {
+  return current?.insideOnScreen(...args) ?? null;
+}

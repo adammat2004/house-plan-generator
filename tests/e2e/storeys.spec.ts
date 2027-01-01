@@ -51,6 +51,7 @@ test.describe("Houses of more than one floor", () => {
     await page.keyboard.press("Shift+Digit2");
     await expect(page.getByTestId("three-view").locator("canvas")).toBeVisible();
     await expect(page.getByTestId("three-view")).toHaveAttribute("aria-label", /^A two-storey house/);
+    await page.getByTestId("open-3d-panel").click();
     await page.getByTestId("present-tab-show").click();
     await page.getByTestId(`show-floors-${doc.levels[0].id}`).click();
     await page.getByTestId("display-roof").click();

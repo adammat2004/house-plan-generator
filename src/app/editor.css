@@ -3873,3 +3873,80 @@ circle.plot-grab {
 .review-footer .export-menu > summary .btn {
   width: 100%;
 }
+
+/* ── Inside a room: its panel, the bar over the view, and words by the pointer ── */
+.room-dressing .panel-tabs-wrap {
+  padding: 0 var(--space-5);
+}
+
+.room-dressing .card-header {
+  justify-content: flex-start;
+}
+
+.room-dressing [data-part] {
+  scroll-margin-top: var(--space-4);
+}
+
+.choose-piece {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.room-bar-menu > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.room-bar-menu > summary:hover {
+  background: var(--surface-3);
+}
+
+.room-row {
+  display: flex;
+  align-items: center;
+}
+
+.room-row .icon-btn {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  color: var(--ink-3);
+}
+
+.room-row .icon-btn:hover {
+  color: var(--accent-ink);
+}
+
+.three-hint {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  padding: 5px 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  box-shadow: var(--shadow-3);
+  color: var(--ink);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.three-hint[hidden] {
+  display: none;
+}
+
+/* On narrow screens the bar over the view goes along the bottom, so the dock stands above it. */
+@media (max-width: 1023px) {
+  .canvas-area:has(.three-chrome > .three-bar) .bottom-centre {
+    bottom: calc(var(--space-3) + 52px);
+  }
+}

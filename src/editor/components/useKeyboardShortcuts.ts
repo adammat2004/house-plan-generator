@@ -7,7 +7,9 @@ import { toolController } from "../tools/instance";
 import { PLACES } from "../state/steps";
 import type { ToolId } from "../state/stores";
 import { turn } from "@/domain/furniture/geometry";
-import { inRefine } from "../state/stores";
+import { inRefine, insideOf } from "../state/stores";
+import { facing3d } from "../rendering/three/registry";
+import { stepBack } from "./workspace/inside";
 import { selectionBounds } from "../viewport/anchor";
 import { drawStore, setDrawing, setSketch } from "./workspace/drawOnHouse";
 import { placingStore, stopPlacing } from "./workspace/placing";
@@ -91,7 +93,9 @@ export function useKeyboardShortcuts() {
       }
       if (edits && ARROWS[e.key] && furnitureId && !toolController.isGestureActive()) {
         e.preventDefault();
-        const [dx, dy] = ARROWS[e.key];
+        let [dx, dy] = ARROWS[e.key];
+        // Standing in the room, the arrows go by the way you look.
+        if (insideOf(editorStores.session.getState())) for (let i = facing3d(); i > 0; i--) [dx, dy] = [-dy, dx];
         const step = e.shiftKey ? NUDGE * 10 : NUDGE;
         editor.nudgeFurniture(furnitureId, dx * step, dy * step);
         return;
@@ -136,6 +140,10 @@ export function useKeyboardShortcuts() {
           else editor.select(null);
           return;
         }
+        if (insideOf(editorStores.session.getState())) {
+          stepBack();
+          return;
+        }
         // Comparing plans: back to the plan.
         if (editorStores.session.getState().designView === "compare") {
           editor.setDesignView("plan");
@@ -156,6 +164,8 @@ export function useKeyboardShortcuts() {
         deleteSelection();
         return;
       }
+      // In a room the letters are for stepping about, and the floors stay as they are.
+      if (insideOf(editorStores.session.getState()) && (TOOL_KEYS[key] || e.key === "PageUp" || e.key === "PageDown")) return;
       if (edits && TOOL_KEYS[key] && !e.repeat) {
         // Stairs need a floor to go up to.
         if (TOOL_KEYS[key] === "stairs" && floorsOf(editor.current()).length < 2) return;

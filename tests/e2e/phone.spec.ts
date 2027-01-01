@@ -122,3 +122,28 @@ test("Exterior shows the house, with its settings folded into a sheet", async ({
   await page.getByTestId("exterior-sheet-toggle").tap();
   await expect.poll(height).toBeLessThan(100);
 });
+
+test("looks round a room in 3D, goes to another and comes back out", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("start-rooms").tap();
+  await openRoomPicker(page);
+  await page.getByTestId("generate-layouts").tap();
+  await expect(page.getByTestId("concept-board").locator(".layout-card:not(.is-loading)")).toHaveCount(5);
+  await page.getByTestId("mode-interior").tap();
+  await page.getByTestId("view-3d").tap();
+  await page.evaluate(() => window.__floorPlanEditor!.furniture3d());
+  const view = (await page.getByTestId("three-view").boundingBox())!;
+  await expect(async () => {
+    await page.touchscreen.tap(view.x + view.width * 0.4, view.y + view.height * 0.45);
+    await expect(page.getByTestId("leave-room")).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 30_000 });
+  const room = () => page.evaluate(() => (window.__floorPlanEditor!.getSession() as { view3d: { interiorRoomId: string } }).view3d.interiorRoomId);
+  const first = await room();
+  // There to look at, not to change.
+  await expect(page.getByTestId("room-dressing")).toHaveCount(0);
+  await page.getByTestId("room-bar-rooms").tap();
+  await page.getByTestId("room-bar-room").nth(2).tap();
+  expect(await room()).not.toBe(first);
+  await page.getByTestId("leave-room").tap();
+  await expect(page.getByTestId("leave-room")).toHaveCount(0);
+});

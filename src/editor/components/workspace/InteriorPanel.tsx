@@ -3,14 +3,15 @@
 import { roomBounds } from "@/domain/design/analysis";
 import { floorIndex, floorLabel, floorsOf, levelOf } from "@/domain/plan/levels";
 import type { PlanDocument } from "@/domain/plan/types";
-import { Button } from "@/components/ui/controls";
-import { SofaIcon } from "@/components/ui/icons";
+import { Button, IconButton } from "@/components/ui/controls";
+import { SofaIcon, WalkIcon } from "@/components/ui/icons";
 import { useAreaText } from "@/components/units";
 import { roomRegion } from "@/domain/design/analysis";
 import { editor, useDocumentState, useSessionState } from "../../state/editor";
+import { only3d } from "../../state/stores";
+import { enterRoom } from "./inside";
 import { RoomPhotoButton } from "../assistant/RoomPhotoButton";
 import { toolController } from "../../tools/instance";
-import { MATERIAL_LABEL } from "../inspector/RoomInspector";
 
 /** Picks a room and brings it into view, on its own floor. */
 function pickRoom(plan: PlanDocument, roomId: string) {
@@ -31,12 +32,13 @@ export function InteriorPanel() {
   const shown = useSessionState((s) => s.mode === "interior" && !s.selection);
   const plan = useDocumentState((s) => s.history.present);
   const readOnly = useSessionState((s) => s.readOnly);
+  const over3d = useSessionState(only3d);
   const areaText = useAreaText();
   if (!shown) return null;
   return (
     <aside className="interior-panel floating" aria-label="Rooms" data-testid="interior-panel">
       <h2 className="panel-title">Inside your house</h2>
-      <p className="field-hint">Pick a room to choose its style, paint, floor and furniture.</p>
+      <p className="field-hint">{over3d ? "Click a room to step inside and design it." : "Pick a room to choose its style, paint, floor and furniture, or step inside it."}</p>
       {floorsOf(plan).map((level, _, floors) => (
         <section key={level.id} className="interior-floor">
           {floors.length > 1 && <h3 className="tree-floor">{floorLabel(plan, floorIndex(plan, level.id) ?? 0)}</h3>}
@@ -44,14 +46,18 @@ export function InteriorPanel() {
             {Object.values(level.rooms).map((room) => {
               const region = roomRegion(level, room.id);
               return (
-                <li key={room.id}>
-                  <button type="button" className="tree-row" onClick={() => pickRoom(plan, room.id)} data-testid="interior-room">
+                <li key={room.id} className="room-row">
+                  <button type="button" className="tree-row" onClick={() => (over3d ? enterRoom(room.id) : pickRoom(plan, room.id))} data-testid="interior-room">
                     <span>{room.name}</span>
                     <span className="tree-meta">
-                      {room.floorMaterial ? `${MATERIAL_LABEL[room.floorMaterial]} · ` : ""}
                       {region ? areaText(region.clearArea, 0) : ""}
                     </span>
                   </button>
+                  {!over3d && (
+                  <IconButton label={`Step inside ${room.name}`} tooltipSide="left" onClick={() => enterRoom(room.id)} data-testid="interior-step-inside">
+                    <WalkIcon width={18} height={18} />
+                  </IconButton>
+                  )}
                 </li>
               );
             })}

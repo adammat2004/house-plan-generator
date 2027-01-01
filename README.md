@@ -92,6 +92,7 @@ Workspaces:
 
 - **Structure (1)** edits the shell: walls, doors and windows.
 - **Rooms (2)** picks the rooms (see *Start from rooms* below).
+- **Stepping inside a room:** in Inside's 3D view, click a room to stand in it (or double click it on the plan). Drag to look around; change its style, paint, floor and furniture from the panel, or click a wall, the floor or a piece. Click a door to go through it, and Esc to step back out. See ADR 0045.
 - **Design (3)** works with whole rooms and their furniture. Clicks select rooms or furniture, and rooms are tinted by type. Inside walls, doors and windows can be dragged here too; the outline stays in Structure. A selected room offers *Redesign this room* and suggestions such as *Add storage*, *Add kitchen island* or *Add an ensuite*. These come back as options to apply.
 - **3D (4)** shows the house, with its furniture, in 3D.
 

@@ -218,7 +218,7 @@ export function openMode(mode: Mode) {
     if (s.selection?.kind === "wall") editor.select(null);
     setPresentTab("3d");
     // In 3D the rooms are looked into from above, so the roof is off.
-    editor.setView3d({ panelOpen: !s.view3d.split, camera: "orbit", cameraKey: s.view3d.cameraKey + 1, display: { ...s.view3d.display, roof: false } });
+    editor.setView3d({ panelOpen: false, camera: "orbit", cameraKey: s.view3d.cameraKey + 1, display: { ...s.view3d.display, roof: false } });
     editor.setShow3d(false);
     editor.setView("furnished", true);
     editor.setTool("select");

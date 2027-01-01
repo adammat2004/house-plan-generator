@@ -26,6 +26,7 @@ test.describe("House shapes", () => {
 
     await page.keyboard.press("Shift+Digit2");
     await expect(page.getByTestId("three-view").locator("canvas")).toBeVisible();
+    await page.getByTestId("open-3d-panel").click();
     await page.getByTestId("present-tab-show").click();
     await page.getByTestId("display-roof").click();
     await page.waitForTimeout(500);

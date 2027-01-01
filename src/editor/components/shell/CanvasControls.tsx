@@ -3,9 +3,10 @@
 import { IconButton } from "@/components/ui/controls";
 import { FitIcon, MinusIcon, PlusIcon, RedoIcon, UndoIcon } from "@/components/ui/icons";
 import { editor, editorStores, useDocumentState, useSessionState } from "../../state/editor";
-import { only3d } from "../../state/stores";
+import { insideOf, only3d } from "../../state/stores";
 import { toolController } from "../../tools/instance";
 import { aim } from "../present/actions";
+import { RoomDock } from "../workspace/RoomDressing";
 
 /** Turns the grid or snapping on or off (from the tool rail's More menu). */
 export const toggleSetting = (key: "snapEnabled" | "gridVisible") =>
@@ -40,9 +41,12 @@ export function UndoRedo({ outside = false }: { outside?: boolean }) {
 /** The pill under the plan: zoom and fit (or, over the 3D view, putting the camera back). */
 export function CanvasDock() {
   const covered = useSessionState(only3d);
+  const roomId = useSessionState(insideOf);
   return (
     <div className="canvas-dock floating" role="toolbar" aria-label={covered ? "3D view" : "Plan view"}>
-      {covered ? (
+      {roomId ? (
+        <RoomDock roomId={roomId} />
+      ) : covered ? (
         <button type="button" className="btn btn-ghost dock-fit" onClick={() => aim("orbit")} data-testid="three-reset">
           <FitIcon width={18} height={18} /> Reset view
         </button>

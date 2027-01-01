@@ -23,6 +23,7 @@ import type { GroundChanges } from "@/domain/commands";
 import { buildInteriors, roomAround, type RoomInterior } from "./interiorModel";
 import { clearGlass, InteriorLook, lightGarden, sealWalls } from "./interiorLook";
 import { buildInteriorScene, shutDoorsOf } from "./interiorScene";
+import { InsideRoom, type InsideHandlers, type InsideState, type InsideThing } from "./insideRoom";
 import { ExtensionOverlay, GRIP_AT } from "./extensionOverlay";
 import { roofAt } from "./exteriorElements";
 import { roofTop } from "./roofModel";
@@ -74,6 +75,10 @@ export interface ViewerState {
   drawing?: boolean;
   /** In Exterior: something new is waiting to be put down. These walls can take it, and are lit up; a click says where. */
   placing?: { walls: readonly Id[] } | null;
+  /** In Inside: the room being stood in and worked on. */
+  inside?: InsideState | null;
+  /** In Inside: a click on a room, seen from outside, goes into it. */
+  stepIn?: boolean;
   /** Why the extension being pulled can't go further, in words; the plan shows the last place it could. */
   problem?: string | null;
 }
@@ -136,6 +141,8 @@ export interface ViewerHandlers {
   placeAt?(clientX: number, clientY: number): void;
   /** A rectangle was marked out on a wall while drawing. */
   drawn?(sketch: Sketch): void;
+  /** What's done to a room while standing in it. */
+  inside?: InsideHandlers;
 }
 
 /** A door or window being dragged along the walls of its floor, or up and down. */
@@ -243,6 +250,9 @@ export class HouseViewer {
   private readonly targetMaterial = new THREE.MeshBasicMaterial({ color: OK_COLOUR, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide });
   /** A pale edge round each, so they stand out from a wall of any colour. */
   private readonly targetEdge = new THREE.LineBasicMaterial({ color: "#ffffff" });
+  private readonly inside: InsideRoom;
+  /** The room a click would step into, while the pointer is over it. */
+  private over: Id | null = null;
   /** The camera on its way round to somewhere, and what to do once it's there. */
   private glide: { from: THREE.Spherical; to: THREE.Spherical; at: THREE.Vector3; target: THREE.Vector3; start: number } | null = null;
   private readonly ghost = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: OK_COLOUR, transparent: true, opacity: 0.35, depthWrite: false }));
@@ -296,6 +306,23 @@ export class HouseViewer {
     });
     this.overlay.group.userData.noOcclusion = true;
     this.scene.add(this.overlay.group);
+    this.inside = new InsideRoom(
+      {
+        camera: this.camera,
+        target: this.controls.target,
+        scene: this.scene,
+        house: () => this.house,
+        container,
+        canvas: this.renderer.domElement,
+        rayAt: (x, y) => this.rayAt(x, y),
+        rooms: () => this.rooms,
+        plan: () => this.state?.plan ?? null,
+        hold: (held) => void (this.controls.enabled = !held),
+        covered: () => this.insets.right,
+        redraw: () => void (this.held.frames = 0),
+      },
+      handlers.inside ?? { pickFurniture() {}, touch() {}, enter() {}, move: () => false, add() {} },
+    );
 
     const el = this.renderer.domElement;
     // Capturing, so a grabbed porch stops the orbit before the controls start it.
@@ -331,6 +358,10 @@ export class HouseViewer {
       this.showTrees();
     }
     this.held.frames = 0;
+    this.inside.update(state.inside ?? null, rebuilt);
+    // A change to the walls can leave the camera in one, or in the room next door: it goes back to where the room is seen best.
+    if (rebuilt && prev && state.inside && this.mode === "interior" && this.standingIn(state.inside.roomId) === false) this.setCamera("interior", state.inside.roomId);
+    if (!state.stepIn) this.pointAt(null);
     if (prev?.problem !== state.problem) this.overlay.problem(state.problem ?? null);
     if (this.extensionDrag && !(state.editParts && (state.selectedPart?.kind === "extension" || state.selectedPart?.kind === "ground"))) this.endExtensionDrag(false);
     if (!state.editParts && this.partDrag) this.cancelPartDrag();
@@ -408,6 +439,7 @@ export class HouseViewer {
           if (this.model !== model || this.disposed) return;
           this.rebuild();
           this.highlight();
+          this.inside.update(this.state?.inside ?? null, true);
         });
   }
 
@@ -559,7 +591,7 @@ export class HouseViewer {
     for (const mesh of this.floors) {
       const material = mesh.material as THREE.MeshStandardMaterial;
       // Standing in it there's no telling it apart to do, and the tint would spoil its floor.
-      const selected = mesh.userData.roomId === id && this.mode !== "interior" && this.mode !== "walk";
+      const selected = (mesh.userData.roomId === id || mesh.userData.roomId === this.over) && this.mode !== "interior" && this.mode !== "walk";
       material.emissive.set(selected ? COLOR.accent : "#000000");
       material.emissiveIntensity = selected ? 0.35 : 0;
     }
@@ -733,8 +765,12 @@ export class HouseViewer {
   }
 
   setCamera(mode: CameraMode, roomId?: Id | null) {
+    // Going through a door, or in or out of a room, the new view comes up out of the dark.
+    if ((mode === "interior" || this.mode === "interior") && this.state?.inside !== undefined && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) this.renderer.domElement.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: "ease-out" });
     this.mode = mode;
     this.glide = null;
+    this.keys.clear();
+    this.pointAt(null);
     // Wider lens inside, as a person would see the room.
     const { fov, ...pose } = this.pose(mode === "pan" ? "orbit" : mode, roomId);
     const { position, target } = mode === "interior" || mode === "walk" ? pose : this.clearOfBars(pose);
@@ -765,6 +801,8 @@ export class HouseViewer {
       this.walk = { yaw: Math.atan2(-d.x, -d.z), pitch: -0.05 };
       this.renderer.domElement.focus();
     }
+    // The keys step about the room, so they go to it.
+    if (inside && this.state?.inside) this.renderer.domElement.focus({ preventScroll: true });
     this.controls.update();
     this.revealing = mode !== "walk" && !inside;
     if (this.state) {
@@ -856,6 +894,10 @@ export class HouseViewer {
     this.down = { x: e.clientX, y: e.clientY, id: e.pointerId };
     this.glide = null;
     if (this.state?.placing) return;
+    if (this.inside.active) {
+      this.inside.down(e);
+      return;
+    }
     if (this.mode === "walk") this.renderer.domElement.setPointerCapture(e.pointerId);
     else if (this.state?.editParts && e.button === 0 && !this.partDrag && !this.openingDrag && !this.extensionDrag) {
       if (this.state.drawing) this.startSketch(e);
@@ -864,6 +906,11 @@ export class HouseViewer {
   };
 
   private pointerMove = (e: PointerEvent) => {
+    if (this.inside.active) return this.inside.move(e);
+    if (this.state?.stepIn && this.mode !== "walk") {
+      const over = e.buttons === 0 && e.pointerType !== "touch" ? (this.rayAt(e.clientX, e.clientY).intersectObjects(this.floors, false)[0]?.object.userData.roomId as Id | undefined) : undefined;
+      return this.pointAt(over ?? null, e);
+    }
     if (this.extensionDrag?.start.id === e.pointerId) return this.pullExtension(e);
     const sketch = this.sketch;
     if (sketch && sketch.start.id === e.pointerId) {
@@ -911,6 +958,10 @@ export class HouseViewer {
   private pointerUp = (e: PointerEvent) => {
     const d = this.down;
     this.down = null;
+    if (this.inside.active) {
+      if (!this.inside.up(e) && d && e.button === 0 && Math.hypot(e.clientX - d.x, e.clientY - d.y) <= 4) this.inside.click(e);
+      return;
+    }
     const pulled = this.extensionDrag;
     if (pulled?.start.id === e.pointerId) {
       this.endExtensionDrag(true);
@@ -986,12 +1037,45 @@ export class HouseViewer {
     return over?.wing.wallId ?? null;
   }
 
+  /** Lights up the room a click would step into, and says so. */
+  private pointAt(roomId: Id | null, e?: PointerEvent) {
+    const name = roomId && this.state ? levelOf(this.state.plan, roomId)?.rooms[roomId]?.name : undefined;
+    if (roomId || this.over) this.inside.say(name ? `Step inside ${name}` : null, e);
+    if (roomId === this.over) return;
+    this.over = roomId;
+    this.renderer.domElement.style.cursor = roomId ? "pointer" : "";
+    this.highlight();
+    this.held.frames = 0;
+  }
+
+  /** Whether the camera stands in this room; undefined when the room isn't in the house shown. */
+  private standingIn(roomId: Id): boolean | undefined {
+    if (!this.rooms.some((r) => r.roomId === roomId)) return undefined;
+    const p = this.camera.position;
+    return roomAround(this.rooms, { x: p.x, y: -p.z }, p.y)?.roomId === roomId;
+  }
+
+  /** A point on the page where a click in a room would land on this, for tests. */
+  insideOnScreen(thing: InsideThing) {
+    this.camera.updateMatrixWorld();
+    return this.inside.onScreen(thing);
+  }
+
+  /** Which way the view looks, in quarter turns anticlockwise from up the plan. */
+  facing(): 0 | 1 | 2 | 3 {
+    const way = this.controls.target.clone().sub(this.camera.position);
+    return THREE.MathUtils.euclideanModulo(Math.round(Math.atan2(-way.x, -way.z) / (Math.PI / 2)), 4) as 0 | 1 | 2 | 3;
+  }
+
   private pointerLeave = () => {
+    if (this.inside.active && !this.inside.dragging) this.inside.leave();
+    this.pointAt(null);
     if (this.state?.placing) this.endPreview();
   };
 
   private pointerCancel = () => {
     this.down = null;
+    this.inside.letGo();
     if (this.extensionDrag) this.endExtensionDrag(false);
     if (this.partDrag) this.cancelPartDrag();
     if (this.openingDrag) this.cancelOpeningDrag();
@@ -1721,8 +1805,10 @@ export class HouseViewer {
   };
 
   private keyDown = (e: KeyboardEvent) => {
-    if (this.mode !== "walk") return;
+    if ((this.mode !== "walk" && !this.inside.active) || e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key.toLowerCase();
+    // With a piece of furniture picked, the arrows nudge that.
+    if (this.state?.inside?.furnitureId && k.startsWith("arrow")) return;
     if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) {
       e.preventDefault();
       e.stopPropagation();
@@ -1753,6 +1839,7 @@ export class HouseViewer {
       p.y = EYE;
       this.camera.rotation.set(this.walk.pitch, this.walk.yaw, 0, "YXZ");
     } else {
+      if (this.inside.active) this.inside.step(this.keys, dt);
       this.stepGlide(now);
       this.controls.update();
     }
@@ -1812,6 +1899,7 @@ export class HouseViewer {
     // Handles and measurements are for editing, not for the picture.
     const { visible } = this.overlay.group;
     this.targets.visible = false;
+    this.inside.hide(true);
     const trees = visible ? this.house.children.filter((o) => o.userData.tree && !o.visible) : [];
     this.overlay.group.visible = false;
     for (const t of trees) t.visible = true;
@@ -1821,6 +1909,7 @@ export class HouseViewer {
     for (const t of trees) t.visible = false;
     this.overlay.group.visible = visible;
     this.targets.visible = true;
+    this.inside.hide(false);
     return this.renderer.domElement.toDataURL("image/png");
   }
 
@@ -1856,6 +1945,7 @@ export class HouseViewer {
     this.controls.dispose();
     window.removeEventListener("keydown", this.escapeDrag, true);
     this.overlay.dispose();
+    this.inside.dispose();
     this.outline.dispose();
     this.targets.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
     this.targetMaterial.dispose();
