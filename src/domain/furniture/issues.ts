@@ -1,8 +1,10 @@
 import { roomAtPoint } from "../design/analysis";
 import { NO_KEEP_OUT, type KeepOut } from "../geometry/stairs";
 import type { Furniture, Id, Level } from "../plan/types";
+import { mountOf, takesRoom } from "./catalog";
 import { furnitureRect, rectOverlapArea } from "./geometry";
 import { rectInRoom, roomContext, type RoomContext } from "./layout";
+import { heights } from "./mounts";
 
 /**
  * Problems with where furniture stands. Furniture never blocks an edit, so
@@ -46,11 +48,19 @@ function problemOf(level: Level, item: Furniture, all: Furniture[], context: (ro
   const ctx = roomId ? context(roomId) : null;
   if (!ctx) return "outside";
   const body = furnitureRect(item);
+  const mount = mountOf(item.kind);
+  // A lamp on a table goes where the table does.
+  if (mount === "top") return null;
   if (!rectInRoom(ctx, body)) return "wall";
-  if ([...keepOut.bodies, ...keepOut.zones].some((r) => rectOverlapArea(body, r) > 0.005)) return "stairs";
+  if (mount === "ceiling" || mount === "rug") return null;
+  if (mount === "floor" && [...keepOut.bodies, ...keepOut.zones].some((r) => rectOverlapArea(body, r) > 0.005)) return "stairs";
   // Free-standing pieces (a car, a plant) don't count as blocking a door they stand beside.
   if (ctx.doorZones.some((z) => rectOverlapArea(body, z) > 0.01)) return "door";
+  const [z0, z1] = heights(item);
   for (const other of all) {
+    if (mountOf(other.kind) !== mount && !(takesRoom(other.kind) && mount === "wall")) continue;
+    const [a, b] = heights(other);
+    if (mount === "wall" && (a >= z1 || b <= z0)) continue;
     if (other.id !== item.id && rectOverlapArea(body, furnitureRect(other)) > 0.005) return "overlap";
   }
   return null;

@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { applyCommand, type PlanCommand, type RoomChanges } from "../commands";
 import { roomAtPoint, roomWalls, type Side, SIDE_NORMAL } from "../design/analysis";
-import { COLOURED_PART, FURNITURE_CATALOG, hasWorktop } from "../furniture/catalog";
+import { COLOURED_PART, FURNITURE_CATALOG, hasWorktop, mountOf } from "../furniture/catalog";
+import { mountedSpot } from "../furniture/mounted";
 import { furnitureRect, rectOverlapArea, rotationFacing, clearanceRect } from "../furniture/geometry";
-import { furnitureInRoom, rectInRoom, roomContext, type Placement, type RoomContext } from "../furniture/layout";
+import { furnitureInRoom, rectInRoom, roomContext, type Placement, type RoomContext, occupy } from "../furniture/layout";
 import { deriveLevelGeometry } from "../geometry/derive";
 import { roundToPrecision } from "../geometry/numeric";
 import { levelKeepOut } from "../geometry/stairs";
@@ -59,7 +60,7 @@ export const roomPhotoSchema = z.object({
       }),
     )
     .describe("Every piece you can see that the app has, biggest first, one entry each."),
-  notMatched: z.array(z.string()).describe("What defines the room but has no field here (a corner sofa, bar stools, a fireplace, open shelves, wallpaper), as short plain phrases; at most six. Leave out rugs, curtains, pictures, vases, lights, splashbacks and extractor hoods, which the app adds itself, and doors, which stay as they are."),
+  notMatched: z.array(z.string()).describe("What defines the room but has no field here (a corner sofa, a fireplace, wallpaper), as short plain phrases; at most six. Leave out curtains, splashbacks and extractor hoods, which the app adds itself, and doors, which stay as they are."),
 });
 
 export type RoomPhotoReading = z.infer<typeof roomPhotoSchema>;
@@ -249,6 +250,7 @@ function layOut(ctx: RoomContext, reading: RoomPhotoReading, t: Turned): Layout 
   const area = (p: PhotoPiece) => Math.max(finite(p.widthM, 0), FURNITURE_CATALOG[p.kind].width) * FURNITURE_CATALOG[p.kind].depth;
   // What stands against a wall goes first, biggest first; what's out on the floor is then placed by it.
   const order = reading.furniture
+    .filter((p) => mountOf(p.kind) === "floor")
     .slice(0, MAX_PIECES)
     .map((piece, index) => sizes(piece, index, reading, b, t))
     .sort((p, q) => Number(!p.piece.against) - Number(!q.piece.against) || area(q.piece) - area(p.piece) || p.index - q.index);
@@ -433,6 +435,20 @@ export function buildRoomFromPhoto(document: PlanDocument, roomId: Id, reading: 
     }),
   );
   const inside = add.filter((f) => roomAtPoint(here(), f.position) === roomId);
+  // Rugs, lamps, pictures and the like then go with what's there, whatever way round it ended up.
+  const dressed = context();
+  if (dressed) {
+    for (const f of inside) occupy(dressed, f);
+    for (const piece of reading.furniture.slice(0, MAX_PIECES).filter((p) => mountOf(p.kind) !== "floor")) {
+      const spot = mountedSpot(dressed, inside, piece.kind);
+      if (!spot) {
+        missing.push(piece);
+        continue;
+      }
+      occupy(dressed, spot);
+      inside.push({ ...spot, id: `${idPrefix}m${inside.length}` });
+    }
+  }
   const remove = furnitureInRoom(here(), roomId).map((f) => f.id);
   const failed = run({ type: "replaceFurniture", levelId: level.id, remove, add: inside });
   if (failed) return { ok: false, message: failed };

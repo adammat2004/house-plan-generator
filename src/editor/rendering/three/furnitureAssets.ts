@@ -4,11 +4,11 @@ import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.j
 import type { Furniture } from "@/domain/plan/types";
 import { styleOfItem, type StyleArg, type StyleOf } from "@/domain/interior/itemStyles";
 import type { InteriorStyle } from "@/domain/project/schema";
-import { assetForItem, assetScale, type FurnitureAsset } from "../assets/manifest";
+import { assetCount, assetForItem, assetScale, type FurnitureAsset } from "../assets/manifest";
 import { COLOURED_PART } from "@/domain/furniture/catalog";
 import { FURNITURE_COLOUR_SWATCH } from "@/domain/interior/furnitureColours";
 import type { FurniturePlacement } from "./houseModel";
-import { recoloured } from "./recolour";
+import { covered, recoloured } from "./recolour";
 
 /**
  * Furniture models from the asset library (ADR 0012), loaded once and
@@ -44,6 +44,7 @@ function markShared(root: THREE.Object3D) {
 
 /** Puts right what a model came with: the bath's wood finish runs down inside it, and the bedside table has a bare patch by its drawer. */
 function tidy(asset: FurnitureAsset, root: THREE.Object3D) {
+  if (asset.design && asset.design !== "bedside-original") return;
   if (asset.kind !== "bath" && asset.kind !== "bedside_table") return;
   root.updateMatrixWorld(true);
   root.traverse((o) => {
@@ -159,12 +160,24 @@ export const furnitureModels: FurnitureModels = {
     const part = item.colour && COLOURED_PART[item.kind];
     if (item.colour && part) {
       const { shade } = FURNITURE_COLOUR_SWATCH[item.colour];
-      copy.traverse((o) => {
-        if (o instanceof THREE.Mesh) o.material = Array.isArray(o.material) ? o.material.map((m) => recoloured(m, shade, part)) : recoloured(o.material, shade, part);
-      });
+      const parts = new Set<string>();
+      const each = (fn: (mesh: THREE.Mesh) => void) => copy.traverse((o) => o instanceof THREE.Mesh && fn(o));
+      each((o) => [o.material].flat().forEach((m) => m.userData.part && parts.add(m.userData.part)));
+      const paint = (m: THREE.Material) => {
+        if (!m.userData.part) return recoloured(m, shade, part);
+        // A scanned piece has one picture for all of it, in which wood and cloth have to be told apart.
+        if (m.userData.painted) return recoloured(m, shade, m.userData.part === part || part === "fronts" ? "body" : part);
+        return covered(m, part, parts) ? recoloured(m, shade, "body") : m;
+      };
+      each((o) => (o.material = Array.isArray(o.material) ? o.material.map(paint) : paint(o.material)));
     }
     const holder = new THREE.Group();
-    holder.add(copy);
+    const count = assetCount(item, asset);
+    for (let i = 0; i < count; i++) {
+      const unit = i ? copy.clone(true) : copy;
+      unit.position.x += (i - (count - 1) / 2) * asset.catalog[0];
+      holder.add(unit);
+    }
     const [sx, sy, sz] = assetScale(item, asset);
     holder.scale.set(sx, sy, sz);
     holder.rotation.y = (item.rotation * Math.PI) / 180;

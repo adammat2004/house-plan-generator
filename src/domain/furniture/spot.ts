@@ -1,8 +1,9 @@
 import type { EnvelopeSide } from "../geometry/envelope";
 import type { Furniture, FurnitureKind, FurnitureRotation } from "../plan/types";
-import { FURNITURE_CATALOG } from "./catalog";
-import { backDirection } from "./geometry";
-import { best, freeSpots, wallSpots, type Placement, type RoomContext } from "./layout";
+import { FURNITURE_CATALOG, mountOf } from "./catalog";
+import { backDirection, toPlan } from "./geometry";
+import { best, fits, freeSpots, wallSpots, type Placement, type RoomContext, type SizeOverride } from "./layout";
+import { mountedSpot } from "./mounted";
 
 /** Where one more piece goes in a room that already holds others: by what it goes with, facing what it looks at. */
 
@@ -14,8 +15,19 @@ const NEAR: Partial<Record<FurnitureKind, FurnitureKind[]>> = {
   fridge: ["kitchen_run"],
   worktop: ["kitchen_run", "washing_machine"],
   kitchen_island: ["kitchen_run"],
-  sideboard: ["dining_set_6", "dining_set_4"],
+  sideboard: ["dining_set_8", "dining_set_6", "dining_set_round", "dining_set_4"],
+  side_table: ["sofa_3", "sofa_2", "armchair", "daybed"],
+  floor_lamp: ["sofa_3", "sofa_2", "armchair", "daybed", "desk"],
+  ottoman: ["armchair", "sofa_3", "sofa_2"],
+  basket: ["sofa_3", "sofa_2", "armchair", "bed_king", "bed_double"],
+  cooker: ["kitchen_run"],
+  bar_stool: ["kitchen_island"],
+  dining_chair: ["dining_table"],
+  bench: ["dining_table", "bed_king", "bed_double"],
+  cot: ["bed_king", "bed_double"],
 };
+/** Pieces that stand at the end of what they go with, level with its back. */
+const BESIDE: ReadonlySet<FurnitureKind> = new Set(["side_table", "floor_lamp", "basket"]);
 /** What a piece looks across at. */
 const FACING: Partial<Record<FurnitureKind, FurnitureKind[]>> = { sofa_3: ["tv_unit"], sofa_2: ["tv_unit", "sofa_3"], tv_unit: ["sofa_3", "sofa_2"] };
 /** Pieces usually against a wall that also stand well in the middle of a large room. */
@@ -33,12 +45,28 @@ export interface Wish {
   /** The way its front looks. */
   facing?: EnvelopeSide;
   width?: number;
+  /** Its exact size, for a design with one of its own. */
+  size?: SizeOverride;
   /** Pieces to keep well clear of. */
   awayFrom?: Furniture[];
 }
 
+/** At the end of a sofa or the like, level with its back; null when neither end is free. */
+export function besideSpot(ctx: RoomContext, near: Furniture, kind: FurnitureKind, size: SizeOverride = {}): Placement | null {
+  const spec = FURNITURE_CATALOG[kind];
+  const [w, d] = [size.width ?? spec.width, size.depth ?? spec.depth];
+  for (const end of [1, -1]) {
+    const at = toPlan(near, { x: end * (near.width / 2 + w / 2 + 0.05), y: near.depth / 2 - Math.max(d / 2, 0.2) });
+    const p: Placement = { kind, position: { x: Math.round(at.x * 1000) / 1000, y: Math.round(at.y * 1000) / 1000 }, rotation: near.rotation, width: w, depth: d, height: size.height ?? spec.height };
+    if (fits(ctx, p)) return p;
+  }
+  return null;
+}
+
 /** The best place for one piece, or null when it doesn't fit anywhere (on that side, facing that way). */
-export function spotFor(ctx: RoomContext, standing: Furniture[], kind: FurnitureKind, { side, facing, width, awayFrom: avoid = [] }: Wish): Placement | null {
+export function spotFor(ctx: RoomContext, standing: Furniture[], kind: FurnitureKind, { side, facing, width, size: exact, awayFrom: avoid = [] }: Wish): Placement | null {
+  const size: SizeOverride = { ...exact, ...(width ? { width } : {}) };
+  if (mountOf(kind) !== "floor" && !(side && mountOf(kind) === "wall")) return mountedSpot(ctx, standing, kind, size);
   const find = (kinds: FurnitureKind[] | undefined) => kinds?.map((k) => standing.find((f) => f.kind === k)).find(Boolean);
   const near = find(NEAR[kind]);
   const opposite = find(FACING[kind]);
@@ -65,7 +93,6 @@ export function spotFor(ctx: RoomContext, standing: Furniture[], kind: Furniture
     }
     return s;
   };
-  const size = width ? { width } : {};
   const faces = (p: Placement) => !facing || frontOf(p.rotation) === facing;
   if (FURNITURE_CATALOG[kind].placement === "wall") {
     const spots = wallSpots(ctx, kind, size).filter((s) => (!side || against(s)) && faces(s));
@@ -73,6 +100,8 @@ export function spotFor(ctx: RoomContext, standing: Furniture[], kind: Furniture
     if (spot || side || !STANDS_FREE.has(kind)) return spot;
     return best(freeSpots(ctx, kind, TURNS, size, 0.2).filter(faces), score);
   }
+  const end = near && BESIDE.has(kind) && !side ? besideSpot(ctx, near, kind, size) : null;
+  if (end) return end;
   const half = { x: (b.maxX - b.minX) / 2, y: (b.maxY - b.minY) / 2 };
   const spots = freeSpots(ctx, kind, kind === "armchair" ? TURNS : [0, 90], size).filter((p) => (kind !== "armchair" || faces(p)) && (!side || awayFrom(p) <= (side === "north" || side === "south" ? half.y : half.x)));
   // Plants belong in corners, the rest toward the middle.
