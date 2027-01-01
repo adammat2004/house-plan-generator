@@ -326,6 +326,10 @@ function outsideIdeas(f: Facts): Idea[] {
     ...restyle("mediterranean", "Try it as a Mediterranean villa", "Warm render under a shallow clay-tile roof", "Restyle the outside in a Mediterranean style"),
     ...restyle("modern", "Try it sleek and modern", "A flat roof, dark render and black frames", "Restyle the outside as modern"),
     ...restyle("scandinavian", "Try it Scandinavian", "Timber cladding under a low gable", "Restyle the outside in a Scandinavian style"),
+    ...restyle("japanese", "Try it as a Japanese house", "Deep eaves, plaster between dark posts and a veranda", "Restyle the outside as a Japanese house"),
+    ...restyle("ski_chalet", "Try it as a ski chalet", "Timber over stone, a broad low gable and a balcony", "Restyle the outside as a ski chalet"),
+    ...restyle("neoclassical", "Try it as a neoclassical villa", "White walls, tall columns and a balustrade on the roof", "Restyle the outside as a neoclassical villa"),
+    ...restyle("mid_century", "Try it mid-century modern", "A floating flat roof over timber and brick", "Restyle the outside as a mid-century modern house"),
     ...restyle("coastal", "Try it as a house by the sea", "Pale blue walls, grey frames and a yellow door", "Restyle the outside in a coastal style"),
     ...restyle("traditional_brick", "Try it in traditional brick", "Red brick under a hipped slate roof", "Restyle the outside in traditional red brick"),
   ].sort((a, b) => Number(b.try.input.preset === f.suits?.outside) - Number(a.try.input.preset === f.suits?.outside));

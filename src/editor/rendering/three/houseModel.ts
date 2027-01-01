@@ -8,7 +8,7 @@ import type { Rect } from "@/domain/geometry/vector";
 import { pointAtParam, type WallAxis } from "@/domain/geometry/walls";
 import { extensionParts, extensionWallIds, houseOutline, type ExtensionParts } from "@/domain/exterior/extensions";
 import type { FloorMaterial, FloorTone, Furniture, GardenThing, Id, Level, Point2, RoomType, RoomPaint, SectionRoofForm, WallColour, WallFinish, Window, WindowShape, WindowStyle } from "@/domain/plan/types";
-import type { InteriorStyle, RoofFinish } from "@/domain/project/schema";
+import type { Eaves, InteriorStyle, RoofFinish, RoofProfile } from "@/domain/project/schema";
 import { elementGeometry } from "./exteriorElements";
 import type { Site } from "@/domain/project/site";
 import { buildGarden, pavingOf, thingsOf, type Garden, type Paving } from "../scene/garden";
@@ -18,6 +18,7 @@ import { footOf } from "../assets/manifest";
 import { furnitureBoxes, type FurnitureTone } from "./furnitureModel";
 import { basin, canSink, poolHole } from "./sunkenPool";
 import { ridgeAxis, rearSideOf } from "@/domain/exterior/facing";
+import { SHUTTER_GAP, shutterWidth } from "@/domain/exterior/windowShape";
 import { pitchRadians, roofTop, type RoofForm, type RoofPiece } from "./roofModel";
 import { platesOver, type Plate } from "./plates";
 import { floorRoof, PARAPET, ROOF_SLAB, type RoofSection } from "./roofSections";
@@ -176,10 +177,18 @@ export interface HouseModel {
   elementRoofs?: RoofPiece[];
   /** The walls on the outside of the house, so doors in them can take the front door colour. */
   externalWallIds?: ReadonlySet<Id>;
+  /** Each floor's outline, extensions left off, and where its walls stand from and to: what bands, cornices and rafters are set out from. None in a cutaway. */
+  storeys?: Storey[];
   /** The highest point of the house, roof included. */
   top?: number;
   /** Holes in the ground under the house: a pool let into it, or stairs down to a basement. */
   wells?: Rect[];
+}
+
+export interface Storey {
+  outline: Ring;
+  z0: number;
+  z1: number;
 }
 
 export interface FurniturePlacement {
@@ -212,6 +221,9 @@ export interface HouseModelOptions {
   roofPitch?: number;
   /** Which way a gabled roof's ends face; the longer way when absent. */
   gableFacing?: "front" | "sides";
+  /** What a hipped roof has besides its hips, and how far any roof stands out; the usual when absent. */
+  roofProfile?: RoofProfile;
+  eaves?: Eaves;
   /** Leave porches, chimneys and dormers off: the building model adds them once the whole roof is known. */
   skipElements?: boolean;
   /** There are rooms under this floor, so a pool on it stands on the floor rather than being let into it. */
@@ -313,7 +325,7 @@ function build(level: Level, options: HouseModelOptions): HouseModel {
   if (options.roof && outside && outline && !options.cutaway) {
     const ridge = options.gableFacing ? ridgeAxis(options.gableFacing, rearSideOf(level)) : undefined;
     // On its own a floor's model stands at zero, wherever the floor is in the house.
-    const made = floorRoof(level.elevation ? { ...level, elevation: 0 } : level, { pitched, pitch: options.roofPitch === undefined ? undefined : pitchRadians(options.roofPitch), ridge, wallTop: wallHeight });
+    const made = floorRoof(level.elevation ? { ...level, elevation: 0 } : level, { pitched, pitch: options.roofPitch === undefined ? undefined : pitchRadians(options.roofPitch), ridge, eaves: options.eaves, profile: options.roofProfile, wallTop: wallHeight });
     boxes.push(...made.boxes);
     if (pitched || made.pieces.length) roofs = made.pieces;
   }
@@ -348,7 +360,7 @@ function build(level: Level, options: HouseModelOptions): HouseModel {
   boxes.push(...garages.boxes);
   if (garages.roofs.length) elementRoofs = [...(elementRoofs ?? []), ...garages.roofs];
   const externalWallIds = new Set([...geometry.axes.values()].filter((a) => a.wall.role === "external").map((a) => a.wall.id));
-  return { boxes, floors, outside, outline, slabs, wallHeight, labels, ...(extensions.length || plates.some((p) => p.shape) ? { ceilings: [...plates.map((p) => ({ ...p, z: wallHeight })), ...extensions.map((x) => ({ rect: x.rect, z: x.height }))] } : {}), externalWallIds, site: options.landscape && outside ? buildGarden(level, options.site) : null, paving: pavingOf(level, options.site), ...(thingsOf(level).length ? { things: thingsOf(level) } : {}), furniture, ...(roofs ? { roofs } : {}), ...(elementRoofs ? { elementRoofs } : {}), ...(wells.length ? { wells } : {}), top };
+  return { boxes, floors, outside, outline, slabs, wallHeight, labels, ...(extensions.length || plates.some((p) => p.shape) ? { ceilings: [...plates.map((p) => ({ ...p, z: wallHeight })), ...extensions.map((x) => ({ rect: x.rect, z: x.height }))] } : {}), externalWallIds, site: options.landscape && outside ? buildGarden(level, options.site) : null, paving: pavingOf(level, options.site), ...(thingsOf(level).length ? { things: thingsOf(level) } : {}), furniture, ...(roofs ? { roofs } : {}), ...(elementRoofs ? { elementRoofs } : {}), ...(house && options.roof && !options.cutaway ? { storeys: [{ outline: house.ring, z0: 0, z1: wallHeight }] } : {}), ...(wells.length ? { wells } : {}), top };
 }
 
 /** The highest point of a set of element boxes and roofs. */
@@ -484,10 +496,10 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
           piece("frame", bar.s0, bar.s1, bar.z0, Math.min(bar.z1, paneTop), bar.depth * t, 0, o.id);
         }
         if (o.shutters && outward && top <= height + 1e-9) {
-          const w = Math.min(o.width / 2, 0.8);
+          const w = shutterWidth(o.width);
           const d = -(t / 2 + 0.03);
-          piece("shutter", s0 - 0.06 - w, s0 - 0.06, bottom, top, 0.04, d, o.id);
-          piece("shutter", s1 + 0.06, s1 + 0.06 + w, bottom, top, 0.04, d, o.id);
+          piece("shutter", s0 - SHUTTER_GAP - w, s0 - SHUTTER_GAP, bottom, top, 0.04, d, o.id);
+          piece("shutter", s1 + SHUTTER_GAP, s1 + SHUTTER_GAP + w, bottom, top, 0.04, d, o.id);
         }
       }
     } else if (o.garage) {

@@ -62,7 +62,7 @@ export function wallsFacing(level: Level, side: EnvelopeSide | undefined): Id[] 
 export function fitOn(length: number, width: number, centre: number, taken: Array<readonly [number, number]>): number | null {
   for (let step = 0; step <= length; step += 0.1) {
     for (const raw of [centre - width / 2 + step, centre - width / 2 - step]) {
-      const o = roundToPrecision(Math.min(Math.max(raw, 0), length - width));
+      const o = roundToPrecision(Math.max(0, Math.min(raw, length - width)));
       if (o >= 0 && taken.every(([a, b]) => o + width <= a + 1e-6 || o >= b - 1e-6)) return o;
     }
   }
@@ -131,7 +131,7 @@ export function addOn(document: PlanDocument, idPrefix: string, levelIndex: numb
   const rank = (id: Id) => (extended.has(id) ? 2 : 0) + (onDoor && !doorOn(id) ? 1 : 0);
   for (const wallId of [...wallsFacing(level, side)].sort((a, b) => rank(a) - rank(b))) {
     const axis = axes.get(wallId)!;
-    if (axis.length < width) continue;
+    if (axis.length < width - 1e-6) continue;
     const taken: Array<readonly [number, number]> = Object.values(level.elements ?? {})
       .filter((e) => e.wallId === wallId && elementGroup(e.kind) === elementGroup(kind))
       .map((e) => [e.offset, e.offset + e.width] as const);
@@ -146,7 +146,7 @@ export function addOn(document: PlanDocument, idPrefix: string, levelIndex: numb
   return fail("no-space", `There's no free stretch of wall on the ${side} side for a ${m(width)} m ${ELEMENT_LABEL[kind].toLowerCase()}.`);
 }
 
-export const PORCH_WORDS = "posts: slim posts, the usual; columns: round classical columns; portico: grand columns the full height of the house under a pediment, for a mansion; canopy: a slab over the door with no posts.";
+export const PORCH_WORDS = "posts: slim posts, the usual; columns: round classical columns; portico: grand columns the full height of the house under a pediment, for a mansion; canopy: a slab over the door with no posts; veranda: a timber deck along the wall under a low sloping roof, for a chalet, lodge or Japanese house.";
 
 const addPorch = tool({
   name: "add_porch",
@@ -171,7 +171,7 @@ const addPorch = tool({
     const longest = Math.max(0, ...wallsFacing(ground, s).map((id) => deriveLevelGeometry(ground).axes.get(id)!.length));
     // A portico narrower than usual on a narrow house, rather than none.
     const fits = widthM ? width : Math.max(ELEMENT_LIMITS.porch.width.min, Math.min(width, Math.floor(longest * 10) / 10));
-    return addOn(document, idPrefix, 0, "porch", s, (wallId, offset) => ({ kind: "porch", wallId, offset, width: fits, depth: depthM ?? usual?.depth ?? ELEMENT_LIMITS.porch.depth.default, roof: roof ?? (style === "canopy" ? "flat" : "gabled"), ...(style && style !== "posts" ? { style } : {}) }), fits, true);
+    return addOn(document, idPrefix, 0, "porch", s, (wallId, offset) => ({ kind: "porch", wallId, offset, width: fits, depth: depthM ?? usual?.depth ?? ELEMENT_LIMITS.porch.depth.default, roof: roof ?? (style === "canopy" || style === "veranda" ? "flat" : "gabled"), ...(style && style !== "posts" ? { style } : {}) }), fits, true);
   },
 });
 

@@ -14,6 +14,7 @@ import type { ExteriorElement, Id, Level, NewElement, PlanDocument, Room, RoomTy
 import { placeBalcony, roomTypeBehind } from "../exterior/balcony";
 import { ACROSS, bayFit } from "./bays";
 import { fitOn, runAll, wallsFacing } from "./exteriorTools";
+import { markLike } from "./houseStyle";
 import { frontDoorCommands } from "./frontDoor";
 import { frontWindowCommands } from "./frontWindows";
 import { addGarageOn, darkRooms } from "./garage";
@@ -108,9 +109,11 @@ export function carryExterior(from: PlanDocument, to: PlanDocument, idPrefix: st
   const [was, now] = [rearSideOf(from.levels[0]), rearSideOf(to.levels[0])];
   let doc = to;
   let step = 0;
+  /** Goes in the id of what came with a style, so the next style still takes it off. */
+  let mark = "";
   const run = (commands: PlanCommand[]): boolean => {
     if (!commands.length) return false;
-    const result = runAll(doc, commands, `${idPrefix}k${step++}-`);
+    const result = runAll(doc, commands, `${idPrefix}k${step++}-${mark}`);
     if (result.ok) doc = result.document;
     return result.ok;
   };
@@ -214,11 +217,13 @@ export function carryExterior(from: PlanDocument, to: PlanDocument, idPrefix: st
       const onTop = inRoof(element.kind);
       const target = onTop ? doc.levels.length - 1 : i;
       const wallId = same?.[i].get(element.wallId);
+      mark = markLike(element.id);
       const why = wallId && standsAsItWas(element, wallId, doc.levels[i])
         ? null
         : side
         ? placeElement(level, element, compassSide(side, was), doc, target, compassSide(side, now), run, `${idPrefix}b${step++}-`)
         : "the extension it stood on has changed";
+      mark = "";
       if (why === null) entry.kept++;
       else {
         const reason = `${side ? `${where(side)} ` : ""}(${why})`;

@@ -45,6 +45,11 @@ const DORMER_PITCH = Math.tan((40 * Math.PI) / 180);
 /** A dormer's front stands this far in from the wall's outside face. */
 const DORMER_SETBACK = 0.3;
 const DORMER_FACE = 1.35;
+/** Where the roof is as steep as a mansard's, its front stands flush instead. */
+const setback = (f: WallFrame, c: Pick<ElementContext, "roofs">, mid: number) => {
+  const [a, b] = [roofAt(c.roofs, f.at(mid, -0.05)), roofAt(c.roofs, f.at(mid, -0.35))];
+  return a !== null && b !== null && b - a > 0.45 ? 0.04 : DORMER_SETBACK;
+};
 const CHEEK = 0.1;
 const BALCONY_SLAB = 0.18;
 const RAIL_TOP = 1.05;
@@ -134,6 +139,7 @@ function sideEaves(f: WallFrame) {
 function porch(p: Porch, f: WallFrame, c: ElementContext, out: ElementGeometry) {
   if (p.style === "canopy") return canopy(p, f, c, out);
   if (p.style === "portico") return portico(p, f, c, out);
+  if (p.style === "veranda") return veranda(p, f, c, out);
   const wallTop = c.z + f.axis.wall.height;
   const s0 = p.offset;
   const s1 = p.offset + p.width;
@@ -159,6 +165,33 @@ function porch(p: Porch, f: WallFrame, c: ElementContext, out: ElementGeometry) 
     }
   }
   out.boxes.push(box(f, "roof", s0 - 0.1, s1 + 0.1, 0, p.depth + 0.1, top, top + 0.15));
+}
+
+/** A timber deck along the wall under a low roof sloping away from it, on slim posts tied by a rail at the top. */
+function veranda(p: Porch, f: WallFrame, c: ElementContext, out: ElementGeometry) {
+  const [s0, s1] = [p.offset, p.offset + p.width];
+  const wallTop = c.z + f.axis.wall.height;
+  const under = rectOf(f, s0, s1, 0, p.depth);
+  const balcony = c.balconies?.some((r) => rectOverlap(r, under) > 1e-3);
+  const reach = p.depth + 0.35;
+  // Under the sills of the floor above, and under the eaves where there's none.
+  const low = c.z + Math.min(2.35, f.axis.wall.height - 0.25);
+  const cap = (c.wallsTop > wallTop + 1 ? wallTop + 0.75 : wallTop + 0.05) - low - 0.12;
+  const slope = Math.min(Math.tan((17 * Math.PI) / 180), cap / reach);
+  out.boxes.push(box(f, "timber", s0, s1, 0, p.depth, c.z + 0.02, c.z + PORCH_FLOOR));
+  const inset = 0.1 + POST / 2;
+  const post = (s: number, d: number) => out.boxes.push(box(f, "timber", s - POST / 2, s + POST / 2, d - POST / 2, d + POST / 2, c.z + PORCH_FLOOR, low - 0.18));
+  for (const s of spread(s0 + inset, s1 - inset, 2.6)) post(s, p.depth - inset);
+  out.boxes.push(box(f, "timber", s0, s1, p.depth - inset - 0.07, p.depth - inset + 0.07, low - 0.18, low));
+  for (const s of [s0 + inset, s1 - inset]) out.boxes.push(box(f, "timber", s - 0.05, s + 0.05, 0, p.depth - inset - 0.07, low - 0.16, low));
+  if (balcony || slope < 0.06) {
+    out.boxes.push(box(f, "roof", s0 - 0.15, s1 + 0.15, 0, p.depth + 0.2, low, low + 0.15));
+    return;
+  }
+  // The eave is the side away from the wall.
+  const horizontal = f.axis.orientation === "horizontal";
+  const eaves = { minX: !horizontal && f.out.x < 0, maxX: !horizontal && f.out.x > 0, minY: horizontal && f.out.y < 0, maxY: horizontal && f.out.y > 0 };
+  out.roofs.push({ rect: rectOf(f, s0 - 0.2, s1 + 0.2, -0.05, reach), z0: low, skirt: 0.12, slope, eaves, form: "lean_to" });
 }
 
 /** Smooth painted plaster, as columns and what they carry are finished whatever the walls are. */
@@ -293,8 +326,9 @@ function chimney(ch: Chimney, f: WallFrame, c: ElementContext, out: ElementGeome
 /** The roof where a dormer's front stands, or null where it has nothing to stand on: only an eave will do, so the roof must rise going in. */
 function dormerBase(dm: { offset: number; width: number }, f: WallFrame, c: Pick<ElementContext, "z" | "roofs">): number | null {
   const mid = dm.offset + dm.width / 2;
-  const base = roofAt(c.roofs, f.at(mid, -DORMER_SETBACK));
-  const further = roofAt(c.roofs, f.at(mid, -DORMER_SETBACK - 0.5));
+  const back = setback(f, c, mid);
+  const base = roofAt(c.roofs, f.at(mid, -back));
+  const further = roofAt(c.roofs, f.at(mid, -back - 0.5));
   if (base === null || further === null || further - base < 0.1 || base > c.z + f.axis.wall.height + 1.2) return null;
   return base;
 }
@@ -381,7 +415,7 @@ function dormer(dm: Dormer, f: WallFrame, c: ElementContext, out: ElementGeometr
   const s0 = dm.offset;
   const s1 = dm.offset + dm.width;
   const mid = (s0 + s1) / 2;
-  const front = -DORMER_SETBACK;
+  const front = -setback(f, c, mid);
   const base = dormerBase(dm, f, c);
   if (base === null) return;
   const top = base + DORMER_FACE;

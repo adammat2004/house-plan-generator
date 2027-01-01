@@ -1,3 +1,5 @@
+import { DEFAULT_APPEARANCE, type Appearance } from "@/domain/project/schema";
+import { trimsOf } from "../three/trims";
 import { buildBays } from "../three/bayWindow";
 import { GLAZED_DOOR } from "@/domain/exterior/catalog";
 import { extensionParts } from "@/domain/exterior/extensions";
@@ -141,7 +143,7 @@ function pieceProfile(piece: RoofPiece, side: EnvelopeSide): Array<{ u: number; 
   const hi = r[uHiSide];
   const vExtent = r[vHiSide] - r[vLoSide];
   const vEaves = (piece.eaves[vLoSide] ? 1 : 0) + (piece.eaves[vHiSide] ? 1 : 0);
-  const vMax = vEaves === 2 ? vExtent / 2 : vEaves === 1 ? vExtent : Infinity;
+  const vMax = Math.min(piece.cap ?? Infinity, vEaves === 2 ? vExtent / 2 : vEaves === 1 ? vExtent : Infinity);
   // Distance in from the u-sides that have eaves, at a world coordinate along the u axis.
   const dU = (w: number) => Math.min(piece.eaves[uLoSide] ? w - lo : Infinity, piece.eaves[uHiSide] ? hi - w : Infinity);
   const height = (w: number) => {
@@ -242,14 +244,15 @@ function buildElements(plan: PlanDocument, model: ReturnType<typeof buildBuildin
 }
 
 /** All four elevations of a house; empty when the ground floor has no closed outline. */
-export function buildElevations(plan: PlanDocument, roofForm: RoofForm | undefined, roofPitch?: number, gableFacing?: "front" | "sides"): Elevation[] {
+export function buildElevations(plan: PlanDocument, roofForm: RoofForm | undefined, roofPitch?: number, gableFacing?: "front" | "sides", more: Pick<Appearance, "roofProfile" | "eaves" | "trim"> = {}): Elevation[] {
   const ground = analyzeEnvelope(plan.levels[0]);
   if (!ground.ok) return [];
   const rear = (plan.levels[0].rearWallId && ground.info.sideOfWall[plan.levels[0].rearWallId]) || "north";
   const h = ground.info.outsideRect;
   const centre = { x: (h.minX + h.maxX) / 2, y: (h.minY + h.maxY) / 2 };
   const titles = sideTitles(OPPOSITE[rear]);
-  const model = buildBuildingModel(plan, { cutaway: false, roof: true, dimensions: false, landscape: false, furniture: false, roofForm, roofPitch, ...(gableFacing ? { gableFacing } : {}) });
+  const model = buildBuildingModel(plan, { cutaway: false, roof: true, dimensions: false, landscape: false, furniture: false, roofForm, roofPitch, ...(gableFacing ? { gableFacing } : {}), ...(more.roofProfile ? { roofProfile: more.roofProfile } : {}), ...(more.eaves ? { eaves: more.eaves } : {}) });
+  const stone = more.trim === "classical" ? trimsOf(model, { ...DEFAULT_APPEARANCE, trim: "classical" }) : [];
   const madeElements = buildElements(plan, model, roofForm !== "hipped" && roofForm !== "gabled");
   const order: EnvelopeSide[] = [OPPOSITE[rear], rear, ...(["west", "east", "north", "south"] as const).filter((s) => s !== rear && s !== OPPOSITE[rear])];
   return order.map((side) => {
@@ -327,6 +330,11 @@ export function buildElevations(plan: PlanDocument, roofForm: RoofForm | undefin
     for (const box of model.boxes) {
       if ((box.kind !== "roof" && box.kind !== "parapet") || box.openingId || box.groundId) continue;
       bands.push(project(box, side));
+    }
+    // Cornices, bands, corner stones and a balustrade, on the side they face.
+    for (const t of stone) {
+      const alongFace = Math.abs(view.u({ x: Math.cos(t.angle), y: Math.sin(t.angle) })) > 0.9;
+      if (alongFace && view.d(t.center) < view.d(centre)) bands.push(project({ kind: "parapet", center: t.center, z0: t.z0, length: t.length, depth: t.depth, height: t.height, angle: t.angle }, side));
     }
     const elements: ElementPiece[] = [];
     const elementRoofs: ElementRoof[] = [];

@@ -1,7 +1,7 @@
 "use client";
 
-import { EXTERIOR_PRESET_IDS, EXTERIOR_PRESETS, effectiveRoofPitch, matchingPreset, takesWallColour } from "@/domain/project/exterior";
-import { WALL_COLOUR_LABEL as CATALOG_WALL_COLOUR_LABEL } from "@/domain/exterior/catalog";
+import { EXTERIOR_PRESET_GROUPS, EXTERIOR_PRESETS, effectiveRoofPitch, matchingPreset, takesWallColour } from "@/domain/project/exterior";
+import { ROOF_PROFILE_LABEL, WALL_COLOUR_LABEL as CATALOG_WALL_COLOUR_LABEL } from "@/domain/exterior/catalog";
 import {
   DEFAULT_APPEARANCE,
   DOOR_COLOURS,
@@ -18,7 +18,8 @@ import {
   type WallColour,
 } from "@/domain/project/schema";
 import { Button, SegmentedControl } from "@/components/ui/controls";
-import { DOOR_COLOUR, EXTERIOR, FRAMES, ROOF, WALL_COLOUR } from "@/editor/rendering/three/exteriorPalette";
+import { DOOR_COLOUR, EXTERIOR, FRAMES, OAK_FRAME, ROOF, WALL_COLOUR } from "@/editor/rendering/three/exteriorPalette";
+import { StyleArt } from "./StyleArt";
 import { editor, useProjectState, useSessionState } from "../../state/editor";
 
 const EXTERIOR_LABEL: Record<ExteriorFinish, string> = {
@@ -33,6 +34,9 @@ const EXTERIOR_LABEL: Record<ExteriorFinish, string> = {
   charred_timber: "Black timber",
   metal: "Dark metal",
   concrete: "Concrete",
+  half_timbered: "Half-timbered",
+  plaster_posts: "Plaster and posts",
+  logs: "Logs",
 };
 const EXTERIOR_SWATCH: Record<ExteriorFinish, string> = {
   white_render: EXTERIOR.white_render,
@@ -46,6 +50,9 @@ const EXTERIOR_SWATCH: Record<ExteriorFinish, string> = {
   charred_timber: "repeating-linear-gradient(90deg, #34302e 0 6px, #171514 6px 7px)",
   metal: "repeating-linear-gradient(90deg, #4d545a 0 12px, #6d757c 12px 13px)",
   concrete: EXTERIOR.concrete,
+  half_timbered: `repeating-linear-gradient(90deg, ${OAK_FRAME} 0 3px, #eadfc4 3px 12px)`,
+  plaster_posts: `repeating-linear-gradient(90deg, ${OAK_FRAME} 0 2px, #f1eee7 2px 18px)`,
+  logs: "repeating-linear-gradient(0deg, #6e4c26 0 1px, #b08046 4px, #8a6030 8px)",
 };
 const WALL_COLOUR_LABEL: Record<WallColour, string> = CATALOG_WALL_COLOUR_LABEL;
 const FRAME_LABEL: Record<FrameFinish, string> = { black: "Black", white: "White", oak: "Oak", grey: "Grey", bronze: "Bronze" };
@@ -68,28 +75,6 @@ export function Swatches<T extends string>({ label, options, value, names, swatc
   );
 }
 
-/** A little elevation of the house a preset makes, drawn from the same palette as the 3D scene. */
-function PresetArt({ id }: { id: (typeof EXTERIOR_PRESET_IDS)[number] }) {
-  const { look } = EXTERIOR_PRESETS[id];
-  const wall = look.wallColour && takesWallColour(look.exterior) ? WALL_COLOUR[look.wallColour] : EXTERIOR[look.exterior];
-  const roof = ROOF[look.roof];
-  const frame = FRAMES[look.frames];
-  const door = DOOR_COLOUR[look.doorColour];
-  const steep = Math.tan((look.roofPitch * Math.PI) / 180) * 24;
-  return (
-    <svg viewBox="0 0 96 64" className="preset-art" aria-hidden>
-      <rect x="0" y="52" width="96" height="12" fill="var(--surface-3)" />
-      <rect x="14" y="26" width="68" height="28" fill={wall} />
-      {look.roofForm === "flat" && <rect x="11" y="22" width="74" height="5" fill={roof} />}
-      {look.roofForm === "gabled" && <polygon points={`10,27 48,${27 - steep} 86,27`} fill={roof} />}
-      {look.roofForm === "hipped" && <polygon points={`10,27 28,${27 - steep * 0.75} 68,${27 - steep * 0.75} 86,27`} fill={roof} />}
-      <rect x="22" y="33" width="14" height="12" fill="none" stroke={frame} strokeWidth="2" />
-      <rect x="60" y="33" width="14" height="12" fill="none" stroke={frame} strokeWidth="2" />
-      <rect x="42" y="36" width="12" height="18" fill={door} />
-    </svg>
-  );
-}
-
 /** The house's whole outside look: style cards first, then the single choices behind them. */
 export function ExteriorLook() {
   const appearance: Appearance = useProjectState((s) => s.appearance) ?? DEFAULT_APPEARANCE;
@@ -101,14 +86,21 @@ export function ExteriorLook() {
   return (
     <>
       <h3 className="detail-heading">Style</h3>
-      <div className="preset-grid" role="radiogroup" aria-label="House style">
-        {EXTERIOR_PRESET_IDS.map((id) => (
+      <div className="preset-groups" role="radiogroup" aria-label="House style">
+      {EXTERIOR_PRESET_GROUPS.map((group) => (
+      <div key={group.label} className="preset-group">
+      <h4 className="preset-group-name">{group.label}</h4>
+      <div className="preset-grid">
+        {group.ids.map((id) => (
           <button key={id} type="button" role="radio" aria-checked={active === id} className={active === id ? "is-active" : undefined} onClick={() => editor.applyExteriorPreset(id)} data-testid={`preset-${id}`}>
-            <PresetArt id={id} />
+            <StyleArt id={id} className="preset-art" />
             <span className="preset-name">{EXTERIOR_PRESETS[id].label}</span>
             <span className="preset-blurb">{EXTERIOR_PRESETS[id].blurb}</span>
           </button>
         ))}
+      </div>
+      </div>
+      ))}
       </div>
       {undoDepth > 0 && (
         <Button variant="ghost" onClick={() => editor.undoLook()} data-testid="undo-look">
@@ -135,6 +127,22 @@ export function ExteriorLook() {
         onChange={(form) => editor.setExterior({ roofForm: form })}
         testIdPrefix="roof-form"
       />
+      {roofForm === "hipped" && (
+        <>
+          <h3 className="detail-heading">Hips</h3>
+          <SegmentedControl
+            label="Hips"
+            value={appearance.roofProfile ?? "plain"}
+            options={[
+              { value: "plain", label: "Plain" },
+              { value: "mansard", label: ROOF_PROFILE_LABEL.mansard },
+              { value: "gablet", label: ROOF_PROFILE_LABEL.gablet },
+            ]}
+            onChange={(profile) => editor.setExterior({ roofProfile: profile === "plain" ? undefined : profile })}
+            testIdPrefix="roof-profile"
+          />
+        </>
+      )}
       {roofForm === "gabled" && (
         <>
           <h3 className="detail-heading">Gable ends</h3>
@@ -160,6 +168,30 @@ export function ExteriorLook() {
           </div>
         </>
       )}
+      <h3 className="detail-heading">Eaves</h3>
+      <SegmentedControl
+        label="Eaves"
+        value={appearance.eaves ?? "usual"}
+        options={[
+          { value: "slim", label: "Slim" },
+          { value: "usual", label: "Usual" },
+          { value: "deep", label: "Deep" },
+        ]}
+        onChange={(eaves) => editor.setExterior({ eaves: eaves === "usual" ? undefined : eaves })}
+        testIdPrefix="eaves"
+      />
+      <h3 className="detail-heading">Details</h3>
+      <SegmentedControl
+        label="Details"
+        value={appearance.trim ?? "none"}
+        options={[
+          { value: "none", label: "Plain" },
+          { value: "classical", label: "Classical" },
+          { value: "rafters", label: "Rafters" },
+        ]}
+        onChange={(trim) => editor.setExterior({ trim: trim === "none" ? undefined : trim })}
+        testIdPrefix="trim"
+      />
       <Swatches label="Roof" options={ROOF_FINISHES_FOR[roofForm]} value={appearance.roof} names={ROOF_LABEL} swatch={ROOF} onPick={(roof) => editor.setExterior({ roof })} testPrefix="roof" />
     </>
   );

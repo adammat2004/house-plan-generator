@@ -9,7 +9,7 @@ import * as THREE from "three";
  * No downloads: everything is drawn here, so it works offline and in tests.
  */
 
-export type SurfaceId = "brick" | "painted_brick" | "stone" | "timber" | "weatherboard" | "ashlar" | "thatch" | "render" | "slate" | "clay_tile" | "shingle" | "zinc" | "membrane" | "lawn" | "asphalt" | "gravel" | "concrete";
+export type SurfaceId = "brick" | "painted_brick" | "stone" | "timber" | "weatherboard" | "logs" | "ashlar" | "thatch" | "render" | "slate" | "clay_tile" | "shingle" | "zinc" | "membrane" | "lawn" | "asphalt" | "gravel" | "concrete";
 
 export interface Surface {
   map: THREE.Texture;
@@ -313,6 +313,37 @@ function weatherboards(): Tile {
   return tile;
 }
 
+/** Whole logs laid one on another: round faces, knots and long cracks, with pale chinking between. */
+function logs(): Tile {
+  const log = 0.24;
+  const rows = 6;
+  const tile = new Tile(Math.round(2.4 * DENSITY * 0.4), Math.round(log * rows * DENSITY * 0.4));
+  const sy = tile.h / (log * rows);
+  const rnd = random(307);
+  const tones = ["#a5763f", "#9a6c39", "#b08046", "#93663a", "#a87b48"].map(hex);
+  const chink = hex("#cdbf9f");
+  for (let r = 0; r < rows; r++) {
+    const base = shade(tones[r % tones.length], 0.9 + rnd() * 0.16);
+    const phase = rnd() * 6.28;
+    tile.rect(0, r * log * sy, tile.w, log * sy, (i, u, v) => {
+      const gap = v < 0.05 || v > 0.95;
+      const round = Math.sin(Math.min(1, Math.max(0, (v - 0.05) / 0.9)) * Math.PI);
+      // Whole turns across the tile, so the grain meets itself at the seam.
+      const grain = Math.sin(v * 46 + Math.sin(u * Math.PI * 4 + phase) * 1.6 + Math.sin(u * Math.PI * 10 + phase * 2) * 0.5) * 0.5 + 0.5;
+      tile.set(i, gap ? shade(chink, 0.7) : shade(base, 0.52 + Math.sqrt(round) * 0.44 + grain * 0.07), gap ? 0 : Math.sqrt(round) * 0.94 + grain * 0.03);
+    });
+    for (let k = 0; k < 3; k++) {
+      const [x, y, size] = [rnd() * tile.w, (r + 0.3 + rnd() * 0.4) * log * sy, 5 + rnd() * 6];
+      tile.rect(x, y, size * 1.5, size, (i, u, v) => {
+        if (Math.hypot(u - 0.5, v - 0.5) < 0.5) tile.set(i, shade(base, 0.5), tile.height[i]);
+      });
+    }
+  }
+  tile.grain(0.06, 0.02, 311);
+  tile.blotches(170, 0.1, 313);
+  return tile;
+}
+
 /** Large, smooth blocks of pale limestone in even courses, with fine joints. */
 function ashlar(): Tile {
   const [long, course] = [0.8, 0.4];
@@ -505,6 +536,7 @@ const MAKE: Record<SurfaceId, { draw: () => Tile; depth: number; normalScale: nu
   stone: { draw: stonework, depth: 4, normalScale: 1.1, roughness: 0.95, perMetre: [2.4, 2.4] },
   timber: { draw: boarding, depth: 3, normalScale: 0.9, roughness: 0.8, perMetre: [1.2, 2.4] },
   weatherboard: { draw: weatherboards, depth: 4, normalScale: 1, roughness: 0.75, perMetre: [1.2, 1.2] },
+  logs: { draw: logs, depth: 16, normalScale: 1, roughness: 0.82, perMetre: [2.4, 1.44] },
   ashlar: { draw: ashlar, depth: 2, normalScale: 0.8, roughness: 0.9, perMetre: [2.4, 1.6] },
   thatch: { draw: thatch, depth: 4, normalScale: 1.1, roughness: 1, perMetre: [1.2, 1.2] },
   render: { draw: rendering, depth: 1.2, normalScale: 0.6, roughness: 0.96, perMetre: [1.6, 1.6] },

@@ -186,7 +186,7 @@ export function drawPlan(pen: Pen, level: Level, box: Box, lengthText: (m: numbe
 }
 
 /** Coursing drawn over a facing, as on a builder's elevation: brick and stone in courses, timber boards upright, weatherboards across. Metres apart. */
-const HATCH: Partial<Record<WallFinish, { across?: number; up?: number }>> = { brick: { across: 0.3 }, painted_brick: { across: 0.3 }, stone: { across: 0.45 }, timber: { up: 0.2 }, weatherboard: { across: 0.2 }, limestone: { across: 0.4 }, charred_timber: { up: 0.2 }, metal: { up: 0.5 } };
+const HATCH: Partial<Record<WallFinish, { across?: number; up?: number }>> = { brick: { across: 0.3 }, painted_brick: { across: 0.3 }, stone: { across: 0.45 }, timber: { up: 0.2 }, weatherboard: { across: 0.2 }, limestone: { across: 0.4 }, charred_timber: { up: 0.2 }, metal: { up: 0.5 }, half_timbered: { up: 0.62, across: 1.3 }, plaster_posts: { up: 0.95, across: 2.05 }, logs: { across: 0.24 } };
 
 /** Elements on the side being drawn come in front of everything else of the house. */
 const FRONT = 1e6;

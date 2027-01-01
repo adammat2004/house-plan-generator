@@ -9,7 +9,7 @@ import type { ExtensionChanges } from "@/domain/commands";
 import { extensionById, extensionParts, extensionReach, extensionSetback, openWingsOf, type ExtensionParts } from "@/domain/exterior/extensions";
 import { ELEMENT_LIMITS, EXTENSION_LIMITS, inRoof } from "@/domain/exterior/catalog";
 import type { Ground as GardenItem, ElementKind, GroundKind, Level, NewGround, Opening } from "@/domain/plan/types";
-import { effectiveRoofPitch } from "@/domain/project/exterior";
+import { roofOptions } from "@/domain/project/exterior";
 import type { Appearance } from "@/domain/project/schema";
 import { COLOR } from "@/design/tokens";
 import { buildBuildingModel } from "./buildingModel";
@@ -379,7 +379,7 @@ export class HouseViewer {
     this.stale.push(old);
     // With nothing being drawn they mustn't pile up.
     while (this.stale.length > 3) clearGroup(this.stale.shift()!, this.textures);
-    const options = { ...state.display, roofForm: state.appearance.roofForm, roofPitch: effectiveRoofPitch(state.appearance), ...(state.appearance.gableFacing ? { gableFacing: state.appearance.gableFacing } : {}), upTo: state.upTo };
+    const options = { ...state.display, ...roofOptions(state.appearance), upTo: state.upTo };
     let model: ReturnType<typeof buildBuildingModel>;
     try {
       model = buildBuildingModel(state.plan, options);

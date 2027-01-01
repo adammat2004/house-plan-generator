@@ -11,7 +11,7 @@ import { PAINT_SWATCH } from "../interior/paint";
 import { floorsListed, storeysWord } from "../plan/levels";
 import type { Id, Level, PlanDocument } from "../plan/types";
 import { effectiveRoofPitch, takesWallColour } from "../project/exterior";
-import { DOOR_COLOURS, EXTERIOR_FINISHES, EXTERIOR_STYLES, FRAME_FINISHES, GABLE_FACINGS, WALL_COLOURS, INTERIOR_STYLES, ROOF_FINISHES, ROOF_FORMS, type Appearance, type InteriorStyle } from "../project/schema";
+import { DOOR_COLOURS, EXTERIOR_FINISHES, EXTERIOR_STYLES, FRAME_FINISHES, EAVES, GABLE_FACINGS, ROOF_PROFILES, TRIMS, WALL_COLOURS, INTERIOR_STYLES, ROOF_FINISHES, ROOF_FORMS, type Appearance, type InteriorStyle } from "../project/schema";
 import { BALUSTRADES, ELEMENT_KINDS, ELEMENT_ROOFS, GARAGE_ROOFS, GROUND_KINDS, GROUND_STYLE_IDS, GROUND_SURFACES, PORCH_STYLES, SECTION_ROOF_FORMS, WINDOW_STYLES } from "../exterior/catalog";
 import { groundsOf, groundStyle, groundSurface } from "../exterior/grounds";
 import { extensionParts, houseOutline } from "../exterior/extensions";
@@ -79,6 +79,9 @@ const exteriorViewSchema = z.object({
   roofPitch: z.number().min(15).max(55).optional(),
   /** Which way a gabled roof's ends face; absent for the longer way. */
   gableFacing: z.enum(GABLE_FACINGS).optional(),
+  roofProfile: z.enum(ROOF_PROFILES).optional(),
+  eaves: z.enum(EAVES).optional(),
+  trim: z.enum(TRIMS).optional(),
   /** Absent for the front, in daylight. */
   angle: z.enum(EXTERIOR_ANGLES).optional(),
   light: z.enum(EXTERIOR_LIGHTS).optional(),
@@ -190,7 +193,7 @@ export function renderViewFor(source: Level | PlanDocument, target: StillTarget,
         }
       : {};
     const colour = own ? main.colour : appearance.wallColour && takesWallColour(appearance.exterior) ? appearance.wallColour : undefined;
-    return { kind: "exterior", exterior: appearance.exterior, frames: appearance.frames, roof: appearance.roof, ...(appearance.roofForm === "hipped" || appearance.roofForm === "gabled" ? { roofForm: appearance.roofForm } : {}), storeys: floors.length, ...(shape ? { shape } : {}), ...(appearance.exteriorStyle ? { style: appearance.exteriorStyle } : {}), ...(colour ? { wallColour: colour } : {}), ...(appearance.doorColour ? { doorColour: appearance.doorColour } : {}), ...(effectiveRoofPitch(appearance) !== undefined && appearance.roofPitch !== undefined ? { roofPitch: effectiveRoofPitch(appearance) } : {}), ...(appearance.roofForm === "gabled" && appearance.gableFacing ? { gableFacing: appearance.gableFacing } : {}), ...(target.angle && target.angle !== "front" ? { angle: target.angle } : {}), ...(target.light && target.light !== "day" ? { light: target.light } : {}), ...detail };
+    return { kind: "exterior", exterior: appearance.exterior, frames: appearance.frames, roof: appearance.roof, ...(appearance.roofForm === "hipped" || appearance.roofForm === "gabled" ? { roofForm: appearance.roofForm } : {}), storeys: floors.length, ...(shape ? { shape } : {}), ...(appearance.exteriorStyle ? { style: appearance.exteriorStyle } : {}), ...(colour ? { wallColour: colour } : {}), ...(appearance.doorColour ? { doorColour: appearance.doorColour } : {}), ...(effectiveRoofPitch(appearance) !== undefined && appearance.roofPitch !== undefined ? { roofPitch: effectiveRoofPitch(appearance) } : {}), ...(appearance.roofForm === "gabled" && appearance.gableFacing ? { gableFacing: appearance.gableFacing } : {}), ...(appearance.roofProfile && appearance.roofForm === "hipped" ? { roofProfile: appearance.roofProfile } : {}), ...(appearance.eaves ? { eaves: appearance.eaves } : {}), ...(appearance.trim ? { trim: appearance.trim } : {}), ...(target.angle && target.angle !== "front" ? { angle: target.angle } : {}), ...(target.light && target.light !== "day" ? { light: target.light } : {}), ...detail };
   }
   if (target.kind === "aerial") {
     const rooms = floors.flatMap((level) => Object.values(level.rooms).map((r) => r.type));
@@ -249,6 +252,9 @@ const EXTERIOR_WORDS: Record<Extract<RenderView, { kind: "exterior" }>["exterior
   charred_timber: "black charred vertical timber cladding",
   metal: "dark standing-seam metal walls",
   concrete: "fair-faced concrete walls",
+  half_timbered: "walls of dark exposed oak framing with smooth rendered panels between",
+  plaster_posts: "smooth lime-plaster walls between slim dark timber posts",
+  logs: "walls of whole round logs",
 };
 
 const ANGLE_WORDS: Record<ExteriorAngle, string> = {
@@ -273,6 +279,18 @@ const EXTERIOR_STYLE_WORDS: Record<(typeof EXTERIOR_STYLES)[number], string> = {
   coastal: "a coastal style with pale painted walls, white trim and a light, breezy character",
   georgian: "a grand Georgian style, symmetrical, with tall sash windows and classical stone details",
   barn: "a modern barn style with one simple long form and large openings",
+  neoclassical: "a neoclassical style, symmetrical, with columns, crisp mouldings, a cornice and a stone balustrade",
+  chateau: "a French château style with a steep slate mansard, dormers and pale dressed stone",
+  southern: "a Southern plantation style with full-height white columns and dark shutters",
+  victorian: "a Victorian style with steep gables, bay windows, patterned brick and decorated bargeboards",
+  tudor: "an English Tudor style with dark exposed oak framing, leaded windows and tall brick chimneys",
+  alpine: "an Alpine ski chalet style with weathered timber, stone, carved balcony boards and deep snow-country eaves",
+  log_cabin: "a mountain log lodge style with whole round logs and rugged stonework",
+  japanese: "a traditional Japanese style with dark timber posts, white plaster, paper-screen windows and sweeping grey-tiled eaves",
+  tropical: "a Balinese tropical villa style with deep thatch, warm timber and shaded open-air living",
+  moroccan: "a Moroccan riad style with earthen plaster, arches, carved timber and patterned tiles",
+  prairie: "a Prairie style with long horizontal lines, very deep eaves and bands of art-glass windows",
+  mid_century: "a mid-century modern style with a thin floating roof, natural timber and generous glass",
 };
 
 const WALL_COLOUR_WORDS: Record<(typeof WALL_COLOURS)[number], string> = {
@@ -305,6 +323,9 @@ const FACING_WORDS: Record<(typeof EXTERIOR_FINISHES)[number], string> = {
   charred_timber: "black charred timber cladding",
   metal: "dark standing-seam metal",
   concrete: "fair-faced concrete",
+  half_timbered: "dark exposed oak framing with smooth rendered panels",
+  plaster_posts: "smooth lime plaster between slim dark timber posts",
+  logs: "whole round logs",
 };
 
 const facingWords = (finish: (typeof EXTERIOR_FINISHES)[number], colour?: (typeof WALL_COLOURS)[number]) =>
@@ -321,7 +342,7 @@ const WINDOW_WORDS: Record<(typeof WINDOW_STYLES)[number], string> = {
   grid: "slim steel-framed windows with a grid of small panes",
 };
 
-const PORCH_WORDS: Record<(typeof PORCH_STYLES)[number], string> = { posts: "with slim posts", columns: "on round classical columns", portico: "of tall classical columns under a pediment", canopy: "with no posts" };
+const PORCH_WORDS: Record<(typeof PORCH_STYLES)[number], string> = { posts: "with slim posts", columns: "on round classical columns", portico: "of tall classical columns under a pediment", canopy: "with no posts", veranda: "of slim timber posts under a lean-to roof over a timber deck" };
 /** What a thing in the garden is, by its sort or else its kind. */
 const GARDEN_WORDS: Partial<Record<string, string>> = {
   rectangle: "a rectangular swimming pool", rounded: "a round-ended swimming pool", oval: "an oval swimming pool", freeform: "a freeform swimming pool", l_shaped: "an L-shaped swimming pool",
@@ -379,7 +400,7 @@ function exteriorDetailWords(view: ExteriorView): string[] {
   for (const { element: e, side, count } of groups.values()) {
     const n = COUNT[count] ?? String(count);
     const plural = count > 1;
-    if (e.kind === "porch") parts.push(`${n} ${e.style === "canopy" ? "flat canopy" : e.style === "portico" ? "grand full-height portico" : `${e.roof === "gabled" ? "gabled" : "flat-roofed"} porch`}${plural ? (e.style === "canopy" ? "" : e.style === "portico" ? "s" : "es") : ""} ${PORCH_WORDS[e.style ?? "posts"]} on ${side}`);
+    if (e.kind === "porch") parts.push(`${n} ${e.style === "canopy" ? "flat canopy" : e.style === "portico" ? "grand full-height portico" : e.style === "veranda" ? "long veranda" : `${e.roof === "gabled" ? "gabled" : "flat-roofed"} porch`}${plural ? (e.style === "canopy" ? "" : e.style === "portico" || e.style === "veranda" ? "s" : "es") : ""} ${PORCH_WORDS[e.style ?? "posts"]} on ${side}`);
     else if (e.kind === "chimney") parts.push(`${n} ${FACING_WORDS[e.finish ?? "brick"]} chimney stack${plural ? "s" : ""} with chimney pots on ${side}`);
     else if (e.kind === "solar") parts.push(`an array of dark solar panels lying on the roof at ${side}`);
     else if (e.kind === "rooflight") parts.push(`${n} rooflight${plural ? "s" : ""} set in the roof at ${side}`);
@@ -406,10 +427,15 @@ function exteriorDetailWords(view: ExteriorView): string[] {
 
 const pitchWord = (degrees: number | undefined) => (degrees === undefined ? "" : degrees <= 26 ? "shallow " : degrees >= 40 ? "steep " : "");
 
+const TRIM_WORDS: Record<(typeof TRIMS)[number], string> = { classical: "stone quoins, string courses and a cornice", rafters: "exposed timber rafter ends under the eaves" };
+
 /** The roof in words: "a hipped natural slate roof", "a dark flat roof". */
-const roofWords = (view: { roof: (typeof ROOF_FINISHES)[number]; roofForm?: (typeof ROOF_FORMS)[number]; roofPitch?: number; gableFacing?: (typeof GABLE_FACINGS)[number] }) =>
-  view.roofForm === "hipped" ? `a ${pitchWord(view.roofPitch)}hipped ${ROOF_WORDS[view.roof]} roof with deep eaves`
-  : view.roofForm === "gabled" ? `a ${pitchWord(view.roofPitch)}pitched ${ROOF_WORDS[view.roof]} roof with gable ends flush with the walls${view.gableFacing === "front" ? ", the main gable facing the street" : view.gableFacing === "sides" ? ", its ridge running along the street and the gables at the sides" : ""}`
+const roofWords = (view: { roof: (typeof ROOF_FINISHES)[number]; roofForm?: (typeof ROOF_FORMS)[number]; roofPitch?: number; gableFacing?: (typeof GABLE_FACINGS)[number]; roofProfile?: (typeof ROOF_PROFILES)[number]; eaves?: (typeof EAVES)[number] }) =>
+  view.roofProfile === "mansard" ? `a steep ${ROOF_WORDS[view.roof]} mansard roof with a shallow top`
+  : view.roofProfile === "gablet" ? `a ${ROOF_WORDS[view.roof]} hip-and-gable (irimoya) roof with ${view.eaves === "deep" ? "very deep, sweeping" : "deep"} eaves`
+  : view.roofForm === "hipped" ? `a ${pitchWord(view.roofPitch)}hipped ${ROOF_WORDS[view.roof]} roof with ${view.eaves === "deep" ? "very deep" : view.eaves === "slim" ? "neat slim" : "deep"} eaves`
+  : view.roofForm === "gabled" ? `a ${pitchWord(view.roofPitch)}pitched ${ROOF_WORDS[view.roof]} roof with ${view.eaves === "deep" ? "deep eaves running on well past the gable ends" : "gable ends flush with the walls"}${view.gableFacing === "front" ? ", the main gable facing the street" : view.gableFacing === "sides" ? ", its ridge running along the street and the gables at the sides" : ""}`
+  : view.eaves === "deep" ? `a thin flat ${view.roof === "living" ? "planted " : ""}roof floating far out past the walls`
   : view.roof === "zinc" ? "a zinc roof"
   : view.roof === "copper" ? "a flat green copper roof"
   : view.roof === "living" ? "a flat roof planted with sedum"
@@ -430,7 +456,7 @@ export function renderPrompt(view: RenderView, style: InteriorStyle): string {
     const style = view.style ? ` in ${EXTERIOR_STYLE_WORDS[view.style]}` : "";
     const walls = view.wallColour ? `${EXTERIOR_WORDS[view.exterior]} in ${WALL_COLOUR_WORDS[view.wallColour]}` : EXTERIOR_WORDS[view.exterior];
     const door = view.doorColour ? `, a ${view.doorColour} front door` : "";
-    const detail = exteriorDetailWords(view);
+    const detail = [...(view.trim ? [TRIM_WORDS[view.trim]] : []), ...exteriorDetailWords(view)];
     const more = detail.length ? ` It has ${detail.join(", ").replace(/, ([^,]*)$/, " and $1")}; keep each of them exactly where the render shows it.` : "";
     return `Turn this 3D massing render into a photorealistic architectural photograph of ${shape}${storeysWord(view.storeys)} house${style} ${ANGLE_WORDS[view.angle ?? "front"]}: ${walls}, ${view.frames} window frames${door}, ${roofWords(view)}, a neat lawn, planting and ${LIGHT_WORDS[view.light ?? "day"]}.${more} ${keep}`;
   }
@@ -508,6 +534,8 @@ function floorKey(level: Level, target: StillTarget, appearance: Appearance, sty
     const extra = chosen.some((c) => c !== null) ? [chosen] : [];
     // The gables' facing too, only once set on a gabled roof.
     const gables = appearance.roofForm === "gabled" && appearance.gableFacing ? [`gables:${appearance.gableFacing}`] : [];
+    // And what was added to looks later still.
+    const shaped = [appearance.roofForm === "hipped" ? appearance.roofProfile : undefined, appearance.eaves, appearance.trim].some(Boolean) ? [{ shaped: [appearance.roofProfile ?? null, appearance.eaves ?? null, appearance.trim ?? null] }] : [];
     // The exterior model (own facings, window styles, shutters, elements) enters only once used, so older photos stay current.
     const facings = Object.values(level.walls)
       .filter((w) => w.role === "external" && w.finish)
@@ -533,7 +561,7 @@ function floorKey(level: Level, target: StillTarget, appearance: Appearance, sty
       .sort();
     const standing = features.length ? [{ features }] : [];
     const model = facings.length || windows.length || elements.length ? [[facings, windows, elements]] : [];
-    return hash(JSON.stringify(["exterior", outline, openings, level.rearWallId, appearance.exterior, appearance.frames, appearance.roof, ...form, ...style, ...extra, ...gables, ...model, ...roofs, ...standing, ...outdoors]));
+    return hash(JSON.stringify(["exterior", outline, openings, level.rearWallId, appearance.exterior, appearance.frames, appearance.roof, ...form, ...style, ...extra, ...gables, ...shaped, ...model, ...roofs, ...standing, ...outdoors]));
   }
   const room = level.rooms[target.roomId];
   const region = roomRegion(level, target.roomId);

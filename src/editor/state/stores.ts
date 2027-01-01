@@ -37,7 +37,8 @@ import {
   type ProjectDocument,
 } from "@/domain/project/schema";
 import type { Site } from "@/domain/project/site";
-import { applyExteriorPreset, setExteriorAppearance, type ExteriorChange, type ExteriorPresetId } from "@/domain/project/exterior";
+import { restyleHouse } from "@/domain/agent/houseStyle";
+import { setExteriorAppearance, type ExteriorChange, type ExteriorPresetId } from "@/domain/project/exterior";
 import { DEFAULT_VIEWPORT, type Viewport } from "../viewport/viewport";
 import { createHistory, pushHistory, redoHistory, undoHistory, type History } from "./history";
 import { newIdPrefix } from "./ids";
@@ -1393,9 +1394,16 @@ export function createEditorActions({ documents, session, project }: EditorStore
       restoredLooks.set(documents.getState().history.present, { before, after: appearance });
     },
 
-    /** Applies a whole exterior style preset as one step that `undoLook` takes back. */
+    /**
+     * Puts a whole style on the house as one step: its look, and what it builds
+     * (a portico, a balcony), in place of what the last style built.
+     */
     applyExteriorPreset(id: ExteriorPresetId) {
-      changeLook((a) => applyExteriorPreset(a, id));
+      if (readOnly()) return;
+      const plan = current();
+      const styled = restyleHouse(plan, project.getState().appearance, id, newIdPrefix());
+      if (styled.document === plan || !commit(styled.document)) return void changeLook(() => styled.appearance);
+      this.replaceLook(styled.appearance, true);
     },
 
     /** A validated exterior edit (roof shape and finish stay consistent, pitch stays in range); one step for `undoLook`. */
