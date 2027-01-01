@@ -51,6 +51,7 @@ export function FloatingToolbar() {
       ))}
       <Menu
         label="More tools"
+        side="right"
         testId="tool-more"
         className="tool-more"
         summary={
