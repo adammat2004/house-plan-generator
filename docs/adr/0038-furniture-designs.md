@@ -19,4 +19,4 @@ The user wants interiors that can really be made modern, cosy and so on, which n
 
 Kitchen units, islands, worktops, showers and shelving are still drawn in code, because they come in any length. Generated layouts arrive without the dressing; it comes with Furnish in a style.
 
-Plan schema v13 adds the designs, the elevation, the new kinds and the new styles.
+Plan schema v14 adds the designs, the elevation, the new kinds and the new styles.

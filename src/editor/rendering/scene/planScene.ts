@@ -449,7 +449,7 @@ export function elementOutlines(level: Level): ElementOutline[] {
     if (!axis) continue;
     const n = { x: -axis.normal.x, y: -axis.normal.y };
     const half = axis.wall.thickness / 2;
-    const [d0, d1] = e.kind === "dormer" ? [-1.4, -0.3] : [0, e.depth];
+    const [d0, d1] = e.kind === "dormer" ? [-1.4, -0.3] : e.kind === "solar" || e.kind === "rooflight" ? [-0.55 - e.depth * 0.8, -0.55] : [0, e.depth];
     const at = (s: number, d: number) => ({ x: axis.start.x + axis.dir.x * s + n.x * (half + d), y: axis.start.y + axis.dir.y * s + n.y * (half + d) });
     out.push({ id: e.id, kind: e.kind, ring: [at(e.offset, d0), at(e.offset + e.width, d0), at(e.offset + e.width, d1), at(e.offset, d1)] });
   }

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addOutside, createHouse, freshEditor, getDoc, showAddPanel } from "./support";
+import { addOutside, createHouse, freshEditor, getDoc, outsideTile, showAddPanel } from "./support";
 
 type Part = { id: string; kind: string; wallId: string; offset: number };
 const parts = async (page: Page) =>
@@ -47,7 +47,7 @@ test("porches, chimneys and dormers are dragged onto and along the house in Exte
   await showAddPanel(page);
   await page.waitForTimeout(800);
   const canvas = (await page.locator("canvas.three-canvas").boundingBox())!;
-  const chimney = (await page.getByTestId("add-outside-chimney").boundingBox())!;
+  const chimney = (await (await outsideTile(page, "chimney")).boundingBox())!;
   await dragBetween(page, { x: chimney.x + 30, y: chimney.y + 20 }, { x: canvas.x + canvas.width * 0.62, y: canvas.y + canvas.height * 0.45 });
   await expect.poll(async () => (await parts(page)).map((p) => p.kind).sort()).toEqual(["chimney", "porch"]);
   await expect(page.getByTestId("chat-focus")).toContainText("Chimney");
@@ -160,7 +160,7 @@ test("a balcony is placed by clicking a lit-up wall, and a house with no upstair
   await expect(page.getByTestId("three-view")).toBeVisible();
 
   // With one storey there's nowhere for it: it says so, and one click adds the storey and carries on.
-  await page.getByTestId("add-outside-balcony").click();
+  await (await outsideTile(page, "balcony")).click();
   await expect(page.getByTestId("placing-note")).toContainText("one storey");
   await page.getByTestId("placing-fix").click();
   await expect(page.getByTestId("storey-count")).toHaveText("2");
@@ -174,7 +174,7 @@ test("a balcony is placed by clicking a lit-up wall, and a house with no upstair
 
   // Clicked on the front wall upstairs, it goes there and nowhere else, and its settings show on their own.
   await page.getByTestId("exterior-view-front").click();
-  await page.getByTestId("add-outside-balcony").click();
+  await (await outsideTile(page, "balcony")).click();
   const doc = await getDoc(page);
   const upstairs = doc.levels[1];
   const front = upstairs.envelope.wallIds.find((id) => upstairs.vertices[upstairs.walls[id].startVertexId].y < 1 && upstairs.vertices[upstairs.walls[id].endVertexId].y < 1)!;

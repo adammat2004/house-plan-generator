@@ -166,6 +166,8 @@ export const SITE_THEME = {
   surface: { paving: "#ebe5da", brick: "#d9b3a2", gravel: "#e3dccd", tarmac: "#c3c3c1", concrete: "#dcdad4", decking: "#dcc3a1" },
   outbuilding: "#d9d3c8",
   outbuildingLine: "#8b857a",
+  /** What the rest of the garden's drawn in; see scene/gardenDrawing.ts. */
+  thing: { water: "#a3cfd8", edge: "#e6dfd1", timber: "#c39a6b", metal: "#7d7a74", stone: "#cfc7b9", roof: "#d9d3c8", glass: "#d6e4e2", soil: "#a88b6c", plant: "#7f9467", flower: "#b99ac4", court: "#c98a70", green: "#9db583", chalk: "#fbf8f1", fire: "#e39a4f" },
 } as const;
 
 /** Floor finishes as drawn on the plan in Designs (light enough for labels). */

@@ -1,4 +1,5 @@
-import type { Circulation, Door, NewElement, NewGround, WallColour, WallFinish, WindowStyle, ExternalWallPreference, FloorMaterial, FloorTone, Furniture, FurnitureColour, GroundSurface, Id, Opening, PlanDocument, Point2, RoomInteriorStyle, SectionRoof, RoomType, Staircase, RoomPaint, Window, WorktopMaterial } from "../plan/types";
+import type { GroundStyle, POOL_SURROUNDS } from "../exterior/catalog";
+import type { Circulation, Door, NewElement, NewGround, WallColour, WallFinish, WindowShape, WindowStyle, PorchStyle, ExternalWallPreference, FloorMaterial, FloorTone, Furniture, FurnitureColour, GroundSurface, Id, Opening, PlanDocument, Point2, RoomInteriorStyle, SectionRoof, RoomType, Staircase, RoomPaint, Window, WorktopMaterial } from "../plan/types";
 import type { EnvelopeSide } from "../geometry/outline";
 
 export type IssueCode =
@@ -58,6 +59,8 @@ export type OpeningChanges = Partial<OpeningCommon> &
     shutters?: boolean | null;
     /** Windows: whether it stands out as a bay; `null` or `false` puts it back in the wall. */
     bay?: boolean | null;
+    /** Windows: its outline; `null` goes back to square. */
+    shape?: WindowShape | null;
     /** Doors: whether it's a garage door. */
     garage?: boolean | null;
     /** Doors in inside walls: whether it's an opening with no door in it. */
@@ -72,6 +75,8 @@ export interface ElementChanges {
   width?: number;
   depth?: number;
   roof?: "flat" | "gabled";
+  /** Porches only. */
+  style?: PorchStyle;
   finish?: WallFinish | null;
   /** Balconies only. */
   balustrade?: "metal" | "glass" | "timber";
@@ -85,9 +90,13 @@ export interface GroundChanges {
   depth?: number;
   /** Patios and driveways. */
   surface?: GroundSurface;
-  /** Garages. */
+  /** Garages, garden rooms and carports. */
   roof?: "gabled" | "hipped" | "flat";
-  /** Garages: `null` goes back to the house's own facing. */
+  /** What comes in several sorts: which. */
+  style?: GroundStyle;
+  /** Pools: what's laid round one. */
+  surround?: (typeof POOL_SURROUNDS)[number];
+  /** Garages and garden rooms: `null` goes back to the house's own facing. */
   finish?: WallFinish | null;
 }
 

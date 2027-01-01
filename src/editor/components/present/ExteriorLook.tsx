@@ -29,6 +29,10 @@ const EXTERIOR_LABEL: Record<ExteriorFinish, string> = {
   stone: "Stone",
   dark_render: "Dark render",
   weatherboard: "Weatherboard",
+  limestone: "Limestone",
+  charred_timber: "Black timber",
+  metal: "Dark metal",
+  concrete: "Concrete",
 };
 const EXTERIOR_SWATCH: Record<ExteriorFinish, string> = {
   white_render: EXTERIOR.white_render,
@@ -38,11 +42,15 @@ const EXTERIOR_SWATCH: Record<ExteriorFinish, string> = {
   stone: "repeating-linear-gradient(0deg, #b9b1a3 0 8px, #8c867b 8px 9px)",
   dark_render: EXTERIOR.dark_render,
   weatherboard: "repeating-linear-gradient(0deg, #f1eee7 0 5px, #c9c5bd 5px 6px)",
+  limestone: "repeating-linear-gradient(0deg, #ddd1b8 0 11px, #bfb298 11px 12px)",
+  charred_timber: "repeating-linear-gradient(90deg, #34302e 0 6px, #171514 6px 7px)",
+  metal: "repeating-linear-gradient(90deg, #4d545a 0 12px, #6d757c 12px 13px)",
+  concrete: EXTERIOR.concrete,
 };
 const WALL_COLOUR_LABEL: Record<WallColour, string> = CATALOG_WALL_COLOUR_LABEL;
 const FRAME_LABEL: Record<FrameFinish, string> = { black: "Black", white: "White", oak: "Oak", grey: "Grey", bronze: "Bronze" };
 const DOOR_LABEL: Record<DoorColour, string> = { white: "White", black: "Black", navy: "Navy", green: "Green", red: "Red", yellow: "Yellow", oak: "Oak" };
-export const ROOF_LABEL: Record<RoofFinish, string> = { membrane: "Flat membrane", zinc: "Zinc", slate: "Slate", tile: "Clay tile", shingle: "Shingle" };
+export const ROOF_LABEL: Record<RoofFinish, string> = { membrane: "Flat membrane", zinc: "Zinc", slate: "Slate", tile: "Clay tile", shingle: "Shingle", copper: "Copper", thatch: "Thatch", living: "Living roof" };
 
 export function Swatches<T extends string>({ label, options, value, names, swatch, onPick, testPrefix }: { label: string; options: readonly T[]; value: T | undefined; names: Record<T, string>; swatch: Record<T, string>; onPick: (v: T) => void; testPrefix: string }) {
   return (
@@ -71,7 +79,7 @@ function PresetArt({ id }: { id: (typeof EXTERIOR_PRESET_IDS)[number] }) {
   return (
     <svg viewBox="0 0 96 64" className="preset-art" aria-hidden>
       <rect x="0" y="52" width="96" height="12" fill="var(--surface-3)" />
-      <rect x="14" y="26" width="68" height="28" fill={look.exterior === "brick" ? "#9d5b43" : look.exterior === "timber" ? "#8c6a49" : wall} />
+      <rect x="14" y="26" width="68" height="28" fill={wall} />
       {look.roofForm === "flat" && <rect x="11" y="22" width="74" height="5" fill={roof} />}
       {look.roofForm === "gabled" && <polygon points={`10,27 48,${27 - steep} 86,27`} fill={roof} />}
       {look.roofForm === "hipped" && <polygon points={`10,27 28,${27 - steep * 0.75} 68,${27 - steep * 0.75} 86,27`} fill={roof} />}

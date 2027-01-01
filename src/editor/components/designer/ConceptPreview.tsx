@@ -7,6 +7,7 @@ import { groundRect } from "@/domain/exterior/grounds";
 import type { Level, PlanDocument } from "@/domain/plan/types";
 import { SITE_THEME } from "../../rendering/konva/theme";
 import { buildGarden } from "../../rendering/scene/garden";
+import { gardenMarks, plantedTrees } from "../../rendering/scene/gardenDrawing";
 import { buildPlanScene } from "../../rendering/scene/planScene";
 import { labelsClear, type StairPrimitive } from "../../rendering/scene/stairScene";
 import { PlanDrawing, stairsOn, svgLine, type PlanPalette } from "./PlanThumbnail";
@@ -91,6 +92,7 @@ export const ConceptPreview = memo(function ConceptPreview({
             {garden.garages.map((g) => (
               <path key={g.id} d={shapes([rectToPolygon(groundRect(g))])} fill={SITE_THEME.outbuilding} stroke={SITE_THEME.outbuildingLine} strokeWidth={0.05} />
             ))}
+            {gardenMarks(garden.things ?? []).map(({ id: key, marks }) => marks.map((m, i) => <path key={`${key}${i}`} d={svgLine(m.points, !m.open)} fill={m.fill ? SITE_THEME.thing[m.fill] : "none"} stroke={m.line && SITE_THEME.thing[m.line]} strokeWidth={0.04} />))}
           </>
         )}
         {scene.outsideRing ? (
@@ -98,7 +100,7 @@ export const ConceptPreview = memo(function ConceptPreview({
         ) : (
           <rect x={r.minX + 0.25} y={r.minY - 0.3} width={r.maxX - r.minX} height={r.maxY - r.minY} fill="rgba(40, 38, 30, 0.14)" />
         )}
-        {garden?.trees.map((t, i) => (
+        {garden && [...garden.trees, ...plantedTrees(garden.things ?? [])].map((t, i) => (
           <g key={i}>
             <circle cx={t.x + t.r * 0.35} cy={t.y - t.r * 0.35} r={t.r} fill={SITE_THEME.treeShadow} />
             <circle cx={t.x} cy={t.y} r={t.r} fill={SITE_THEME.canopy[t.shade % SITE_THEME.canopy.length]} />

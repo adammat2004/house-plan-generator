@@ -2,11 +2,11 @@ import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import { applyCommand } from "@/domain/commands";
 import { placeBalcony } from "@/domain/exterior/balcony";
-import { ELEMENT_LIMITS, GROUND_KINDS } from "@/domain/exterior/catalog";
+import { ELEMENT_LIMITS, GROUND_KINDS, GROUND_LABEL, inRoof } from "@/domain/exterior/catalog";
 import { deriveLevelGeometry } from "@/domain/geometry/derive";
 import { LIMITS } from "@/domain/plan/defaults";
 import type { ElementKind, GroundKind, Id, PlanDocument } from "@/domain/plan/types";
-import { isOpeningKind, OPENING_SIZE, type PartKind } from "../../rendering/three/elementPlacement";
+import { OPENING_SIZE, type OpeningSize, type PartKind } from "../../rendering/three/elementPlacement";
 import { houseAxes, newExtensionWidth } from "../../rendering/three/extensionDrag";
 import { endPartPreview, faceWalls3d, previewPart } from "../../rendering/three/registry";
 import { editor, editorStores } from "../../state/editor";
@@ -24,7 +24,16 @@ import { addBalconyOutside, addExtensionOutside, addGroundOutside, addOpeningOut
  */
 
 /** What can be added outside: a door, window or feature, a whole extension, or something in the garden. */
-export type AddKind = PartKind | GroundKind | "extension";
+export type AddKind = PartKind | GroundKind | "extension" | "glass_doors" | "glass_wall";
+
+/** The doors and windows that can be added: which it is, and its size. */
+const OPENINGS = {
+  window: { opening: "window", size: OPENING_SIZE.window },
+  door: { opening: "door", size: OPENING_SIZE.door },
+  glass_doors: { opening: "door", size: { width: 3.6, height: 2.2, sill: 0 } },
+  glass_wall: { opening: "window", size: { width: 4.6, height: 2.3, sill: 0.02, style: "panes" } },
+} as const satisfies Partial<Record<AddKind, { opening: "window" | "door"; size: OpeningSize }>>;
+const isOpening = (kind: AddKind): kind is keyof typeof OPENINGS => kind in OPENINGS;
 
 export const ADD_NAME: Record<AddKind, string> = {
   extension: "extension",
@@ -33,11 +42,19 @@ export const ADD_NAME: Record<AddKind, string> = {
   porch: "porch",
   chimney: "chimney",
   dormer: "dormer",
+  solar: "solar panels",
+  rooflight: "rooflight",
+  glass_doors: "glass doors",
+  glass_wall: "glass wall",
   balcony: "balcony",
-  patio: "patio",
-  driveway: "driveway",
-  garage: "garage",
+  ...(Object.fromEntries(GROUND_KINDS.map((k) => [k, GROUND_LABEL[k].toLowerCase()])) as Record<GroundKind, string>),
 };
+
+const PLURAL: ReadonlySet<AddKind> = new Set(["gates", "solar", "glass_doors"]);
+/** What's spoken of as several: "your gates go". */
+export const isPlural = (kind: AddKind) => PLURAL.has(kind);
+/** "a porch", "an extension", "gates". */
+export const aNew = (kind: AddKind) => (PLURAL.has(kind) ? ADD_NAME[kind] : `${/^[aeiou]/.test(ADD_NAME[kind]) ? "an" : "a"} ${ADD_NAME[kind]}`);
 
 export const isGardenKind = (kind: AddKind): kind is GroundKind => (GROUND_KINDS as readonly string[]).includes(kind);
 
@@ -73,6 +90,10 @@ const SIDES: Record<Exclude<AddKind, GroundKind>, readonly Facing[]> = {
   porch: ["front", "back", "left", "right"],
   chimney: ["left", "right", "back", "front"],
   dormer: ["front", "back", "left", "right"],
+  solar: ["back", "left", "right", "front"],
+  rooflight: ["back", "front", "left", "right"],
+  glass_doors: ["back", "left", "right", "front"],
+  glass_wall: ["back", "left", "right", "front"],
   balcony: ["back", "front", "left", "right"],
 };
 
@@ -86,10 +107,10 @@ function takes(plan: PlanDocument, kind: Exclude<AddKind, GroundKind>, wall: Out
     const width = newExtensionWidth(axis);
     return applyCommand(plan, { type: "addExtension", extension: { wallId: wall.wallId, width, offset: (axis.length - width) / 2, roof: { form: "flat" } } }).ok;
   }
-  if (kind === "window" || kind === "door") {
-    const size = OPENING_SIZE[kind];
+  if (isOpening(kind)) {
+    const { opening, size } = OPENINGS[kind];
     const length = deriveLevelGeometry(level).axes.get(wall.wallId)?.length ?? 0;
-    for (let offset = 0.1; offset + size.width <= length; offset += 0.3) if (!checkPart({ kind: "addOpening", opening: kind, size, spot: { wallId: wall.wallId, offset } })) return true;
+    for (let offset = 0.1; offset + size.width <= length; offset += 0.3) if (!checkPart({ kind: "addOpening", opening, size, spot: { wallId: wall.wallId, offset } })) return true;
     return false;
   }
   const width = ELEMENT_LIMITS[kind].width.default;
@@ -101,7 +122,7 @@ function takes(plan: PlanDocument, kind: Exclude<AddKind, GroundKind>, wall: Out
 export function wallsFor(kind: Exclude<AddKind, GroundKind>): Id[] {
   const plan = editor.current();
   const floors = outsideOf(plan);
-  const on = kind === "dormer" ? floors.slice(-1) : kind === "balcony" ? floors.slice(1) : kind === "window" || kind === "door" ? floors : floors.slice(0, 1);
+  const on = kind !== "extension" && !isOpening(kind) && inRoof(kind) ? floors.slice(-1) : kind === "balcony" ? floors.slice(1) : isOpening(kind) ? floors : floors.slice(0, 1);
   const walls = on.flatMap((f) => f.walls);
   return SIDES[kind].flatMap((side) => walls.filter((w) => w.facing === side && takes(plan, kind, w))).map((w) => w.wallId);
 }
@@ -156,7 +177,7 @@ export function startPlacing(kind: AddKind) {
   }
   const walls = wallsFor(kind);
   if (!walls.length) {
-    return placingStore.setState({ ...NOTHING, blocked: { kind, why: kind === "dormer" ? "There's no clear roof slope left for a dormer. Move or remove one first." : `No wall has room for ${kind === "extension" ? "an extension" : `a ${ADD_NAME[kind]}`} at the moment.`, fix: null } });
+    return placingStore.setState({ ...NOTHING, blocked: { kind, why: kind !== "extension" && !isOpening(kind) && inRoof(kind) ? `There's no clear roof slope left for ${aNew(kind)}. Move or remove something first.` : `No wall has room for ${aNew(kind)} at the moment.`, fix: null } });
   }
   const first = from && walls.includes(from) ? from : null;
   placingStore.setState({ ...NOTHING, placing: kind, walls, from: first });
@@ -178,7 +199,7 @@ export function fixAndPlace() {
   startPlacing(blocked.kind);
 }
 
-const seen = (kind: AddKind, x: number, y: number) => previewPart(kind, x, y);
+const seen = (kind: AddKind, x: number, y: number) => (isOpening(kind) ? previewPart(OPENINGS[kind].opening, x, y, OPENINGS[kind].size) : previewPart(kind, x, y));
 
 /** Shows it where the pointer is. */
 export function placeOver(x: number, y: number) {
@@ -202,8 +223,8 @@ export function placeAt(x: number, y: number) {
         ? commitPart({ kind: "addGround", ground: over.ground })
         : kind === "extension"
           ? commitPart({ kind: "addExtension", width: over.width!, spot: over.spot! })
-          : isOpeningKind(kind as PartKind)
-            ? commitPart({ kind: "addOpening", opening: kind as "window" | "door", size: OPENING_SIZE[kind as "window" | "door"], spot: over.spot! })
+          : isOpening(kind)
+            ? commitPart({ kind: "addOpening", ...OPENINGS[kind], spot: over.spot! })
             : commitPart({ kind: "add", element: kind as ElementKind, width: ELEMENT_LIMITS[kind as ElementKind].width.default, spot: over.spot! })));
   if (why) placingStore.setState({ problem: why });
   else stopPlacing();
@@ -219,11 +240,33 @@ export function placeForMe() {
       ? addExtensionOutside(from)
       : kind === "balcony"
         ? addBalconyOutside(from)
-        : isOpeningKind(kind)
-          ? addOpeningOutside(kind, from ?? walls[0] ?? null)
+        : isOpening(kind)
+          ? kind === "window" || kind === "door"
+            ? addOpeningOutside(kind, from ?? walls[0] ?? null)
+            : addWide(kind, from ? [from, ...walls] : walls)
           : addFeature(kind, from ? [from, ...walls] : walls);
   if (why) return void placingStore.setState({ problem: why });
   stopPlacing();
+}
+
+/** Glass doors or a glass wall on the first of these walls with room, as near its middle as it fits. */
+function addWide(kind: "glass_doors" | "glass_wall", walls: readonly Id[]): string | null {
+  const { opening, size } = OPENINGS[kind];
+  const plan = editor.current();
+  for (const wallId of walls) {
+    const level = plan.levels.find((l) => l.walls[wallId]);
+    const length = level ? (deriveLevelGeometry(level).axes.get(wallId)?.length ?? 0) : 0;
+    const middle = (length - size.width) / 2;
+    for (let step = 0; step <= middle; step += 0.1)
+      for (const offset of [middle + step, middle - step]) {
+        const change = { kind: "addOpening", opening, size, spot: { wallId, offset } } as const;
+        if (checkPart(change)) continue;
+        const why = commitPart(change);
+        if (!why) faceWalls3d([wallId]);
+        return why;
+      }
+  }
+  return `There's no wall with room for ${aNew(kind)}.`;
 }
 
 /** A porch, chimney or dormer on the first of these walls with room, picked and ready to drag. */
@@ -238,5 +281,5 @@ function addFeature(kind: ElementKind, walls: readonly Id[]): string | null {
     if (!why) faceWalls3d([wallId]);
     return why;
   }
-  return `There's no wall with room for a ${ADD_NAME[kind]}.`;
+  return `There's no wall with room for ${aNew(kind)}.`;
 }

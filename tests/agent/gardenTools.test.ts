@@ -29,7 +29,7 @@ const house = () => {
 describe("garden tools", () => {
   it("adds a patio, a garage and a driveway to it, changes them and takes them away", () => {
     const patio = changed(house(), "add_to_garden", { kind: "patio", surface: "decking", widthM: 6 });
-    expect(patio.summary).toBe("Added a 6.0 × 3.5 m patio in timber decking.");
+    expect(patio.summary).toBe("Added a 6.0 × 3.5 m patio in timber decking on the north side.");
     const garage = changed(patio.document, "add_to_garden", { kind: "garage", cars: 2, roof: "hipped", finish: "brick" });
     const drive = changed(garage.document, "add_to_garden", { kind: "driveway" });
     const seen = gardenSummary(level(drive.document));
