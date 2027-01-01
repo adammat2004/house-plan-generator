@@ -1,5 +1,7 @@
 import { roundToPrecision } from "../../geometry/numeric";
-import { COLOURED_PART, FURNITURE_LIMITS, hasWorktop } from "../../furniture/catalog";
+import { COLOURED_PART, FURNITURE_LIMITS, hasWorktop, mountOf } from "../../furniture/catalog";
+import { designById, designKind } from "../../furniture/designs";
+import { carryTops } from "../../furniture/mounts";
 import { FURNITURE_COLOURS, FURNITURE_KINDS, FURNITURE_ROTATIONS, WORKTOP_MATERIALS } from "../../plan/schema";
 import type { Furniture, Id, Level } from "../../plan/types";
 import { fail, requireFinite, requireLength } from "../ops";
@@ -31,6 +33,9 @@ function normalise(item: Furniture): Furniture {
     height: requireLength(item.height, "Height", minHeight, maxHeight),
     ...(item.colour && COLOURED_PART[item.kind] ? { colour: item.colour } : {}),
     ...(item.top && hasWorktop(item.kind) ? { top: item.top } : {}),
+    // A design this version doesn't know is left off, and the piece takes its room's style.
+    ...(designById(item.design)?.kind === designKind(item.kind) ? { design: item.design } : {}),
+    ...(item.elevation !== undefined && mountOf(item.kind) === "wall" ? { elevation: roundToPrecision(Math.min(10, Math.max(0, requireFinite(item.elevation, "Height off the floor")))) } : {}),
   };
 }
 
@@ -56,12 +61,19 @@ export function updateFurniture(level: Level, furnitureId: Id, changes: Furnitur
     height: changes.height ?? current.height,
     colour: changes.colour === undefined ? current.colour : (changes.colour ?? undefined),
     top: changes.top === undefined ? current.top : (changes.top ?? undefined),
+    design: changes.design === undefined ? current.design : (changes.design ?? undefined),
+    elevation: changes.elevation === undefined ? current.elevation : (changes.elevation ?? undefined),
   });
   if (JSON.stringify(item) === JSON.stringify(current)) return level;
-  return { ...level, furniture: { ...level.furniture, [furnitureId]: item } };
+  return carryTops(level, { ...level, furniture: { ...level.furniture, [furnitureId]: item } });
 }
 
+/** Takes pieces out, with whatever stands on them. */
 export function deleteFurniture(level: Level, furnitureIds: Id[]): Level {
+  return carryTops(level, without(level, furnitureIds));
+}
+
+function without(level: Level, furnitureIds: Id[]): Level {
   if (!furnitureIds.length) return level;
   const furniture = { ...level.furniture };
   for (const id of furnitureIds) {
@@ -73,7 +85,7 @@ export function deleteFurniture(level: Level, furnitureIds: Id[]): Level {
 
 /** Removes `remove`, then adds `add`, as one edit (furnishing or clearing a room). */
 export function replaceFurniture(level: Level, remove: Id[], add: Furniture[]): Level {
-  let next = deleteFurniture(level, remove.filter((id) => level.furniture[id]));
+  let next = without(level, remove.filter((id) => level.furniture[id]));
   for (const item of add) next = addFurniture(next, item);
-  return next;
+  return carryTops(level, next);
 }

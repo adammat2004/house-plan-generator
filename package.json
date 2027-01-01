@@ -18,6 +18,7 @@
     "eval": "vitest run --config vitest.eval.config.mts",
     "assets:build": "vitest run --config vitest.assets.config.mts build",
     "assets:publish": "vitest run --config vitest.assets.config.mts publish",
+    "assets:library": "vitest run --config vitest.assets.config.mts library",
     "check": "npm run typecheck && npm run lint && npm test && npm run test:e2e"
   },
   "dependencies": {

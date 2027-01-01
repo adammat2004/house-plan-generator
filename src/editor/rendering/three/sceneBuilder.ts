@@ -18,7 +18,9 @@ import { finishCanvas } from "../scene/paintFinish";
 import { FLOOR_TONE_SWATCH } from "@/domain/interior/furnitureColours";
 import type { FurnitureTone } from "./furnitureModel";
 import { modelFurnitureColour } from "../scene/style";
-import type { FurnitureModels } from "./furnitureAssets";
+import { placementStyles, type FurnitureModels } from "./furnitureAssets";
+import { footOf } from "../assets/manifest";
+import { mountOf } from "@/domain/furniture/catalog";
 import { windowOutline } from "./houseModel";
 import type { Box, HouseModel } from "./houseModel";
 import { Details, dressDoor, dressRoof, dressWall, glazedDoor, type Dressing } from "./exteriorDetail";
@@ -387,11 +389,14 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
   };
   // Furniture from the asset library where its model has loaded; the rest stays boxes.
   const modelled = new Set<string>();
-  for (const { item, z, cap, style } of models ? (model.furniture ?? []) : []) {
+  const styleOf = placementStyles(model.furniture, appearance.interiorStyle);
+  for (const { item, z, cap, style, among, ceiling = Infinity } of models ? (model.furniture ?? []) : []) {
     const object = models!.instance(item, style ?? appearance.interiorStyle);
     if (!object) continue;
-    object.position.y = z;
-    if (Number.isFinite(cap)) cutModel(object, z + cap);
+    object.position.y = z + (among ? footOf(item, among, ceiling, styleOf) : 0);
+    // A light's flex is as long as the room is high: any more of it is above the ceiling.
+    const top = mountOf(item.kind) === "ceiling" ? Math.min(cap, ceiling) : cap;
+    if (Number.isFinite(top)) cutModel(object, z + top);
     group.add(object);
     modelled.add(item.id);
   }

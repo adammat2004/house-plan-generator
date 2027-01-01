@@ -60,9 +60,9 @@ describe("room finishes", () => {
     if (again.ok) expect(level(again.document).rooms[id]).toMatchObject({ wallColour: "navy", interiorStyle: "industrial" });
   });
 
-  it("offers ten paints and the six interior styles", () => {
+  it("offers ten paints and the nine interior styles", () => {
     expect(PAINT_COLOURS).toHaveLength(11);
-    expect(INTERIOR_STYLES).toHaveLength(6);
+    expect(INTERIOR_STYLES).toHaveLength(9);
   });
 });
 
@@ -75,9 +75,8 @@ describe("furnish in a style", () => {
     expect(layoutOf(a.document)).toEqual(layoutOf(b.document));
     const usual = furnishRoom(level(doc), id, `x-${id}`)!;
     const round = (r: (string | number)[]) => r.map((v) => (typeof v === "number" ? Math.round(v * 1000) / 1000 : v));
-    expect(layoutOf(a.document).map(round)).toEqual(
-      usual.items.map((f) => [f.kind, f.position.x, f.position.y, f.rotation]).sort().map(round),
-    );
+    // The furniture is where it usually goes; the style's rugs, lamps and pictures come on top.
+    expect(layoutOf(a.document).map(round)).toEqual(expect.arrayContaining(usual.items.map((f) => [f.kind, f.position.x, f.position.y, f.rotation]).map(round)));
     expect(level(a.document).rooms[id].interiorStyle).toBe("scandinavian");
   });
 

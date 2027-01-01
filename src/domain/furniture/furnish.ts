@@ -3,8 +3,9 @@ import type { PlanCommand } from "../commands/types";
 import { levelKeepOut, type KeepOut } from "../geometry/stairs";
 import type { Rect } from "../geometry/vector";
 import { groundLevel, levelById } from "../plan/levels";
-import type { Furniture, FurnitureKind, FurnitureRotation, Id, Level, PlanDocument, Point2, RoomType } from "../plan/types";
+import type { Furniture, FurnitureKind, FurnitureRotation, Id, Level, PlanDocument, Point2, RoomInteriorStyle, RoomType } from "../plan/types";
 import { FURNITURE_CATALOG } from "./catalog";
+import { dressing } from "./mounted";
 import { backDirection, rectOverlapArea, rotationFacing } from "./geometry";
 import {
   best,
@@ -46,6 +47,8 @@ export interface FurnishOptions {
   seed?: number;
   /** Where the kitchen was, so a changed room keeps it at that end. */
   kitchenNear?: Point2;
+  /** Adds what makes the room look lived in as well: rugs, lamps, pictures and so on, of this style. */
+  dress?: RoomInteriorStyle;
 }
 
 /** Where along a wall face an item stands. */
@@ -333,8 +336,10 @@ export function furnishRoom(level: Level, roomId: Id, idPrefix: string, options:
   if (!ctx) return null;
   const layout = new Layout(ctx, options.seed ?? 0, options.kitchenNear);
   RECIPES[room.type]?.(layout);
+  const items = layout.placed.map((p, i) => toFurniture(p, `${idPrefix}-f${i + 1}`));
+  if (options.dress) items.push(...dressing(ctx, items, room.type, options.dress).map((p, i) => toFurniture(p, `${idPrefix}-d${i + 1}`)));
   return {
-    items: layout.placed.map((p, i) => toFurniture(p, `${idPrefix}-f${i + 1}`)),
+    items,
     remove: options.keepExisting ? [] : existing,
     missing: layout.missing,
   };

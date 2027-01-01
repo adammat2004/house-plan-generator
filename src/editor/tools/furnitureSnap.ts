@@ -1,12 +1,13 @@
 import { roomAtPoint } from "@/domain/design/analysis";
-import { FURNITURE_CATALOG } from "@/domain/furniture/catalog";
-import { furnitureRect, halfExtents, rectOverlapArea, rotationFacing } from "@/domain/furniture/geometry";
+import { FURNITURE_CATALOG, mountOf } from "@/domain/furniture/catalog";
+import { heights } from "@/domain/furniture/mounts";
+import { backDirection, furnitureRect, halfExtents, rectOverlapArea, rotationFacing } from "@/domain/furniture/geometry";
 import { rectInRoom, roomContext, type RoomEdge } from "@/domain/furniture/layout";
 import { roundToPrecision } from "@/domain/geometry/numeric";
 import type { Furniture, Id, Level, Point2 } from "@/domain/plan/types";
 import type { SnapIndicator } from "../state/stores";
 
-export type FurniturePose = Pick<Furniture, "kind" | "position" | "rotation" | "width" | "depth">;
+export type FurniturePose = Pick<Furniture, "kind" | "position" | "rotation" | "width" | "depth"> & Partial<Pick<Furniture, "height" | "elevation">>;
 
 export interface FurnitureSnapOptions {
   /** Pointer acquisition radius in metres. */
@@ -46,7 +47,7 @@ export function snapFurniture(level: Level, pose: FurniturePose, { radius, grid 
     const sign = edge.horizontal ? edge.normal.y : edge.normal.x;
     const target = edge.line - sign * acrossHalf;
     const d = Math.abs((edge.horizontal ? pose.position.y : pose.position.x) - target);
-    if (d <= Math.max(WALL_REACH, radius * 3) && (!best || d < best.d)) best = { edge, d };
+    if (d <= (mountOf(pose.kind) === "wall" ? Infinity : Math.max(WALL_REACH, radius * 3)) && (!best || d < best.d)) best = { edge, d };
   }
   if (!best) return free();
 
@@ -89,18 +90,40 @@ export function poseIsClear(level: Level, pose: FurniturePose, ignore?: Id): boo
   if (!ctx) return false;
   const body = furnitureRect(pose);
   if (!rectInRoom(ctx, body)) return false;
+  const mount = mountOf(pose.kind);
+  if (mount !== "floor" && mount !== "wall") return true;
   if (ctx.doorZones.some((z) => rectOverlapArea(body, z) > 0.01)) return false;
-  return !Object.values(level.furniture).some((f) => f.id !== ignore && rectOverlapArea(body, furnitureRect(f)) > 0.005);
+  const [z0, z1] = heights({ height: FURNITURE_CATALOG[pose.kind].height, ...pose });
+  if (mount === "wall") {
+    // It has to hang on something.
+    const back = backDirection(pose.rotation);
+    const face = back.y ? (back.y > 0 ? body.maxY : body.minY) : back.x > 0 ? body.maxX : body.minX;
+    if (!ctx.edges.some((e) => e.normal.x === back.x && e.normal.y === back.y && Math.abs(e.line - face) < 0.1)) return false;
+  }
+  return !Object.values(level.furniture).some((f) => {
+    if (f.id === ignore || (mountOf(f.kind) !== mount && !(mount === "wall" && mountOf(f.kind) === "floor"))) return false;
+    const [a, b] = heights(f);
+    return a < z1 && b > z0 && rectOverlapArea(body, furnitureRect(f)) > (mount === "wall" ? 1e-3 : 0.005);
+  });
 }
 
-/** The piece of furniture under a point, preferring the smallest when they overlap. */
+/** What's picked first where pieces are over one another: a rug is under everything, and a light hangs over what's meant. */
+const PICK = { top: 0, wall: 0, floor: 0, ceiling: 1, rug: 2 } as const;
+
+/**
+ * The piece of furniture under a point, preferring one that's really there
+ * over one within the tolerance, and the smallest when they overlap: a lamp
+ * rather than the table it's on, but the table beside the lamp.
+ */
 export function hitFurniture(level: Level, p: Point2, tolerance = 0): Id | null {
-  let hit: { id: Id; area: number } | null = null;
+  let hit: { id: Id; rank: [near: number, pick: number, area: number] } | null = null;
   for (const item of Object.values(level.furniture)) {
     const r = furnitureRect(item);
-    if (p.x < r.minX - tolerance || p.x > r.maxX + tolerance || p.y < r.minY - tolerance || p.y > r.maxY + tolerance) continue;
-    const area = (r.maxX - r.minX) * (r.maxY - r.minY);
-    if (!hit || area < hit.area) hit = { id: item.id, area };
+    const off = Math.max(r.minX - p.x, p.x - r.maxX, r.minY - p.y, p.y - r.maxY, 0);
+    if (off > tolerance) continue;
+    const rank: [number, number, number] = [off > 0 ? 1 : 0, PICK[mountOf(item.kind)], (r.maxX - r.minX) * (r.maxY - r.minY)];
+    const first = hit && rank.findIndex((v, i) => v !== hit!.rank[i]);
+    if (!hit || (first !== null && first >= 0 && rank[first] < hit.rank[first])) hit = { id: item.id, rank };
   }
   return hit?.id ?? null;
 }
