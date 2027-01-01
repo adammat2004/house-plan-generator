@@ -363,6 +363,25 @@ function evenSided<M extends THREE.Material>(material: M): M {
 
 const NONE = () => {};
 
+/** Trees are drawn together with those in the same square of this size, m. */
+const STAND = 50;
+
+function plantStand(mesh: THREE.InstancedMesh) {
+  let n = 0;
+  for (const tree of mesh.userData.stand as THREE.Group[]) {
+    if (!tree.visible) continue;
+    tree.updateMatrix();
+    mesh.setMatrixAt(n++, tree.matrix);
+  }
+  mesh.count = n;
+  mesh.instanceMatrix.needsUpdate = true;
+}
+
+/** Draws just the trees that are showing. Call after hiding or showing any. */
+export function syncTrees(house: THREE.Object3D) {
+  for (const o of house.children) if (o.userData.stand) plantStand(o as THREE.InstancedMesh);
+}
+
 /** The shapes and materials of the planting, made once per owner and shared by every garden it draws. */
 export class Planting {
   private readonly leaves: ReturnType<typeof leafTextures>;
@@ -413,16 +432,36 @@ export class Planting {
     return mesh;
   }
 
-  tree(i: number, r: number): THREE.Group {
-    const { leaves, wood } = this.trees[i % this.trees.length];
-    const group = new THREE.Group();
-    const crown = this.plant(new THREE.Mesh(leaves, this.leaf), true);
-    const stem = this.plant(new THREE.Mesh(wood, this.wood));
-    for (const m of [crown, stem]) m.castShadow = m.receiveShadow = true;
-    group.add(crown, stem);
-    group.rotation.y = i * 2.4;
-    group.scale.set(r, r * (0.98 + ((i * 7) % 5) * 0.05), r);
-    return group;
+  /** Where one of the plot's own trees stands, `userData.tree` and all: hide it there, and `syncTrees` stops drawing it. */
+  tree(i: number, { x, y, r }: { x: number; y: number; r: number }): THREE.Group {
+    const tree = new THREE.Group();
+    tree.position.set(x, 0, -y);
+    tree.rotation.y = i * 2.4;
+    tree.scale.set(r, r * (0.98 + ((i * 7) % 5) * 0.05), r);
+    tree.userData.tree = true;
+    tree.userData.form = i % this.trees.length;
+    return tree;
+  }
+
+  /** Draws those trees: a big plot has hundreds, so those of a kind that stand near each other are drawn together. */
+  stand(trees: readonly THREE.Group[]): THREE.InstancedMesh[] {
+    const plots = new Map<string, THREE.Group[]>();
+    for (const tree of trees) {
+      const key = [tree.userData.form, Math.floor(tree.position.x / STAND), Math.floor(tree.position.z / STAND)].join();
+      plots.set(key, [...(plots.get(key) ?? []), tree]);
+    }
+    return [...plots.values()].flatMap((of) => {
+      const { leaves, wood } = this.trees[of[0].userData.form as number];
+      return [[leaves, this.leaf, true] as const, [wood, this.wood, false] as const].map(([geometry, material, cutout]) => {
+        const mesh = this.plant(new THREE.InstancedMesh(geometry, material, of.length), cutout);
+        mesh.castShadow = mesh.receiveShadow = true;
+        mesh.userData.stand = of;
+        plantStand(mesh);
+        // Worked out while they're all there, so it holds whichever are hidden later.
+        mesh.computeBoundingSphere();
+        return mesh;
+      });
+    });
   }
 
   private readonly chosen = new Map<Specimen, { leaves: THREE.BufferGeometry; wood: THREE.BufferGeometry; leaf: THREE.Material }>();

@@ -26,6 +26,7 @@ import type { Box, HouseModel } from "./houseModel";
 import { Details, dressDoor, dressRoof, dressWall, glazedDoor, type Dressing } from "./exteriorDetail";
 import { makeSurface, weathered, worldUVs, type Surface, type SurfaceId } from "./materialTextures";
 import { fielded, fieldsRound } from "./countryside";
+import { LAMP_LOT } from "./lampReach";
 import { Planting } from "./planting";
 import { gardenThings, poolOpenings, thingRects } from "./gardenThings";
 import { SkyDome, type SkyLook } from "./skyDome";
@@ -454,6 +455,9 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
     if (box.openingId) mesh.userData.openingId = box.openingId;
     // An inside door, which the view from a room shuts.
     if (box.kind === "door" && box.wallId && !model.externalWallIds?.has(box.wallId)) mesh.userData.leaf = true;
+    if (box.furnitureId) mesh.userData.furnitureId = box.furnitureId;
+    // Everything else stays put, so it can be drawn with the rest of its material (see `batch`).
+    if (!box.elementId && !box.groundId && box.kind !== "door") mesh.userData.still = true;
     group.add(mesh);
     if (!textures.detail) continue;
     if (!outside && box.outward) dressWall(details, box, dressing(box.finish?.exterior ?? appearance.exterior), box.kind === "sill" && atWindow(box) && !box.plain);
@@ -749,12 +753,8 @@ function layOut(group: THREE.Group, model: HouseModel, opts: BuildOptions, textu
     const grass = planting.grass(beds.length ? site.lawn.flatMap((l) => difference(l, beds)) : site.lawn, GRASS, opts.moving);
     if (grass) group.add(grass);
   }
-  site.trees.forEach((t, i) => {
-    const tree = planting.tree(i, t.r);
-    tree.position.set(t.x, 0, -t.y);
-    tree.userData.tree = true;
-    group.add(tree);
-  });
+  const trees = site.trees.map((t, i) => planting.tree(i, t));
+  if (trees.length) group.add(...trees, ...planting.stand(trees));
 }
 
 /** What stands on the ground, by its footprint: beds keep clear of extensions, porches and the like. */
@@ -876,16 +876,16 @@ function addHandles(leaf: THREE.Mesh, box: Box, model: HouseModel, material: THR
     rails.castShadow = rails.receiveShadow = true;
     leaf.add(rails);
   }
-  for (const side of [-1, 1]) {
-    const lever = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.016, 0.016), material);
-    const rose = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.008, 20).rotateX(Math.PI / 2), material);
-    const [y, z] = [1 - box.height / 2, side * (box.depth / 2)];
-    lever.position.set(box.length / 2 - 0.12, y, z + side * 0.045);
-    rose.position.set(box.length / 2 - 0.07, y, z + side * 0.004);
-    const neck = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.016, 0.045), material);
-    neck.position.set(box.length / 2 - 0.07, y, z + side * 0.0225);
-    leaf.add(lever, rose, neck);
-  }
+  const y = 1 - box.height / 2;
+  const handles = [-1, 1].flatMap((side) => {
+    const z = side * (box.depth / 2);
+    return [
+      new THREE.BoxGeometry(0.12, 0.016, 0.016).translate(box.length / 2 - 0.12, y, z + side * 0.045),
+      new THREE.CylinderGeometry(0.025, 0.025, 0.008, 20).rotateX(Math.PI / 2).translate(box.length / 2 - 0.07, y, z + side * 0.004),
+      new THREE.BoxGeometry(0.016, 0.016, 0.045).translate(box.length / 2 - 0.07, y, z + side * 0.0225),
+    ];
+  });
+  leaf.add(new THREE.Mesh(mergeGeometries(handles), material));
 }
 
 /** A rail round a stairwell: a handrail on thin uprights, with a post at each end. */
@@ -1317,5 +1317,6 @@ export function applyLighting(target: LightTarget, model: HouseModel | null, sta
       lamp.position.set(floor.label.x, (floor.z ?? 0) + 2.1, -floor.label.y);
       target.nightLights.add(lamp);
     }
+    while (textures.detail && target.nightLights.children.length % LAMP_LOT) target.nightLights.add(new THREE.PointLight("#000000", 0, 1));
   }
 }
