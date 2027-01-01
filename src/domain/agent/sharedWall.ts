@@ -36,3 +36,19 @@ export function sectionBetween(level: Level, roomA: Id, roomB: Id): PlanCommand[
     return from <= EPS && to >= length - EPS ? [{ type: "deleteWall", wallId }] : [{ type: "openWall", wallId, from, to }];
   });
 }
+
+/** How much wall two rooms share before they count as next to each other, m. */
+const BESIDE = 0.8;
+
+/** The rooms with an inside wall between them and this one, nearest neighbours only. */
+export function roomsBeside(level: Level, roomId: Id): Id[] {
+  const shared = new Map<Id, number>();
+  for (const wall of roomWalls(level, roomId)) {
+    if (wall.external) continue;
+    for (let c = wall.from + 0.1; c < wall.to; c += 0.2) {
+      const other = neighbourAcross(level, wall, c);
+      if (other && other !== roomId) shared.set(other, (shared.get(other) ?? 0) + 0.2);
+    }
+  }
+  return [...shared].filter(([, length]) => length >= BESIDE - EPS).map(([id]) => id);
+}

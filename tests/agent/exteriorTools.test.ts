@@ -109,10 +109,16 @@ describe("exterior tools", () => {
     const [p] = Object.values(level(porch.document).elements ?? {});
     expect(p).toMatchObject({ kind: "porch", wallId: envelope(house()).sides.south });
     expect(p.offset + p.width / 2).toBeCloseTo(7.5, 6);
-    expect(porch.summary).toMatch(/over the door/);
+    expect(porch.summary).toMatch(/, centred over the door\./);
     const chimney = changed(porch.document, "add_chimney", { side: "south" });
     const c = Object.values(level(chimney.document).elements ?? {}).find((e) => e.kind === "chimney")!;
     for (const [a, b] of [[2, 3.2], [7, 8], [p.offset, p.offset + p.width]]) expect(c.offset >= b - 1e-6 || c.offset + c.width <= a + 1e-6).toBe(true);
+  });
+
+  it("says so when a door near the corner keeps a portico from being centred on it", () => {
+    const doc = house();
+    const cornered = apply(doc, { type: "updateOpening", openingId: Object.values(level(doc).openings).find((o) => o.kind === "door")!.id, changes: { offset: 0.6 } });
+    expect(changed(cornered, "add_porch", { style: "portico" }).summary).toMatch(/over the door but not centred on it: the door is [\d.]+ m to one side/);
   });
 
   it("spaces dormers along the top floor and removes them by id", () => {

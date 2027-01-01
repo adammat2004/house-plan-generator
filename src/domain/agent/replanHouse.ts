@@ -13,7 +13,7 @@ import { analyzeEnvelope } from "../geometry/envelope";
 import { describeOutline } from "../geometry/outlineDescription";
 import { polygonArea } from "../geometry/polygons";
 import { floorsOf } from "../plan/levels";
-import type { PlanDocument } from "../plan/types";
+import type { PlanDocument, RoomType } from "../plan/types";
 import type { Site } from "../project/site";
 import type { SiteFit } from "../site/fit";
 import { garageFronts } from "../exterior/grounds";
@@ -22,7 +22,8 @@ import { carryExterior, carryInterior } from "./carryOver";
 import { runAll } from "./exteriorTools";
 import { keepOpenings, sameOutside } from "./keepOutside";
 import { planGarages } from "./houseGarages";
-import { missingFurniture, seatOpenPlans } from "./seating";
+import { assessHouseSense } from "../design/houseSense";
+import { bedless, bedsForAll, missingFurniture, seatOpenPlans } from "./seating";
 import { briefForChange, countRooms, picksOfHouse, type RoomCounts, type RoomsChange } from "./houseRooms";
 
 /**
@@ -53,6 +54,8 @@ export interface ReplanRequest {
   different?: boolean;
   /** The user asked for, or agreed to, a change to the size or shape of the house. */
   outsideMayChange?: boolean;
+  /** The user would rather have poor rooms than a bigger house. */
+  tightIsFine?: boolean;
   idPrefix: string;
 }
 
@@ -68,6 +71,8 @@ export type ReplanResult =
       made: RoomCounts & { storeys: number };
       /** Set when the house kept its outside: the windows and doors that couldn't stay just as they were. */
       openingsChanged?: string[];
+      /** Rooms that came out small, narrow or without a bed where the house had none like that. */
+      tight: string[];
     }
   | { ok: false; code: string; message: string };
 
@@ -81,6 +86,20 @@ const FILLERS: ReadonlyArray<[RoomPick, string]> = [["utility", "A utility room"
 const LONG = 1.8;
 /** How much smaller a house has to get for a room nobody asked for to be worth adding. */
 const WORTH_A_ROOM = 0.8;
+
+/** This many poor rooms more than the house had is squeezing them in, which nobody asked for. */
+const SQUEEZED = 2;
+const LIVED_IN: ReadonlySet<RoomType> = new Set(["bedroom", "primary_bedroom", "living", "kitchen", "kitchen_dining", "dining"]);
+
+/** What's poor about a house's rooms: how many of those lived in are too small or narrow or can't take a bed, and what to say about them and the rest. */
+function tightness(document: PlanDocument): { rooms: number; said: string[] } {
+  const types = new Map(document.levels.flatMap((l) => Object.values(l.rooms).map((r) => [r.id, r.type] as const)));
+  const { findings } = assessHouseSense(document);
+  const shape = findings.filter((f) => f.rule === "room_shape");
+  const noBed = bedless(document);
+  const poor = new Set([...shape.flatMap((f) => f.roomIds).filter((id) => LIVED_IN.has(types.get(id)!)), ...noBed.map((r) => r.id)]);
+  return { rooms: poor.size, said: [...noBed.map((r) => `${r.name} has no space for a bed.`), ...shape.map((f) => f.message), ...findings.filter((f) => f.rule === "master_largest").map((f) => f.message)] };
+}
 
 const fail = (code: string, message: string): ReplanResult => ({ ok: false, code, message });
 
@@ -146,6 +165,7 @@ export function replanHouse(request: ReplanRequest): ReplanResult {
 
   let best: { lost: number; cost: number; result: Extract<ReplanResult, { ok: true }> } | null = null;
   let problem = "";
+  const before = tightness(document);
   for (const [i, candidate] of fresh.slice(0, LAYOUTS).entries()) {
     const prefix = `${idPrefix}l${i}-`;
     const notes = [...attempt.notes, ...candidate.notes];
@@ -189,20 +209,28 @@ export function replanHouse(request: ReplanRequest): ReplanResult {
       { site: request.site, garages: garageFronts(request.document.levels[0]) },
     );
     const inside = carryInterior({ ...document, ...(request.document.basement ? { basement: request.document.basement } : {}) }, grown, `${prefix}i`, outside.rooms);
+    inside.document = bedsForAll(inside.document, `${prefix}b`);
     const issues = validateDocument(inside.document);
     if (issues.length) {
       problem = issues[0].message;
       continue;
     }
+    const now = tightness(inside.document);
+    const more = Math.max(0, now.rooms - before.rooms);
+    const tight = now.said.length > before.said.length ? now.said : [];
+    if (outsideStays && !request.tightIsFine && more >= SQUEEZED) {
+      problem = `They'd only squeeze in: ${tight.join(" ")}`;
+      continue;
+    }
     // Another layout may still take a new garage on the side the old one was.
     const moved = garages.add.flatMap((g, n) => (g.side && parked.sides[n] !== g.side ? [`the garage's place on the ${g.side} (it's on the ${parked.sides[n]} now)`] : []));
     const lost = [...house.unplanned.map((r) => `the ${r.name.toLowerCase()} (layouts can't include one)`), ...outside.lost, ...moved, ...garden.lost, ...inside.lost, ...missingFurniture(document, inside.document)];
-    const cost = openings?.cost ?? 0;
+    const cost = (openings?.cost ?? 0) + more * 3;
     if (best && (best.lost < lost.length || (best.lost === lost.length && best.cost <= cost))) continue;
     best = {
       lost: lost.length,
       cost,
-      result: { ok: true, document: inside.document, brief: asBrief(added ? withPicks(wanted, { ...wanted.rooms, [added]: 1 }) : wanted), kept: [...outside.kept, ...garden.kept, ...inside.kept], lost, notes: [...new Set(notes)], made: { ...countRooms(inside.document), storeys: inside.document.levels.length }, ...(openings ? { openingsChanged: openings.changed } : {}) },
+      result: { ok: true, document: inside.document, brief: asBrief(added ? withPicks(wanted, { ...wanted.rooms, [added]: 1 }) : wanted), kept: [...outside.kept, ...garden.kept, ...inside.kept], lost, notes: [...new Set(notes)], made: { ...countRooms(inside.document), storeys: inside.document.levels.length }, tight, ...(openings ? { openingsChanged: openings.changed } : {}) },
     };
     if (!lost.length && !cost) break;
   }
@@ -213,7 +241,7 @@ export function replanHouse(request: ReplanRequest): ReplanResult {
   function outsideWouldChange(why = ""): ReplanResult {
     const [alone] = planFor(source, planned, request, undefined).candidates;
     const size = alone && !sameOutside(source, alone.document) ? ` Laid out afresh it would be ${houseSize(alone.document)} outside, where it's ${houseSize(source)} now.` : "";
-    return fail("outside-would-change", `Nothing was changed: those rooms don't fit inside the house without changing its outside.${why ? ` ${why}` : ""}${size} Don't change the outside unasked. Tell the user, and ask whether to change the size of the house, or offer something that leaves it standing, such as giving a room it has a new use, an extension or another floor.`);
+    return fail("outside-would-change", `Nothing was changed: those rooms don't fit inside the house without changing its outside.${why ? ` ${why}` : ""}${size} Don't change the outside unasked. Tell the user, and ask whether to change the size of the house, or offer something that leaves it standing: squeezing them in all the same (tightIsFine) if the rooms are only too small, giving a room it has a new use, an extension or another floor.`);
   }
 }
 
