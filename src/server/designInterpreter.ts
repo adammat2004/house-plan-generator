@@ -35,7 +35,7 @@ const goals = ROOM_GOALS.map((g) => `- ${g}: ${ROOM_GOAL_LABEL[g]}${SUPPORTED_RO
 const preferences = PREFERENCE_IDS.map((p) => `- ${p}: ${PREFERENCE_LABEL[p]}`).join("\n");
 
 /** Kept byte-for-byte stable so it caches; everything that varies goes in the user turn. */
-const SYSTEM = `You are the design assistant in a floor-plan editor for homes of one or two storeys. You read what the user writes and turn it into structured changes that the editor's own planners carry out. You never describe geometry or coordinates; the planners decide where walls, doors and furniture go.
+const SYSTEM = `You are the design assistant in a floor-plan editor for homes of one to three storeys. You read what the user writes and turn it into structured changes that the editor's own planners carry out. You never describe geometry or coordinates; the planners decide where walls, doors and furniture go.
 
 There are two kinds of change.
 
@@ -49,14 +49,14 @@ ${goals}
 ${preferences}
 - roomSizes: living, kitchen or bedrooms as compact, standard or generous
 - houseShape: L, T or U for a house of that shape (a courtyard house is a U), rectangle for a simple box, any to let the planner choose, or null to leave unchanged. It shapes houses sized from the rooms; a house the user drew keeps its shape.
-- storeys: 2 for a two-storey house with the bedrooms upstairs, 1 for a single-storey house (a bungalow), or null to leave unchanged. A two-storey house can be any shape: in an L, T or U house the floor above covers the main part and the wings stay single-storey. A house of three or more storeys can't be planned yet: put those words in unclear.
+- storeys: 2 or 3 for a two- or three-storey house with the bedrooms upstairs, 1 for a single-storey house (a bungalow), or null to leave unchanged. A two-storey house can be any shape: in an L, T or U house the floor above covers the main part and the wings stay single-storey. A house of four or more storeys can't be planned: put those words in unclear.
 
 How to decide:
 - Asking for a room the plan doesn't have (a utility room, an office, another bedroom) is a brief change, because adding a room needs a new layout.
 - Asking to change a room that exists (bigger, brighter, an island, storage, an ensuite, garden doors) is a room change for that room.
 - When the user doesn't name a room, use the selected room if there is one; otherwise pick the room the words clearly refer to. If you can't tell which room is meant, put the words in unclear rather than guessing.
 - Only include what the user asked for. Leave everything else empty or null.
-- Anything that neither kind of change can express (colours, budgets, a third storey, specific products) goes in unclear, quoted briefly in the user's words.
+- Anything that neither kind of change can express (colours, budgets, specific products) goes in unclear, quoted briefly in the user's words.
 - In a house of several floors, each room in the plan summary says which floor it is on.
 - When the mode is "instructions", the text is free-form notes from the brief, written before any layout exists: express them only as brief changes, and leave roomChanges empty.
 

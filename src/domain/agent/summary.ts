@@ -1,7 +1,7 @@
 import type { HouseBrief } from "../brief/schema";
 import { roomBounds, roomConnections, roomRegion } from "../design/analysis";
 import { tasteOf } from "../design/taste";
-import { storeyName } from "../plan/levels";
+import { floorIndex, floorsOf, storeyName } from "../plan/levels";
 import { gardenSummary } from "./gardenTools";
 import { exteriorSummary, frontSide } from "./exteriorTools";
 import { insideSummary } from "./roomTools";
@@ -17,10 +17,10 @@ const round1 = (v: number) => Math.round(v * 10) / 10;
  * what their doors and windows lead to. No coordinates.
  */
 export function planSummary(document: PlanDocument, brief: HouseBrief, selectedRoomId: Id | null = null, context?: AgentContext, appearance?: Appearance) {
-  const floors = document.levels.map((level, index) => ({
+  const floors = floorsOf(document).map((level) => ({ level, index: floorIndex(document, level.id)! })).map(({ level, index }) => ({
     floor: storeyName(index),
     levelId: level.id,
-    outside: exteriorSummary(level),
+    ...(index >= 0 ? { outside: exteriorSummary(level) } : {}),
     ...(index === 0 ? { garden: gardenSummary(level) } : {}),
     rooms: Object.values(level.rooms).map((room) => {
       const region = roomRegion(level, room.id);
@@ -57,7 +57,7 @@ export function planSummary(document: PlanDocument, brief: HouseBrief, selectedR
     ...(context ? { workingOn: { tab: context.tab, ...(context.focus ? { picked: context.focus } : {}), ...(context.marked ? { markedOnWall: context.marked } : {}) } } : {}),
     // What the user said they like, for the choices they leave to the assistant.
     ...(taste.style || taste.space ? { theyLike: { ...(taste.style ? { interiorStyle: taste.style } : {}), ...(taste.space ? { livingSpaces: taste.space } : {}) } } : {}),
-    brief: { bedrooms: brief.bedrooms, bathrooms: brief.bathrooms, storeys: brief.storeys ?? 1 },
+    brief: { bedrooms: brief.bedrooms, bathrooms: brief.bathrooms, storeys: brief.storeys ?? 1, ...(brief.basement ? { basement: true } : {}) },
   };
 }
 

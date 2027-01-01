@@ -2,6 +2,7 @@ import type { RoomPicks } from "../brief/rooms";
 import { parsePlacementKey, type HouseBrief, type Placement } from "../brief/schema";
 import { analyzeEnvelope, type EnvelopeSide } from "../geometry/envelope";
 import type { Rect } from "../geometry/vector";
+import { floorsListed, levelById } from "../plan/levels";
 import type { Id, PlanDocument } from "../plan/types";
 import { roomBounds } from "./analysis";
 import { pickRoomName } from "./program";
@@ -61,7 +62,7 @@ function namesFor(key: string, picks: RoomPicks): string[] {
 export function placementRoom(key: string, doc: PlanDocument, picks: RoomPicks): { name: string; roomId: Id; levelId: Id } | { name: string; roomId: null; levelId: null } {
   const names = namesFor(key, picks);
   for (const candidate of names)
-    for (const level of doc.levels)
+    for (const level of floorsListed(doc))
       for (const room of Object.values(level.rooms)) if (room.name === candidate) return { name: candidate, roomId: room.id, levelId: level.id };
   return { name: names[0], roomId: null, levelId: null };
 }
@@ -128,7 +129,7 @@ export function checkPlacements(doc: PlanDocument, placements: Placements | unde
   return Object.entries(placements).map(([key, p]: [string, Placement]) => {
     const found = placementRoom(key, doc, picks);
     const wanted = whereInHouse(p.u, p.v);
-    const level = found.levelId ? doc.levels.find((l) => l.id === found.levelId) : undefined;
+    const level = found.levelId ? levelById(doc, found.levelId) : undefined;
     const bounds = level && found.roomId ? roomBounds(level, found.roomId) : null;
     if (!toFrame || !bounds) return { key, name: found.name, roomId: found.roomId, levelId: found.levelId, distance: 1, honoured: false, at: null, wanted };
     const c = against(p, toFrame({ x: bounds.minX, y: bounds.minY }), toFrame({ x: bounds.maxX, y: bounds.maxY }));

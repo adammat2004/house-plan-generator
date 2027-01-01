@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { assessHouse } from "@/domain/design/analysis";
-import { levelOf, storeysWord } from "@/domain/plan/levels";
+import { assessHouse, houseArea } from "@/domain/design/analysis";
+import { isBasement, levelOf, storeysWord } from "@/domain/plan/levels";
 import { DEFAULT_APPEARANCE } from "@/domain/project/schema";
 import { editor, editorStores, useDocumentState, useSessionState } from "../../state/editor";
 import { usePhoneLayout } from "../../components/shell/phone";
@@ -11,6 +11,7 @@ import { checkPart, commitPart, copyExtension, copyGround, pickElement, pickExte
 import { drawStore, setSketch } from "../../components/workspace/drawOnHouse";
 import { placeAt, placeOver, placingStore } from "../../components/workspace/placing";
 import type { Site } from "@/domain/project/site";
+import { undergroundView } from "./buildingModel";
 import { registerViewer } from "./registry";
 import { HouseViewer, type ViewerState } from "./viewer";
 
@@ -25,13 +26,16 @@ function viewerState(): ViewerState {
   const s = editorStores.session.getState();
   const v = s.view3d;
   const d = editorStores.documents.getState();
+  const plan = (s.mode === "exterior" ? d.preview?.document : null) ?? committedOrStaged(d);
+  // The basement by itself is lifted out of the ground, garden and all left off.
+  const underground = s.mode !== "exterior" && !!v.upTo && isBasement(plan, v.upTo);
   return {
     // An option on show is shown in 3D too. Drags on the plan aren't (3D catches up when they're committed);
     // in Exterior an extension being pulled or sized is, as it goes.
-    plan: (s.mode === "exterior" ? d.preview?.document : null) ?? committedOrStaged(d),
+    plan: underground ? undergroundView(plan) : plan,
     problem: s.mode === "exterior" ? (d.preview?.issue?.message ?? null) : null,
     upTo: v.upTo,
-    display: { roof: v.display.roof, cutaway: v.display.cutaway, dimensions: v.display.dimensions, landscape: v.display.landscape, furniture: v.display.furniture, site: editorStores.project.getState().site },
+    display: { roof: v.display.roof, cutaway: v.display.cutaway, dimensions: v.display.dimensions, landscape: v.display.landscape && !underground, furniture: v.display.furniture, site: editorStores.project.getState().site },
     appearance: editorStores.project.getState().appearance ?? DEFAULT_APPEARANCE,
     lighting: v.lighting,
     shadows: v.shadows,
@@ -68,7 +72,7 @@ export default function ThreeView({ active }: { active: boolean }) {
   // What a screen reader hears instead of the picture.
   const summary = useDocumentState((s) => {
     const a = assessHouse(s.history.present);
-    return `A ${storeysWord(a.storeys ?? 1)} house of ${Math.round(a.totalArea)} m², with ${a.bedrooms} bedroom${a.bedrooms === 1 ? "" : "s"} and ${a.bathrooms} bathroom${a.bathrooms === 1 ? "" : "s"}, in 3D.`;
+    return `A ${storeysWord(a.storeys ?? 1)} house of ${Math.round(houseArea(a))} m², with ${a.bedrooms} bedroom${a.bedrooms === 1 ? "" : "s"} and ${a.bathrooms} bathroom${a.bathrooms === 1 ? "" : "s"}, in 3D.`;
   });
 
   useEffect(() => {
@@ -182,7 +186,7 @@ export default function ThreeView({ active }: { active: boolean }) {
     // The settings panel floats over the left of the view: keep the house clear of it, measured as laid out
     // (its right edge plus the gutter). On phones it sits along the bottom instead.
     if (outside && !phone) return;
-    if (!panelOpen || phone) {
+    if (phone) {
       viewer.current?.setInsets(0, 0);
       return;
     }
@@ -191,10 +195,14 @@ export default function ThreeView({ active }: { active: boolean }) {
       const box = host.current?.getBoundingClientRect();
       const edge = panel?.getBoundingClientRect();
       const gutter = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--gutter")) || 24;
-      viewer.current?.setInsets(box && edge && edge.width ? Math.max(0, edge.right - box.left + gutter) : 0, 0);
+      // So does what's beside it on the right, such as the design's summary in Finish.
+      const beside = document.querySelector<HTMLElement>("[data-testid=review-panel]")?.getBoundingClientRect();
+      const left = panelOpen && box && edge?.width ? Math.max(0, edge.right - box.left + gutter) : 0;
+      const right = box && beside?.width ? Math.max(0, box.right - beside.left + gutter) : 0;
+      viewer.current?.setInsets(left, right);
     });
     return () => cancelAnimationFrame(frame);
-  }, [panelOpen, phone, outside]);
+  }, [panelOpen, phone, outside, active]);
 
   if (failed) {
     return (

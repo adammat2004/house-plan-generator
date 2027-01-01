@@ -231,8 +231,10 @@ export interface AssessedRoom {
 export interface PlanAssessment {
   /** Floors, when the house has more than one. */
   storeys?: number;
-  /** Clear floor area of all rooms, m². */
+  /** Clear floor area of all rooms above ground, m²; {@link houseArea} has the basement's too. */
   totalArea: number;
+  /** What's under the ground, when there's a basement: kept apart, as it has no bearing on light or how the house is judged. */
+  basement?: { area: number; rooms: AssessedRoom[] };
   /** Living, kitchen, dining and office floor area, m². */
   dayArea: number;
   bedrooms: number;
@@ -259,12 +261,20 @@ export function assessPlan(level: Level): PlanAssessment {
 
 const houseCache = new WeakMap<PlanDocument, PlanAssessment>();
 
+/** Every room's floor area, the basement's included, m². */
+export const houseArea = (a: PlanAssessment): number => a.totalArea + (a.basement?.area ?? 0);
+
 /** The whole house, every floor together; for one floor, exactly `assessPlan`. */
 export function assessHouse(doc: PlanDocument): PlanAssessment {
-  if (doc.levels.length === 1) return assessPlan(doc.levels[0]);
+  if (doc.levels.length === 1 && !doc.basement) return assessPlan(doc.levels[0]);
   const cached = houseCache.get(doc);
   if (cached) return cached;
-  const result = { storeys: doc.levels.length, ...assessLevels(doc.levels) };
+  const below = doc.basement && assessPlan(doc.basement);
+  const result = {
+    ...(doc.levels.length > 1 ? { storeys: doc.levels.length } : {}),
+    ...assessLevels(doc.levels),
+    ...(below ? { basement: { area: below.totalArea, rooms: below.rooms } } : {}),
+  };
   houseCache.set(doc, result);
   return result;
 }

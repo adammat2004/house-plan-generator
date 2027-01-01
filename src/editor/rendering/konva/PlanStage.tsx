@@ -11,7 +11,7 @@ import { isAngled, squareCorners } from "@/domain/geometry/outline";
 import { rectToPolygon, type MultiPolygon, type Ring } from "@/domain/geometry/polygons";
 import { furnitureIssues } from "@/domain/furniture/issues";
 import { levelKeepOut, staircasePlan } from "@/domain/geometry/stairs";
-import { levelIndex } from "@/domain/plan/levels";
+import { floorIndex } from "@/domain/plan/levels";
 import { roomEdgeHandles } from "@/domain/design/analysis";
 import { furnitureRect } from "@/domain/furniture/geometry";
 import { inRoof } from "@/domain/exterior/catalog";
@@ -945,7 +945,7 @@ export function PlanStage({ width, height, look, onStage }: { width: number; hei
   useFontsReady();
 
   const level = useActiveLevel(true);
-  const index = levelIndex(doc, level.id);
+  const index = floorIndex(doc, level.id) ?? 0;
   const below = index > 0 ? doc.levels[index - 1] : null;
   const above = doc.levels[index + 1] ?? null;
   const underlay = useMemo(() => (below ? deriveWallMass(below) : null), [below]);
@@ -963,7 +963,8 @@ export function PlanStage({ width, height, look, onStage }: { width: number; hei
   const groundScene = buildPlanScene(doc.levels[0]);
   const site = useProjectState((s) => s.site);
   const mapping = useSessionState((s) => s.workspace === "site");
-  const garden = buildGarden(doc.levels[0], site);
+  // Under the ground there is no garden to draw.
+  const garden = index < 0 ? null : buildGarden(doc.levels[0], site);
   const furnitureProblems = furnitureIssues(level, levelKeepOut(doc, level.id));
   const stairsDraft = useSessionState((s) => s.stairsDraft);
   const draftStairs = stairsDraft ? staircasePlan(doc, stairsDraft.staircase) : null;
@@ -1062,7 +1063,7 @@ export function PlanStage({ width, height, look, onStage }: { width: number; hei
       <Layer listening={false}>
         <Rect name="paper" x={0} y={0} width={width} height={height} fill={surround.paper} />
         {settings.gridVisible && <GridShape viewport={viewport} gridSize={settings.gridSize} />}
-        {groundScene.outsideRect && (
+        {index >= 0 && groundScene.outsideRect && (
           <>
             <Group {...transform}>
               {/* The schematic plan sits on paper: only the terrace and the path, dashed. The garden is for the furnished plan. */}

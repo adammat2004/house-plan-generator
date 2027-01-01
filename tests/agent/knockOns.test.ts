@@ -9,6 +9,7 @@ import { roomAtPoint } from "@/domain/design/analysis";
 import { FURNITURE_CATALOG } from "@/domain/furniture/catalog";
 import { backDirection, halfExtents } from "@/domain/furniture/geometry";
 import { furnitureIssues } from "@/domain/furniture/issues";
+import { GRAND_FROM } from "@/domain/furniture/leisure";
 import { roomContext } from "@/domain/furniture/layout";
 import { levelKeepOut } from "@/domain/geometry/stairs";
 import type { Furniture, FurnitureKind, FurnitureRotation, Id, Level, PlanDocument, RoomType } from "@/domain/plan/types";
@@ -44,6 +45,8 @@ function badlyPlaced(doc: PlanDocument, l: Level): Id[] {
     const roomId = roomAtPoint(l, f.position);
     const ctx = roomId && roomContext(l, roomId);
     if (!ctx || FURNITURE_CATALOG[f.kind].placement === "free") continue;
+    // Seating stands out in a big room, facing the fire or the TV.
+    if (ctx.area >= GRAND_FROM && /sofa/.test(f.kind)) continue;
     const back = backDirection(f.rotation);
     const half = halfExtents(f);
     const at = back.x ? f.position.x + back.x * half.x : f.position.y + back.y * half.y;

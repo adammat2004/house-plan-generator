@@ -1,5 +1,6 @@
 import { createStore } from "zustand/vanilla";
 import { photoTargets, renderKey, renderViewFor, targetKey, type StillTarget } from "@/domain/design/renderRequest";
+import { floorsOf } from "@/domain/plan/levels";
 import type { Id, Level, PlanDocument, Room } from "@/domain/plan/types";
 import type { Appearance, InteriorStyle } from "@/domain/project/schema";
 import type { RenderRecord, RenderStorage } from "@/persistence/planStorage";
@@ -146,7 +147,7 @@ export function createRenders(deps: RenderDeps) {
       if (!targets.length) return 0;
       abort = new AbortController();
       const signal = abort.signal;
-      const rooms: Record<Id, Room> = "levels" in level ? Object.assign({}, ...level.levels.map((l) => l.rooms)) : level.rooms;
+      const rooms: Record<Id, Room> = "levels" in level ? Object.assign({}, ...floorsOf(level).map((l) => l.rooms)) : level.rooms;
       const nameOf = (t: StillTarget) => (t.kind === "room" ? (rooms[t.roomId]?.name ?? "Room") : t.kind === "aerial" ? "From above" : "Exterior");
       store.setState({ batch: { planId, done: 0, total: targets.length, failed: 0, current: nameOf(targets[0]) }, error: null });
       const queue = [...targets];

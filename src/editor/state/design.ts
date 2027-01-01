@@ -9,7 +9,7 @@ import { layoutNames } from "@/domain/design/layoutNames";
 import { interpretRequest, type Interpretation } from "@/domain/design/request";
 import { furnishRoom } from "@/domain/furniture/furnish";
 import { levelKeepOut } from "@/domain/geometry/stairs";
-import { levelIndex, levelOf, levelView, spliceLevel } from "@/domain/plan/levels";
+import { floorsOf, levelById, levelIndex, levelOf, levelView, spliceLevel } from "@/domain/plan/levels";
 import { generationPlot } from "@/domain/project/site";
 import { tracedSite, type SiteFit } from "@/domain/site/fit";
 import { assessSense } from "@/domain/design/sense";
@@ -39,8 +39,8 @@ const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
  */
 export async function planOnRoomFloor(planner: LayoutPlanner, intent: DesignIntent, source: PlanDocument, roomId: Id, brief: HouseBrief, idPrefix: string): Promise<PlanningResult> {
   const level = levelOf(source, roomId);
-  if (!level || source.levels.length === 1) return planner.plan({ intent, source, brief, idPrefix });
-  const upstairs = levelIndex(source, level.id) > 0;
+  if (!level || floorsOf(source).length === 1) return planner.plan({ intent, source, brief, idPrefix });
+  const upstairs = levelIndex(source, level.id) !== 0;
   const goals = "goals" in intent && upstairs ? intent.goals.filter((g) => g !== "increase_garden_connection") : null;
   if (goals && "goals" in intent && intent.goals.length && !goals.length) {
     return { candidates: [], issues: [{ code: "unsupported-intent", message: "Rooms upstairs can't open onto the garden." }] };
@@ -567,8 +567,8 @@ export function createDesignActions({ session, project }: EditorStores, actions:
         actions.notify("info", "The plan has changed since this option was made. Ask again for fresh options.");
         return false;
       }
-      const [pinned] = proposal.source.levels.flatMap((before) => {
-        const after = proposal.document.levels.find((l) => l.id === before.id);
+      const [pinned] = floorsOf(proposal.source).flatMap((before) => {
+        const after = levelById(proposal.document, before.id);
         return after && after !== before ? pinnedRoomChanges(before, after, { furniture: true }) : [];
       });
       if (pinned) {

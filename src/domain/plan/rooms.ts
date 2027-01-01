@@ -17,6 +17,16 @@ export const ROOM_TYPE_LABEL: Record<RoomType, string> = {
   office: "Office",
   storage: "Storage",
   garage: "Garage",
+  pool: "Pool",
+  gym: "Gym",
+  cinema: "Cinema",
+  games: "Games Room",
+  library: "Library",
+  wine_cellar: "Wine Cellar",
+  spa: "Spa",
+  dressing: "Dressing Room",
+  playroom: "Playroom",
+  pantry: "Pantry",
   other: "Other",
 };
 
@@ -31,6 +41,13 @@ const ALSO_CALLED: Partial<Record<RoomType, string[]>> = {
   hall: ["Landing", "Entrance hall"],
   office: ["Study", "Home office"],
   storage: ["Store", "Wardrobe", "Pantry"],
+  pool: ["Swimming pool", "Indoor pool", "Pool room"],
+  gym: ["Home gym", "Fitness room"],
+  cinema: ["Home cinema", "Cinema room", "Media room"],
+  wine_cellar: ["Wine room"],
+  spa: ["Sauna", "Steam room"],
+  playroom: ["Play room"],
+  pantry: ["Larder"],
 };
 
 /** True when a name was generated (e.g. "Room 3", "Bedroom 2") rather than chosen by the user. */

@@ -11,7 +11,7 @@ import { insideSpans } from "../geometry/stepped";
 import { dot, sub, type Rect } from "../geometry/vector";
 import { axialParam, pointOnAxis } from "../geometry/walls";
 import { DEFAULT_HOUSE, DOOR_PRESET, LIMITS } from "../plan/defaults";
-import type { Id, Level, Opening, PlanDocument, Point2 } from "../plan/types";
+import type { Id, Level, Opening, PlanDocument, Point2, RoomType } from "../plan/types";
 import { floorFor, type WindowSize } from "./program";
 import { dressFront } from "./streetFront";
 import type { LayoutPlan } from "./wingLayout";
@@ -29,6 +29,10 @@ import type { LayoutPlan } from "./wingLayout";
 export const WINDOW_WIDTH: Record<WindowSize, number> = { large: 2.4, standard: 1.4, small: 0.7, none: 0 };
 /** Garden doors from a living space: a pair of glazed doors. */
 export const GARDEN_DOOR = 1.6;
+/** In a glazed house, about how much outside wall each window has, m. */
+const GLAZED_BAY = 3.3;
+/** Rooms with glass down to the floor on the garden side. */
+const GLASS_WALLED = new Set<RoomType>(["living", "kitchen_dining", "dining", "pool"]);
 /** Clearance between a corner door and the end of its stretch of wall. */
 const CORNER_GAP = 0.15;
 /** A door swings about this far each side of its wall, so it keeps this far from what it must avoid, m. */
@@ -47,6 +51,8 @@ export interface EmitOptions {
   doorAvoid?: Rect[];
   /** Where people arrive, which corner doors sit nearer to: the entrance by default, the top of the stairs on an upper floor. */
   wayIn?: Point2;
+  /** Big rooms get a window for every few metres of outside wall, and glass down to the floor on the garden side. */
+  glazed?: boolean;
   /** The windows are put in afterwards, so the street front is left alone. */
   windowsLater?: boolean;
 }
@@ -289,7 +295,7 @@ export function emitLayout(shell: PlanDocument, plan: LayoutPlan, opts: EmitOpti
   let openingCount = 0;
   let skipped = 0;
   /** Places an opening with fitOpening and adds it; false (and counted as skipped) if it doesn't fit. */
-  const place = (kind: "door" | "window", r: Run, width: number, margin: number, size: WindowSize = "standard", toward?: Point2): boolean => {
+  const place = (kind: "door" | "window", r: Run, width: number, margin: number, size: WindowSize | "glass" = "standard", toward?: Point2): boolean => {
     const opening = fitOpening(doc.levels[0], r, kind, width, margin, size, `${opts.prefix}-o${++openingCount}`, toward, kind === "door" ? opts.doorAvoid : undefined);
     if (!opening) {
       skipped++;
@@ -357,6 +363,27 @@ export function emitLayout(shell: PlanDocument, plan: LayoutPlan, opts: EmitOpti
       if (toGarden && place("door", toGarden, GARDEN_DOOR, 0.6)) doorOut = toGarden;
     }
     if (room.window === "none" || !outs.length) continue;
+    if (opts.glazed && room.window !== "small" && outs[0].hi - outs[0].lo >= GLAZED_BAY) {
+      const before = skipped;
+      const open = !opts.upper && GLASS_WALLED.has(room.type);
+      let lit = 0;
+      for (const o of outs) {
+        const glass = open && o.facing === rear;
+        // The garden doors stand in the middle of their wall, so windows go in what's left each side of them.
+        const clear = o === doorOut ? [{ ...o, hi: (o.lo + o.hi - GARDEN_DOOR) / 2 }, { ...o, lo: (o.lo + o.hi + GARDEN_DOOR) / 2 }] : [o];
+        for (const c of clear) {
+          const long = c.hi - c.lo;
+          const n = Math.max(1, Math.round(long / GLAZED_BAY));
+          if (long < 1.3) continue;
+          for (let i = 0; i < n; i++) {
+            const piece = { ...c, lo: c.lo + (long * i) / n, hi: c.lo + (long * (i + 1)) / n };
+            if (place("window", piece, Math.min(WINDOW_WIDTH.large, WINDOW_WIDTH[room.window] * light), glass ? 0.4 : 0.8, glass ? "glass" : room.window)) lit++;
+          }
+        }
+      }
+      skipped = before + (lit ? 0 : 1);
+      continue;
+    }
     // A wall taken by garden doors comes last for windows.
     const lit = doorOut ? [...outs.filter((o) => o !== doorOut), doorOut] : outs;
     // Its window on the longest outside wall that takes it; failing that, a narrower one beside the garden doors, so the room has one.
@@ -389,7 +416,7 @@ export function emitLayout(shell: PlanDocument, plan: LayoutPlan, opts: EmitOpti
  * less `margin`: centred, or near the end of the clear stretch closest to
  * `toward`, swinging into the room `run.inside` is in. Null if it doesn't fit.
  */
-export function fitOpening(level: Level, r: Run, kind: "door" | "window", width: number, margin: number, size: WindowSize, id: string, toward?: Point2, avoid?: readonly Rect[]): Opening | null {
+export function fitOpening(level: Level, r: Run, kind: "door" | "window", width: number, margin: number, size: WindowSize | "glass", id: string, toward?: Point2, avoid?: readonly Rect[]): Opening | null {
   const mid = (r.lo + r.hi) / 2;
   const p = r.horizontal ? { x: mid, y: r.line } : { x: r.line, y: mid };
   const geometry = deriveLevelGeometry(level);
@@ -429,6 +456,8 @@ export function fitOpening(level: Level, r: Run, kind: "door" | "window", width:
     ? { id, wallId: axis.wallId, kind, offset, width: w, height: DOOR_PRESET.height, hinge: "start", swingSide }
     : size === "small"
       ? { id, wallId: axis.wallId, kind, offset, width: w, height: 0.6, sillHeight: 1.4 }
+      : size === "glass"
+        ? { id, wallId: axis.wallId, kind, offset, width: w, height: DOOR_PRESET.height, sillHeight: 0 }
       : { id, wallId: axis.wallId, kind, offset, width: w, height: size === "large" ? 1.5 : 1.2, sillHeight: size === "large" ? 0.6 : 0.9 };
 }
 

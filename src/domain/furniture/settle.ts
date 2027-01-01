@@ -2,11 +2,13 @@ import { applyCommand } from "../commands/apply";
 import { roomAtPoint, roomRegion } from "../design/analysis";
 import { roundToPrecision } from "../geometry/numeric";
 import { levelKeepOut, type KeepOut } from "../geometry/stairs";
+import { floorsOf, levelById } from "../plan/levels";
 import type { Furniture, FurnitureKind, Id, Level, PlanDocument, Point2, RoomType } from "../plan/types";
 import { FURNITURE_CATALOG, mountOf, takesRoom } from "./catalog";
 import { canFurnish, furnishRoom, toFurniture } from "./furnish";
 import { backDirection, furnitureRect, halfExtents, rectOverlapArea } from "./geometry";
 import { furnitureIssues } from "./issues";
+import { GRAND_FROM } from "./leisure";
 import { best, coversWindow, freeSpots, furnitureInRoom, occupy, roomContext, wallSpots, type Placement, type RoomContext } from "./layout";
 import { spotFor } from "./spot";
 
@@ -35,7 +37,7 @@ type Kinds = ReadonlySet<FurnitureKind>;
 const kinds = (...k: FurnitureKind[]): Kinds => new Set(k);
 
 /** What the rest of a room is arranged round. */
-const ANCHORS = kinds("kitchen_run", "bed_king", "bed_double", "bed_single", "sofa_3", "sofa_2", "bath");
+const ANCHORS = kinds("kitchen_run", "bed_king", "bed_double", "bed_single", "sofa_3", "sofa_2", "corner_sofa", "bath", "freestanding_bath", "swimming_pool", "pool_table", "cinema_screen");
 /** What goes along when a piece moves. */
 const COMPANIONS: Partial<Record<FurnitureKind, Kinds>> = {
   kitchen_run: kinds("fridge", "kitchen_island"),
@@ -44,12 +46,15 @@ const COMPANIONS: Partial<Record<FurnitureKind, Kinds>> = {
   bed_single: kinds("bedside_table"),
   sofa_3: kinds("coffee_table", "armchair", "tv_unit"),
   sofa_2: kinds("coffee_table", "armchair", "tv_unit"),
+  corner_sofa: kinds("coffee_table", "armchair", "tv_unit"),
+  swimming_pool: kinds("lounger", "hot_tub"),
+  cinema_screen: kinds("cinema_seats"),
 };
 /** What makes way for a piece that moves, but stays near where it was. */
-const MAKES_WAY: Partial<Record<FurnitureKind, Kinds>> = { kitchen_run: kinds("dining_set_4", "dining_set_6", "dining_set_8", "dining_set_round") };
+const MAKES_WAY: Partial<Record<FurnitureKind, Kinds>> = { kitchen_run: kinds("dining_set_4", "dining_set_6", "dining_set_8", "dining_set_round", "dining_set_10") };
 const BEDS = kinds("bed_king", "bed_double", "bed_single");
 /** The next size down, for pieces that come in sizes. */
-const SMALLER: Partial<Record<FurnitureKind, FurnitureKind>> = { dining_set_8: "dining_set_6", dining_set_6: "dining_set_4", sofa_3: "sofa_2", bed_king: "bed_double", bed_double: "bed_single" };
+const SMALLER: Partial<Record<FurnitureKind, FurnitureKind>> = { dining_set_10: "dining_set_8", dining_set_8: "dining_set_6", dining_set_6: "dining_set_4", corner_sofa: "sofa_3", double_basin: "basin", freestanding_bath: "bath", sofa_3: "sofa_2", bed_king: "bed_double", bed_double: "bed_single" };
 /** Kitchen units shorter than this aren't a kitchen, m. */
 const LEAST_RUN = 1.8;
 /** The width of one kitchen unit, m. */
@@ -58,9 +63,19 @@ const MODULE = 0.6;
 const WAY_THROUGH = 0.6;
 
 const BEDROOM = kinds("bed_king", "bed_double", "bed_single", "bedside_table", "wardrobe", "chest_of_drawers", "bunk_bed", "cot", "dressing_table");
-const SANITARY = kinds("toilet", "basin", "bath", "shower");
+const SANITARY = kinds("toilet", "basin", "bath", "shower", "double_basin", "freestanding_bath");
 const KITCHEN = kinds("kitchen_run", "kitchen_island", "fridge", "cooker");
-const LIVING = kinds("sofa_3", "sofa_2", "coffee_table", "tv_unit", "dining_set_4", "dining_set_6", "dining_set_8", "dining_set_round", "dining_table", "sideboard", "daybed", "piano");
+const LIVING = kinds("sofa_3", "sofa_2", "coffee_table", "tv_unit", "dining_set_4", "dining_set_6", "dining_set_8", "dining_set_round", "dining_table", "sideboard", "daybed", "piano", "corner_sofa", "dining_set_10", "grand_piano");
+/** Rooms for spending time in, where a sofa or a table is at home. */
+const LOUNGES: ReadonlySet<RoomType> = new Set(["living", "dining", "games", "library", "playroom", "cinema", "wine_cellar"]);
+/** Pieces made for one kind of room. */
+const ONLY_IN: Partial<Record<FurnitureKind, ReadonlySet<RoomType>>> = {
+  swimming_pool: new Set(["pool"]),
+  cinema_screen: new Set(["cinema"]),
+  cinema_seats: new Set(["cinema"]),
+  sauna: new Set(["spa", "pool", "gym", "bathroom"]),
+  hot_tub: new Set(["spa", "pool"]),
+};
 const isBedroom = (t: RoomType) => t === "bedroom" || t === "primary_bedroom";
 const isBathroom = (t: RoomType) => t === "bathroom" || t === "ensuite" || t === "wc";
 const isKitchen = (t: RoomType) => t === "kitchen" || t === "kitchen_dining";
@@ -68,12 +83,13 @@ const isKitchen = (t: RoomType) => t === "kitchen" || t === "kitchen_dining";
 /** Whether a piece has no business in a room of this use. */
 function foreign(kind: FurnitureKind, type: RoomType): boolean {
   if (type === "unspecified" || type === "other") return false;
-  if (SANITARY.has(kind)) return !isBathroom(type);
+  if (ONLY_IN[kind]) return !ONLY_IN[kind]!.has(type);
+  if (SANITARY.has(kind)) return !isBathroom(type) && !(type === "spa" && kind === "shower");
   if (KITCHEN.has(kind)) return !isKitchen(type);
   if (kind === "car") return type !== "garage";
   if (isBathroom(type)) return true;
-  if (BEDROOM.has(kind)) return !isBedroom(type) && !(type === "storage" && kind === "wardrobe");
-  if (LIVING.has(kind)) return type !== "living" && type !== "dining" && !isKitchen(type);
+  if (BEDROOM.has(kind)) return !isBedroom(type) && !((type === "storage" || type === "dressing") && (kind === "wardrobe" || kind === "chest_of_drawers"));
+  if (LIVING.has(kind)) return !LOUNGES.has(type) && !isKitchen(type) && !(kind === "sofa_2" && type === "primary_bedroom");
   if (kind === "washing_machine") return type !== "utility" && !isKitchen(type) && type !== "storage" && type !== "garage";
   return false;
 }
@@ -84,6 +100,8 @@ const areaOf = (f: { width: number; depth: number }) => f.width * f.depth;
 /** Whether a piece that belongs against a wall has one at its back; free-standing kinds always do. */
 function backed(ctx: RoomContext, f: Furniture): boolean {
   if (FURNITURE_CATALOG[f.kind].placement === "free") return true;
+  // In a big room the seating stands round the fire or the TV, not against the walls.
+  if (ctx.area >= GRAND_FROM && /sofa/.test(f.kind)) return true;
   const back = backDirection(f.rotation);
   const half = halfExtents(f);
   const line = back.x ? f.position.x + back.x * half.x : f.position.y + back.y * half.y;
@@ -262,8 +280,8 @@ function withOnly(level: Level, roomId: Id, items: Furniture[]): Level {
 /** The plan after a change to its rooms, with the furniture that change displaced put right. */
 export function settle(before: PlanDocument, after: PlanDocument, idPrefix: string, { furnitureFrom, byHand = false }: SettleOptions = {}): PlanDocument {
   let doc = after;
-  for (const old of before.levels) {
-    const level = after.levels.find((l) => l.id === old.id);
+  for (const old of floorsOf(before)) {
+    const level = levelById(after, old.id);
     if (!level || (level.walls === old.walls && level.openings === old.openings && level.rooms === old.rooms)) continue;
     if (!Object.keys(level.furniture).length) continue;
     const keepOut = levelKeepOut(after, level.id);
@@ -378,8 +396,8 @@ export function furnitureChanges(before: PlanDocument, after: PlanDocument): Fur
     if (!out.has(id)) out.set(id, { roomId: id, room: level.rooms[id]?.name ?? "the house", moved: [], smaller: [], added: [], removed: [] });
     return out.get(id)!;
   };
-  for (const old of before.levels) {
-    const level = after.levels.find((l) => l.id === old.id);
+  for (const old of floorsOf(before)) {
+    const level = levelById(after, old.id);
     if (!level || level.furniture === old.furniture) continue;
     const now = roomsNow(old, level);
     for (const f of Object.values(old.furniture)) {

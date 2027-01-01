@@ -5,12 +5,14 @@ import { attachGarages, plotBeside } from "../design/attachedGarage";
 import { addFilledFloor } from "../design/fillFloor";
 import type { PlotLimits } from "../design/footprint";
 import type { PlanCandidate, PlanningResult } from "../design/planner";
+import { isGrand } from "../design/grandPlanner";
 import { repeats } from "../design/select/pick";
 import { planLayouts } from "../design/stripPlanner";
 import { houseOutline } from "../exterior/extensions";
 import { analyzeEnvelope } from "../geometry/envelope";
 import { describeOutline } from "../geometry/outlineDescription";
 import { polygonArea } from "../geometry/polygons";
+import { floorsOf } from "../plan/levels";
 import type { PlanDocument } from "../plan/types";
 import type { Site } from "../project/site";
 import type { SiteFit } from "../site/fit";
@@ -84,20 +86,23 @@ const fail = (code: string, message: string): ReplanResult => ({ ok: false, code
 
 export function replanHouse(request: ReplanRequest): ReplanResult {
   const { brief, idPrefix } = request;
-  const pinned = request.document.levels.flatMap((l) => Object.values(l.rooms)).filter((r) => r.locked);
+  const pinned = floorsOf(request.document).flatMap((l) => Object.values(l.rooms)).filter((r) => r.locked);
   if (pinned.length) return fail("room-pinned", `${pinned.map((r) => r.name).join(" and ")} ${pinned.length > 1 ? "are" : "is"} pinned, and laying the house out again would move ${pinned.length > 1 ? "them" : "it"}. Ask the user to unpin first.`);
 
   // Garages are settled apart from the other rooms: the ones built on stay, go or are added after the layout is made.
   const { unplanned, picks } = picksOfHouse(request.document);
   const garages = planGarages(request.document, picks, request.change.rooms, idPrefix);
-  const document = garages.from;
-  const change = { ...request.change, rooms: garages.rooms };
+  const { basement: _dug, ...document } = garages.from;
+  void _dug;
+  // A house keeps its basement, laid out afresh under the new plan, unless it's asked to go.
+  const basement = request.change.basement ?? !!request.document.basement;
+  const change = { ...request.change, rooms: garages.rooms, basement };
   const house = { picks: garages.picks, unplanned };
   const storeys = change.storeys ?? (Math.min(3, document.levels.length) as 1 | 2 | 3);
-  const wanted = briefForChange(brief, house.picks, { ...change, storeys: storeys === 1 ? 1 : 2 });
+  const wanted = briefForChange(brief, house.picks, { ...change, storeys });
   if (!wanted.bedrooms && !wanted.requiredSpaces.length) return fail("invalid", "The house has no rooms to lay out yet. Give the rooms it should have.");
-  // The planners lay out two floors; a third is filled on top, with its share of the bedrooms.
-  const onTop = storeys === 3 ? Math.max(1, Math.floor(wanted.bedrooms / 3)) : 0;
+  // The everyday planners lay out two floors; a third is filled on top, with its share of the bedrooms. Mansions are planned on all three.
+  const onTop = storeys === 3 && !isGrand({ ...wanted, storeys: 2 }) ? Math.max(1, Math.floor(wanted.bedrooms / 3)) : 0;
   const planned = onTop
     ? briefForChange(brief, house.picks, { ...change, storeys: 2, bedrooms: Math.max(1, wanted.bedrooms - onTop), bathrooms: Math.max(1, wanted.bathrooms - 1) })
     : wanted;
@@ -183,7 +188,7 @@ export function replanHouse(request: ReplanRequest): ReplanResult {
       },
       { site: request.site, garages: garageFronts(request.document.levels[0]) },
     );
-    const inside = carryInterior(document, grown, `${prefix}i`, outside.rooms);
+    const inside = carryInterior({ ...document, ...(request.document.basement ? { basement: request.document.basement } : {}) }, grown, `${prefix}i`, outside.rooms);
     const issues = validateDocument(inside.document);
     if (issues.length) {
       problem = issues[0].message;

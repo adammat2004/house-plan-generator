@@ -170,4 +170,23 @@ describe("editing a house of several floors", () => {
     controller.pointerDown(input({ x: 1, y: 3 }));
     expect(Object.values(doc().staircases ?? {})[0]).toMatchObject({ fromLevelId: doc().levels[0].id, toLevelId: doc().levels[1].id });
   });
+
+  it("digs a basement with the rooms asked for, shows it, and fills it in again with one Undo", () => {
+    const { stores, actions, doc, active, wallAt } = setup();
+    const before = doc();
+    expect(actions.addBasement(["gym"]).ok).toBe(true);
+    expect(doc().levels).toHaveLength(1);
+    expect(active()).toBe(doc().basement);
+    expect(Object.values(active().rooms).map((r) => r.type)).toContain("gym");
+    expect(stores.documents.getState().notice?.message).toMatch(/^The basement has .*Gym.* Undo to take it back\.$/);
+    // Drawing goes on the basement while it's the floor on show.
+    const ground = doc().levels[0];
+    const room = Object.values(active().rooms)[0];
+    expect(actions.dispatch({ type: "updateRoom", roomId: room.id, changes: { name: "Den" } }).ok).toBe(true);
+    expect(actions.dispatch(wallAt(4)).ok).toBeDefined();
+    expect(doc().levels[0]).toBe(ground);
+    while (doc() !== before && actions.undo());
+    expect(doc()).toBe(before);
+    expect(active().id).toBe(before.levels[0].id);
+  });
 });

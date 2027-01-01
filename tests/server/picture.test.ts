@@ -44,10 +44,11 @@ describe("reading a picture into the brief", () => {
 
   it("keeps counts within the brief's limits, and an ensuite only with a master", () => {
     const next = briefFromPicture(DEFAULT_BRIEF, plan({ double_bedroom: 30, ensuite: 1, family_bathroom: 1, kitchen: 1 }));
-    expect(next.rooms?.double_bedroom).toBe(7);
+    expect(next.rooms?.double_bedroom).toBe(11);
     expect(next.rooms?.ensuite).toBeUndefined();
-    // A third storey isn't something a brief can hold.
-    expect(briefFromPicture(DEFAULT_BRIEF, plan({}, { storeys: 3 })).storeys).toBe(DEFAULT_BRIEF.storeys);
+    expect(briefFromPicture(DEFAULT_BRIEF, plan({}, { storeys: 3 })).storeys).toBe(3);
+    // A fourth storey isn't something a brief can hold.
+    expect(briefFromPicture(DEFAULT_BRIEF, plan({}, { storeys: 4 })).storeys).toBe(DEFAULT_BRIEF.storeys);
   });
 
   it("checks the request: kind, a picture type and a size limit", () => {

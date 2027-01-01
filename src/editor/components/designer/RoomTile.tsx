@@ -2,7 +2,7 @@ import type { ComponentType } from "react";
 import type { RoomPick } from "@/domain/brief/rooms";
 import type { RoomType } from "@/domain/plan/types";
 import { roomColour } from "@/design/roomColours";
-import { ArmchairIcon, BathIcon, BedIcon, DeskIcon, RoomIcon, SofaIcon, type IconProps } from "@/components/ui/icons";
+import { ArmchairIcon, BathIcon, BedIcon, BlocksIcon, BookIcon, CinemaIcon, DeskIcon, DumbbellIcon, GamesIcon, HangerIcon, JarIcon, PoolIcon, RoomIcon, SofaIcon, SteamIcon, WineIcon, type IconProps } from "@/components/ui/icons";
 
 /** The room each pick becomes, for its colour and icon. */
 export const PICK_ROOM_TYPE: Record<RoomPick, RoomType> = {
@@ -21,6 +21,16 @@ export const PICK_ROOM_TYPE: Record<RoomPick, RoomType> = {
   utility: "utility",
   garage: "garage",
   double_garage: "garage",
+  dressing_room: "dressing",
+  pantry: "pantry",
+  library: "library",
+  playroom: "playroom",
+  gym: "gym",
+  pool: "pool",
+  spa: "spa",
+  cinema: "cinema",
+  games_room: "games",
+  wine_cellar: "wine_cellar",
 };
 
 const ICON: Partial<Record<RoomType, ComponentType<IconProps>>> = {
@@ -34,6 +44,16 @@ const ICON: Partial<Record<RoomType, ComponentType<IconProps>>> = {
   kitchen_dining: ArmchairIcon,
   dining: ArmchairIcon,
   office: DeskIcon,
+  dressing: HangerIcon,
+  pantry: JarIcon,
+  library: BookIcon,
+  playroom: BlocksIcon,
+  gym: DumbbellIcon,
+  pool: PoolIcon,
+  spa: SteamIcon,
+  cinema: CinemaIcon,
+  games: GamesIcon,
+  wine_cellar: WineIcon,
 };
 
 /** A room's colour from the 2D plan with a line icon of its use: the same key wherever rooms are listed. */

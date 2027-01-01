@@ -5,7 +5,7 @@ import { isBareFloor } from "@/domain/design/fillFloor";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
 import { describeOutline } from "@/domain/geometry/outlineDescription";
 import { DEFAULT_HOUSE, LIMITS } from "@/domain/plan/defaults";
-import { levelIndex } from "@/domain/plan/levels";
+import { floorIndex } from "@/domain/plan/levels";
 import type { Level } from "@/domain/plan/types";
 import { Button, NumberField, ReadoutRow, TextField } from "@/components/ui/controls";
 import { lengthText, sizeText, useAreaText } from "@/components/units";
@@ -20,8 +20,10 @@ import { InspectorFrame, MM_FIELD, mm, run, Section } from "./frame";
 export function HouseInspector({ level }: { level: Level }) {
   const areaText = useAreaText();
   const plan = useDocumentState((s) => s.history.present);
-  const index = Math.max(0, levelIndex(plan, level.id));
-  const upper = index > 0;
+  const index = floorIndex(plan, level.id) ?? 0;
+  const below = index < 0;
+  /** Any floor but the ground floor, which the house is measured by. */
+  const upper = index !== 0;
   const env = analyzeEnvelope(level);
   if (!env.ok) {
     return (
@@ -42,7 +44,9 @@ export function HouseInspector({ level }: { level: Level }) {
           <NumberField label="Depth" value={info.depth} testId="house-depth" onCommit={(depth) => run({ type: "resizeFootprint", openingsGiveWay: true, depth, ...levelId })} />
         </div>
         <p className="field-hint">
-          {upper
+          {below
+            ? "The basement's outside size. It can be smaller than the house or run on under the garden."
+            : upper
             ? "This floor's outside size. It can be smaller than the floor below, never bigger."
             : info.isRectangle
               ? `Outside face to outside face. The south-west corner stays fixed${plan.levels.length > 1 ? ", and floors above that line up move too" : ""}.`
@@ -54,7 +58,7 @@ export function HouseInspector({ level }: { level: Level }) {
         <ReadoutRow label="Floor area (gross)" value={areaText(info.grossArea, 1)} testId="house-area" />
         <ReadoutRow label="External walls" value={`${mm(info.externalThickness)} mm`} />
         {plan.levels.length === 1 && <ReadoutRow label="Wall height" value={`${mm(level.defaultWallHeight)} mm`} />}
-        <ReadoutRow label="Garden side" value={level.rearWallId ? describeEntity(level, level.rearWallId) : "Not set"} testId="rear-wall-readout" />
+        {!below && <ReadoutRow label="Garden side" value={level.rearWallId ? describeEntity(level, level.rearWallId) : "Not set"} testId="rear-wall-readout" />}
       </Section>
       {!upper && plan.levels.length === 1 && isBareFloor(level) && <FillHouse />}
       <FloorsSection level={level} index={index} count={plan.levels.length} />
@@ -103,7 +107,7 @@ function FloorsSection({ level, index, count }: { level: Level; index: number; c
       </Button>
     </>
   );
-  if (count === 1) {
+  if (count === 1 && index === 0) {
     return (
       <Section>
         {add}
@@ -115,7 +119,7 @@ function FloorsSection({ level, index, count }: { level: Level; index: number; c
   return (
     <Section>
       <TextField label="Floor name" value={level.name} testId="floor-name" onCommit={(name) => update({ name })} />
-      <NumberField label="Ceiling height" value={level.defaultWallHeight} {...MM_FIELD} testId="floor-ceiling" hint="Every wall on this floor. Floors above move up or down with it." onCommit={(wallHeight) => update({ wallHeight })} />
+      <NumberField label="Ceiling height" value={level.defaultWallHeight} {...MM_FIELD} testId="floor-ceiling" hint={index < 0 ? "Every wall in the basement. It digs down: the house above stays where it is." : "Every wall on this floor. Floors above move up or down with it."} onCommit={(wallHeight) => update({ wallHeight })} />
       {index > 0 && (
         <>
           <NumberField label="Floor thickness" value={level.floorThickness ?? DEFAULT_HOUSE.floorThickness} {...MM_FIELD} testId="floor-thickness" hint="From the ceiling below to this floor." onCommit={(floorThickness) => update({ floorThickness })} />
@@ -127,11 +131,12 @@ function FloorsSection({ level, index, count }: { level: Level; index: number; c
           Fill with rooms
         </Button>
       )}
-      {add}
-      {full && <p className="field-hint">A house can have at most {LIMITS.maxLevels} floors.</p>}
-      {index > 0 && !readOnly && (
+      {index < 0 && <ReadoutRow label="Floor level" value={`${lengthText(-level.elevation, 2)} below the ground floor`} testId="floor-level" />}
+      {index >= 0 && add}
+      {index >= 0 && full && <p className="field-hint">A house can have at most {LIMITS.maxLevels} floors.</p>}
+      {index !== 0 && !readOnly && (
         <Button variant="danger" className="btn-block" onClick={() => editor.removeFloor(level.id)} data-testid="remove-floor">
-          Remove this floor
+          {index < 0 ? "Remove the basement" : "Remove this floor"}
         </Button>
       )}
     </Section>

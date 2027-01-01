@@ -262,9 +262,9 @@ const STEPS = [
 
 const PLAN_STEPS: Array<[string, string]> = [
   ["Plot", "The size of your plot, how much garden to leave and which way is north. You can skip it."],
-  ["Rooms", "How many bedrooms, bathrooms and living spaces, the shape of the house, and one storey or two."],
+  ["Rooms", "How many bedrooms, bathrooms and living spaces, the shape of the house, one storey to three, and a basement. Starting points has a mansion."],
   ["Layouts", "Five layouts drawn from your rooms, each with the house from the street and its plan."],
-  ["Floor plan", "Click a room to rename, resize or swap it. Drag walls, doors and windows. Add floors and stairs."],
+  ["Floor plan", "Click a room to rename, resize or swap it. Drag walls, doors and windows. Add floors, stairs, or a basement with a pool, gym or cinema in it."],
 ];
 
 const OUTSIDE_TOOLS: Array<[string, string]> = [

@@ -1,3 +1,4 @@
+import { GRAND_TITLE, isGrandLayout } from "../grandPlanner";
 import { isStoreyLayout, storeyTitle } from "../storeyLayouts";
 import { WING_TITLE, wingArrangementOf } from "../wingPlanner";
 import { DIRECT_TITLE, isDirectZone, isSplitZone, isZoneLayout, SPLIT_TITLE, ZONE_TITLE, zoneFamily } from "../zoneLayouts";
@@ -11,7 +12,7 @@ import { ARRANGEMENTS } from "../zoning";
  * reads them instead of each caller testing the string.
  */
 
-export type StrategyId = "zones" | "split" | "wings" | "storeys" | "strip";
+export type StrategyId = "zones" | "split" | "wings" | "storeys" | "strip" | "grand";
 
 export interface ConceptDescriptor {
   strategy: StrategyId;
@@ -33,6 +34,7 @@ export function conceptOf(arrangement: string | undefined): ConceptDescriptor | 
     const direct = isDirectZone(id);
     return { strategy: split ? "split" : "zones", family: zoneFamily(id), direct, title: split ? SPLIT_TITLE : direct ? DIRECT_TITLE : ZONE_TITLE };
   }
+  if (isGrandLayout(id)) return { strategy: "grand", family: id, direct: false, title: GRAND_TITLE };
   if (isStoreyLayout(id)) return { strategy: "storeys", family: id, direct: false, title: storeyTitle(id) };
   const wing = wingArrangementOf(id);
   if (wing) return { strategy: "wings", family: `wings-${wing}`, direct: false, title: WING_TITLE[wing] };

@@ -12,9 +12,9 @@ import { besideSpot, spotFor } from "./spot";
  * picture over the sofa. And dressing a room with them all, in a style.
  */
 
-const DINING: FurnitureKind[] = ["dining_set_8", "dining_set_6", "dining_set_round", "dining_set_4", "dining_table"];
+const DINING: FurnitureKind[] = ["dining_set_10", "dining_set_8", "dining_set_6", "dining_set_round", "dining_set_4", "dining_table"];
 const BEDS: FurnitureKind[] = ["bed_king", "bed_double", "bed_single"];
-const SOFAS: FurnitureKind[] = ["sofa_3", "sofa_2", "daybed"];
+const SOFAS: FurnitureKind[] = ["sofa_3", "sofa_2", "corner_sofa", "daybed"];
 
 /** What each kind goes over, under or on, best first. */
 const GOES_WITH: Partial<Record<FurnitureKind, FurnitureKind[]>> = {
@@ -126,6 +126,10 @@ const DRESSING: Partial<Record<RoomType, FurnitureKind[]>> = {
   ensuite: ["mirror"],
   wc: ["mirror"],
   office: ["rug", "pendant_light", "table_lamp", "wall_art", "books"],
+  library: ["rug", "floor_lamp", "pendant_light", "table_lamp", "books"],
+  playroom: ["rug", "pendant_light", "wall_art"],
+  games: ["pendant_light", "wall_art"],
+  dressing: ["mirror", "pendant_light"],
 };
 /** What a style adds on top. */
 const EXTRAS: Partial<Record<RoomInteriorStyle, FurnitureKind[]>> = {
