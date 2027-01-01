@@ -37,6 +37,7 @@ export function quarterTurn(document: PlanDocument, direction: 1 | -1): PlanDocu
   return {
     ...document,
     levels: document.levels.map(level),
+    ...(document.basement ? { basement: level(document.basement) } : {}),
     ...(document.staircases ? { staircases: each(document.staircases, (s) => ({ ...s, foot: move(s.foot), rotation: rotate(s.rotation) })) } : {}),
   };
 }

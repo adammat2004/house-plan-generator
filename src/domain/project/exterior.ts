@@ -224,7 +224,7 @@ export const EXTERIOR_PRESETS: Record<ExteriorPresetId, ExteriorPreset> = {
     label: "Moroccan villa",
     blurb: "Earth-coloured walls, arches, a flat roof",
     style: "moroccan",
-    look: { exterior: "white_render", wallColour: "terracotta", frames: "bronze", roof: "tile", roofForm: "flat", roofPitch: 35, doorColour: "navy" },
+    look: { exterior: "white_render", wallColour: "terracotta", frames: "bronze", roof: "membrane", roofForm: "flat", roofPitch: 35, doorColour: "navy", eaves: "slim" },
     parts: { windows: { style: "grid", shape: "arched" }, porch: { style: "columns", roof: "flat", width: 2.6, depth: 1.8 } },
   },
   prairie: {

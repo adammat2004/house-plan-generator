@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type KeyboardEvent } from "react";
-import { PLAN_FEATURE_LABEL } from "@/domain/design/analysis";
+import { houseArea, PLAN_FEATURE_LABEL } from "@/domain/design/analysis";
 import { Menu, MenuItem } from "@/components/ui/controls";
 import { MoreIcon, SparkleIcon, WarningIcon } from "@/components/ui/icons";
 import { sizeText, useAreaText } from "@/components/units";
@@ -313,8 +313,9 @@ function LayoutCard({ concept, frame, recommended, selected, onFocus }: { concep
           </span>
         </span>
         <span className="layout-facts">
-          {a.bedrooms} bed · {a.bathrooms} bath · {areaText(a.totalArea)}
+          {a.bedrooms} bed · {a.bathrooms} bath · {areaText(houseArea(a))}
           {a.storeys ? ` · ${a.storeys} storeys` : ""}
+          {a.basement ? " · basement" : ""}
           {a.outside ? ` · ${sizeText(a.outside.width, a.outside.depth, 1)}` : ""}
         </span>
         <span className="chips layout-chips">

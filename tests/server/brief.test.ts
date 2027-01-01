@@ -61,15 +61,15 @@ describe("describe your home → brief", () => {
   });
 
   it("clamps counts, rejects a silly area and reports what the brief can't hold", async () => {
-    const { client } = claudeAnswering(reply({ bedrooms: 12, targetArea: 5000, storeys: 3, unclear: ["a swimming pool"] }));
+    const { client } = claudeAnswering(reply({ bedrooms: 20, targetArea: 5000, storeys: 5, unclear: ["a swimming pool"] }));
     const result = await interpretBrief("a mansion with a pool", client);
     if (!result.ok) throw new Error(result.message);
-    expect(result.brief.bedrooms).toBe(8);
+    expect(result.brief.bedrooms).toBe(12);
     expect(result.brief.targetArea).toBeUndefined();
-    expect(result.brief.storeys).toBe(2);
+    expect(result.brief.storeys).toBe(3);
     expect(result.notes.join("\n")).toMatch(/swimming pool/);
     expect(result.notes.join("\n")).toMatch(/5000 m²/);
-    expect(result.notes.join("\n")).toMatch(/Three or more storeys/);
+    expect(result.notes.join("\n")).toMatch(/More than three storeys/);
   });
 
   it("says plainly when the target area can't be met", async () => {

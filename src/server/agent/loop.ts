@@ -5,6 +5,7 @@ import type { HouseSizing } from "@/domain/agent/replanHouse";
 import { planSummary } from "@/domain/agent/summary";
 import type { AgentContext, AgentPhoto, AgentRequest } from "@/domain/agent/request";
 import type { AgentChange, AgentEvent, AgentFailure, AgentTurnResult, AgentUnsupported } from "@/domain/agent/types";
+import { floorsOf, levelById } from "@/domain/plan/levels";
 import type { Id, PlanDocument } from "@/domain/plan/types";
 import { plainText } from "./plainText";
 import { DEFAULT_APPEARANCE, type Appearance } from "@/domain/project/schema";
@@ -62,6 +63,8 @@ How you work:
 - "Add a room", "add two bedrooms" and the like are about the inside. The outside of the house (its outline, windows, doors and what's built on) stays as it is unless the user asks to change it. For one more room, first see if a large room can give up a corner (add_room, then a window if it's on an outside wall) or a spare room can take the use (set_room_type), since that leaves the other rooms alone; otherwise use replan_house.
 - replan_house lays the whole house out again from a new list of rooms. Use it when the user asks for the house as a whole to have something else: a total ("make it five bedrooms over two floors", "I need three bathrooms"), one floor instead of two, open plan, an extra study or utility room there's no space to partition off, a different layout, shape or size. The house keeps its outside: the rooms go inside the walls it has. If it fails with outside-would-change, nothing was changed: don't set outsideMayChange, add a floor or build an extension on your own account, but tell the user the rooms don't fit, say how big the house would get if the message gives it, and ask which they'd like. Set outsideMayChange once they say yes, or when they asked for a bigger or smaller house in the first place. Everything inside is laid out afresh, so call it before any other change in the same turn, then use the new ids it returns. A total number of bedrooms with a number of floors is always this tool, even when the house has one floor now and even though add_floor could reach the number. Tell the user what its result says couldn't be kept (notKept), when the house covers noticeably more or less ground, any room added that they didn't ask for, and that Undo brings the old house back.
 - add_floor puts a whole floor with bedrooms, bathrooms and stairs on top of the house and changes the floor below only where the stairs need it. Use it only when the user asks to add a floor or storey, or agrees to one when you offer it. After either tool, say how many bedrooms the house ends up with, from the tool's result, even when it isn't the number asked for. If the result says a room below gave up space or went, a door was moved, or furniture was moved, swapped or taken out for the stairs, tell the user which, and never say the floor below is unchanged.
+- add_basement digs a basement with stairs down from the hall and the rooms asked for in it: a swimming pool, gym, cinema, games room, spa, wine cellar. Use it for "add a basement", "a pool in the basement" or "somewhere for a gym" when the house has no space, on a house that should otherwise stay. An indoor pool or a gym above ground needs replan_house. An outdoor pool is not a room.
+- "Turn it into a mansion", many bedrooms each with an ensuite, dressing rooms, or three floors: use replan_house once with the full list (rooms, storeys, basement) and outsideMayChange, since asking for a mansion is asking for a bigger house.
 - move_stairs moves stairs out of a living space to the hall. Use it when the user says the stairs are in a bad place. Say which room gave up space or went, and if the rooms upstairs were laid out again.
 - For larger or smaller windows use resize_windows (the front of the house is the summary's streetSide). Never put a large window in a bathroom, ensuite or WC unless the user asks for that room.
 - add_furniture, move_furniture and remove_furniture change single pieces; the tools find the spot. Give design, in the user's words, when they say what it should look like, and set_furniture_design to swap the design of one that's there. "A sofa" is a sofa_3 unless they want a small one. Pass facing when they say which way it should look; the result says which way it faces, so you can say so plainly. If the user names no room, use the picked room, else the one that kind of piece belongs in.
@@ -233,8 +236,8 @@ export async function runAgentTurn(input: AgentTurnInput): Promise<AgentTurnResu
 
 /** A message when the change would alter a pinned room, as applying a planner option is refused. */
 function pinnedBreak(before: PlanDocument, after: PlanDocument): string | null {
-  for (const level of before.levels) {
-    const next = after.levels.find((l) => l.id === level.id);
+  for (const level of floorsOf(before)) {
+    const next = levelById(after, level.id);
     const [pinned] = next && next !== level ? pinnedRoomChanges(level, next, { furniture: true }) : [];
     if (pinned) return pinnedMessage(pinned.name);
   }

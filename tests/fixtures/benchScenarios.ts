@@ -1,5 +1,5 @@
 import { BRIEF_PRESETS } from "@/domain/brief/rooms";
-import { DEFAULT_BRIEF, withPicks, type HouseBrief } from "@/domain/brief/schema";
+import { DEFAULT_BRIEF, presetBrief, withPicks, type HouseBrief } from "@/domain/brief/schema";
 import type { Scenario } from "@/domain/design/eval/benchmark";
 import type { Point2 } from "@/domain/plan/types";
 
@@ -15,7 +15,7 @@ const preset = (id: string, extra: Partial<HouseBrief> = {}): HouseBrief => ({ .
 const ring = (...p: Array<[number, number]>): Point2[] => p.map(([x, y]) => ({ x, y }));
 
 export const BENCH_SCENARIOS: readonly Scenario[] = [
-  ...BRIEF_PRESETS.map((p): Scenario => ({ name: p.id, brief: preset(p.id), auto: true })),
+  ...BRIEF_PRESETS.map((p): Scenario => ({ name: p.id, brief: presetBrief(p), auto: true })),
   { name: "family-4 any shape", brief: preset("family-4", { houseShape: "any" }), auto: true },
   { name: "family-3 L", brief: preset("family-3", { houseShape: "L" }), auto: true },
   { name: "bungalow U", brief: preset("bungalow", { houseShape: "U" }), auto: true },

@@ -4,6 +4,7 @@ import { memo, useId, type ComponentProps } from "react";
 import { rectToPolygon, type MultiPolygon } from "@/domain/geometry/polygons";
 import type { Rect } from "@/domain/geometry/vector";
 import { groundRect } from "@/domain/exterior/grounds";
+import { floorsListed } from "@/domain/plan/levels";
 import type { Level, PlanDocument } from "@/domain/plan/types";
 import { SITE_THEME } from "../../rendering/konva/theme";
 import { buildGarden } from "../../rendering/scene/garden";
@@ -138,10 +139,10 @@ export const ConceptPreview = memo(function ConceptPreview({
 
 /** Every floor of a house side by side, ground first and each named; a house of one floor is its ConceptPreview alone. */
 export function HousePreview({ plan, className = "concept-preview", ...rest }: { plan: PlanDocument } & Omit<ComponentProps<typeof ConceptPreview>, "level" | "plan">) {
-  if (plan.levels.length === 1) return <ConceptPreview level={plan.levels[0]} className={className} {...rest} />;
+  if (floorsListed(plan).length === 1) return <ConceptPreview level={plan.levels[0]} className={className} {...rest} />;
   return (
     <span className={`${className} house-floors`} data-testid="house-floors">
-      {plan.levels.map((level, i) => (
+      {floorsListed(plan).map((level, i) => (
         <span key={level.id} className="house-floor">
           <ConceptPreview level={level} plan={plan} className="house-floor-plan" {...rest} site={i === 0 && rest.site !== false} />
           <span className="house-floor-name">{level.name}</span>

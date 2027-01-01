@@ -1,7 +1,7 @@
 "use client";
 
 import { roomBounds } from "@/domain/design/analysis";
-import { floorLabel } from "@/domain/plan/levels";
+import { floorIndex, floorLabel, floorsOf, levelOf } from "@/domain/plan/levels";
 import type { PlanDocument } from "@/domain/plan/types";
 import { Button } from "@/components/ui/controls";
 import { SofaIcon } from "@/components/ui/icons";
@@ -14,10 +14,9 @@ import { MATERIAL_LABEL } from "../inspector/RoomInspector";
 
 /** Picks a room and brings it into view, on its own floor. */
 function pickRoom(plan: PlanDocument, roomId: string) {
-  const index = plan.levels.findIndex((l) => l.rooms[roomId]);
-  if (index < 0) return;
-  const level = plan.levels[index];
-  editor.setActiveLevel(index === 0 ? null : level.id);
+  const level = levelOf(plan, roomId);
+  if (!level) return;
+  editor.setActiveLevel(level.id);
   editor.select({ kind: "room", id: roomId });
   const b = roomBounds(level, roomId);
   if (b) toolController.zoomTo({ minX: b.minX - 2, minY: b.minY - 2, maxX: b.maxX + 2, maxY: b.maxY + 2 }, true);
@@ -38,9 +37,9 @@ export function InteriorPanel() {
     <aside className="interior-panel floating" aria-label="Rooms" data-testid="interior-panel">
       <h2 className="panel-title">Inside your house</h2>
       <p className="field-hint">Pick a room to choose its style, paint, floor and furniture.</p>
-      {plan.levels.map((level, i) => (
+      {floorsOf(plan).map((level, _, floors) => (
         <section key={level.id} className="interior-floor">
-          {plan.levels.length > 1 && <h3 className="tree-floor">{floorLabel(plan, i)}</h3>}
+          {floors.length > 1 && <h3 className="tree-floor">{floorLabel(plan, floorIndex(plan, level.id) ?? 0)}</h3>}
           <ul>
             {Object.values(level.rooms).map((room) => {
               const region = roomRegion(level, room.id);

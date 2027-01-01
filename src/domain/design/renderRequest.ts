@@ -8,7 +8,7 @@ import { describeOutline } from "../geometry/outlineDescription";
 import { ROOM_TYPE_LABEL } from "../plan/rooms";
 import { FLOOR_MATERIALS, FURNITURE_KINDS, ROOM_TYPES, PAINT_COLOURS } from "../plan/schema";
 import { PAINT_SWATCH } from "../interior/paint";
-import { storeysWord } from "../plan/levels";
+import { floorsListed, storeysWord } from "../plan/levels";
 import type { Id, Level, PlanDocument } from "../plan/types";
 import { effectiveRoofPitch, takesWallColour } from "../project/exterior";
 import { DOOR_COLOURS, EXTERIOR_FINISHES, EXTERIOR_STYLES, FRAME_FINISHES, EAVES, GABLE_FACINGS, ROOF_PROFILES, TRIMS, WALL_COLOURS, INTERIOR_STYLES, ROOF_FINISHES, ROOF_FORMS, type Appearance, type InteriorStyle } from "../project/schema";
@@ -132,10 +132,12 @@ export type StillTarget = { kind: "exterior"; angle?: ExteriorAngle; light?: Ext
 
 /** A plan's floors, or the one floor given. Photos of a house of one floor work exactly as they did for a Level. */
 const floorsOf = (source: Level | PlanDocument): Level[] => ("levels" in source ? source.levels : [source]);
-const floorOfRoom = (source: Level | PlanDocument, roomId: Id): Level | undefined => floorsOf(source).find((l) => roomId in l.rooms);
+/** The basement as well, which has rooms to picture but no part in how the house looks. */
+const insideOf = (source: Level | PlanDocument): Level[] => ("levels" in source ? floorsListed(source) : [source]);
+const floorOfRoom = (source: Level | PlanDocument, roomId: Id): Level | undefined => insideOf(source).find((l) => roomId in l.rooms);
 
-const SKIP: ReadonlySet<string> = new Set(["hall", "storage", "garage", "unspecified", "other"]);
-const ORDER: Record<string, number> = { living: 0, kitchen_dining: 1, kitchen: 2, dining: 3, primary_bedroom: 4, office: 5, bedroom: 6, bathroom: 7, ensuite: 8, utility: 9, wc: 10 };
+const SKIP: ReadonlySet<string> = new Set(["hall", "storage", "pantry", "garage", "unspecified", "other"]);
+const ORDER: Record<string, number> = { living: 0, kitchen_dining: 1, kitchen: 2, dining: 3, pool: 3.2, cinema: 3.4, gym: 3.6, primary_bedroom: 4, games: 4.2, library: 4.4, spa: 4.6, wine_cellar: 5.5, playroom: 5.6, office: 5, bedroom: 6, bathroom: 7, ensuite: 8, utility: 9, wc: 10 };
 
 /**
  * The views worth a photo, in the order they're rendered: the house from the
@@ -143,7 +145,7 @@ const ORDER: Record<string, number> = { living: 0, kitchen_dining: 1, kitchen: 2
  * tiny rooms are left out.
  */
 export function photoTargets(source: Level | PlanDocument, limit = 10): StillTarget[] {
-  const rooms = floorsOf(source)
+  const rooms = insideOf(source)
     .flatMap((level) => Object.values(level.rooms).map((room) => ({ room, area: roomRegion(level, room.id)?.clearArea ?? 0 })))
     .filter(({ room, area }) => !SKIP.has(room.type) && area >= 3)
     .sort((a, b) => (ORDER[a.room.type] ?? 20) - (ORDER[b.room.type] ?? 20) || b.area - a.area || a.room.name.localeCompare(b.room.name, undefined, { numeric: true }));
@@ -465,7 +467,7 @@ export function renderPrompt(view: RenderView, style: InteriorStyle): string {
       view.wall ? `with the walls painted ${PAINT_SWATCH[view.wall].words}` : "",
     items.length ? `with ${items.join(", ")}` : "",
     view.floor ? `on a ${FLOOR_WORDS[view.floor]}` : "",
-    view.windows || view.gardenDoors ? `with natural light from ${view.windows ? `${view.windows} window${view.windows === 1 ? "" : "s"}` : ""}${view.windows && view.gardenDoors ? " and " : ""}${view.gardenDoors ? "garden doors" : ""}` : "",
+    view.windows || view.gardenDoors ? `with natural light from ${view.windows ? `${view.windows} window${view.windows === 1 ? "" : "s"}` : ""}${view.windows && view.gardenDoors ? " and " : ""}${view.gardenDoors ? "garden doors" : ""}` : "with no windows, lit by warm lamps and ceiling lights",
   ].filter(Boolean);
   return `${parts.join(" ")}. ${keep}`;
 }

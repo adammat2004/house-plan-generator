@@ -2,7 +2,7 @@ import { applyCommand } from "../commands/apply";
 import type { PlanCommand } from "../commands/types";
 import { levelKeepOut, type KeepOut } from "../geometry/stairs";
 import type { Rect } from "../geometry/vector";
-import { groundLevel, levelById } from "../plan/levels";
+import { floorsOf, groundLevel, levelById } from "../plan/levels";
 import type { Furniture, FurnitureKind, FurnitureRotation, Id, Level, PlanDocument, Point2, RoomInteriorStyle, RoomType } from "../plan/types";
 import { FURNITURE_CATALOG } from "./catalog";
 import { dressing } from "./mounted";
@@ -21,6 +21,7 @@ import {
   type SizeOverride,
   type WallSpot,
 } from "./layout";
+import { GRAND_FROM, grandExtras, grandSeating, LEISURE_RECIPES } from "./leisure";
 
 /**
  * Lays out furniture for a room from its type: beds against a wall away
@@ -160,12 +161,19 @@ function bedroom(l: Layout, primary: boolean) {
     l.wallSized("wardrobe", primary ? [2.4, 1.8, 1.2] : [1.8, 1.2, 0.9], (s) => s.width * 1.5 + (s.flush ? 1 : 0) + doorPenalty(s, 0.5)),
     "wardrobe",
   );
+  if (primary && area >= 24) l.add(l.wall("sofa_2", (s) => (l.windowOn(s.edge) ? 2 : 0) + doorPenalty(s, 2)) ?? l.free("armchair", [0, 90, 180, 270], () => 0));
   if (primary || area >= 12) l.add(l.wall("chest_of_drawers", (s) => (s.flush ? 0.5 : 0) + doorPenalty(s, 1)));
   if (!primary && area >= 13) l.add(l.wall("desk", (s) => (l.windowOn(s.edge) ? 2 : 0) + doorPenalty(s, 1)));
 }
 
 /** A sofa, a table and a TV; in an open plan, `awayFrom` the kitchen units. */
 function living(l: Layout, awayFrom: Placement | null = null) {
+  // A big room's seating stands round a fire or a TV in the room, not along walls eight metres apart.
+  if (l.ctx.area >= GRAND_FROM && grandSeating(l, awayFrom, !awayFrom)) {
+    if (!awayFrom) grandExtras(l);
+    else plant(l);
+    return;
+  }
   const apart = (s: WallSpot) => (awayFrom ? dist(s.position, awayFrom.position) * 0.6 : 0);
   const sofaScore = (s: WallSpot) => doorPenalty(s) - s.offCentre * 0.3 + length(s.edge) * 0.1 + (l.windowOn(s.edge) ? -0.5 : 0) + apart(s);
   const sofa = l.wall("sofa_3", sofaScore) ?? l.wall("sofa_2", sofaScore);
@@ -238,7 +246,7 @@ export function islandSpot(l: Layout, run: Placement | null, size?: SizeOverride
 export function diningSet(l: Layout, awayFrom: Placement | null) {
   const middle = centre(l.ctx.bounds);
   const score = (p: Placement) => (awayFrom ? dist(p.position, awayFrom.position) * 0.6 : 0) - dist(p.position, middle) * 0.5;
-  const set = l.free("dining_set_6", [0, 90], score) ?? l.free("dining_set_4", [0, 90], score);
+  const set = (l.ctx.area >= (awayFrom ? 50 : 24) ? l.free("dining_set_10", [0, 90], score) : null) ?? l.free("dining_set_6", [0, 90], score) ?? l.free("dining_set_4", [0, 90], score);
   return l.add(set, "dining_set_4");
 }
 
@@ -251,7 +259,7 @@ function kitchen(l: Layout, dining: boolean) {
   if (dining && l.ctx.area >= OPEN_PLAN_FROM) living(l, run);
   if (dining) diningSet(l, run);
   else if (l.ctx.area >= 15) l.add(islandSpot(l, run));
-  if (dining && l.ctx.area >= 26) l.add(islandSpot(l, run));
+  if (dining && l.ctx.area >= 26) l.add((l.ctx.area >= 50 ? islandSpot(l, run, { width: 3, depth: 1.1 }) : null) ?? islandSpot(l, run));
 }
 
 function diningRoom(l: Layout) {
@@ -261,7 +269,12 @@ function diningRoom(l: Layout) {
 }
 
 function bathroom(l: Layout, kinds: "bathroom" | "ensuite" | "wc") {
-  if (kinds === "bathroom") {
+  const grand = kinds !== "wc" && l.ctx.area >= 8.5;
+  if (grand) {
+    // Space for a bath to stand in the room, as well as the shower.
+    l.add(l.wall("shower", (s) => (s.flush ? 2 : 0) + doorPenalty(s), { width: 1.4 }) ?? l.wall("shower", (s) => (s.flush ? 2 : 0) + doorPenalty(s)), "shower");
+    l.add(l.free("freestanding_bath", [0, 90], (p) => -Math.min(...l.ctx.edges.filter((e) => !e.hasDoor).map((e) => Math.abs((e.horizontal ? p.position.y : p.position.x) - e.line) + (l.windowOn(e) ? 0 : 0.4)))) ?? l.wall("bath", (s) => (s.flush ? 2 : 0) + doorPenalty(s)));
+  } else if (kinds === "bathroom") {
     const bath = l.wall("bath", (s) => (s.flush ? 2 : 0) + doorPenalty(s) - (length(s.edge) - s.width) * 0.2);
     l.add(bath);
     if (!bath || l.ctx.area >= 7) l.add(l.wall("shower", (s) => (s.flush ? 2 : 0) + doorPenalty(s)), bath ? undefined : "bath");
@@ -269,7 +282,8 @@ function bathroom(l: Layout, kinds: "bathroom" | "ensuite" | "wc") {
     l.add(l.wall("shower", (s) => (s.flush ? 2 : 0) + doorPenalty(s)), "shower");
   }
   l.add(l.wall("toilet", (s) => doorPenalty(s, 1) + (s.flush ? -0.5 : 0) - s.offCentre * 0.1), "toilet");
-  l.add(l.wall("basin", (s) => doorPenalty(s, 0.5) + (l.windowOn(s.edge) ? -0.3 : 0)), "basin");
+  const pair = grand ? l.add(l.wall("double_basin", (s) => doorPenalty(s, 0.5) + (l.windowOn(s.edge) ? -0.3 : 0) - s.offCentre * 0.1)) : null;
+  if (!pair) l.add(l.wall("basin", (s) => doorPenalty(s, 0.5) + (l.windowOn(s.edge) ? -0.3 : 0)), "basin");
 }
 
 function utility(l: Layout) {
@@ -312,6 +326,7 @@ const RECIPES: Partial<Record<RoomType, (l: Layout) => void>> = {
   office,
   storage,
   garage,
+  ...LEISURE_RECIPES,
 };
 
 /** Whether furnishing a room of this type places anything. */
@@ -335,7 +350,9 @@ export function furnishRoom(level: Level, roomId: Id, idPrefix: string, options:
   const ctx = roomContext(level, roomId, options.keepExisting ? new Set() : new Set(existing), options.keepOut);
   if (!ctx) return null;
   const layout = new Layout(ctx, options.seed ?? 0, options.kitchenNear);
-  RECIPES[room.type]?.(layout);
+  // A bathroom called a shower room has no bath in it.
+  if (room.type === "bathroom" && /shower/i.test(room.name)) bathroom(layout, "ensuite");
+  else RECIPES[room.type]?.(layout);
   const items = layout.placed.map((p, i) => toFurniture(p, `${idPrefix}-f${i + 1}`));
   if (options.dress) items.push(...dressing(ctx, items, room.type, options.dress).map((p, i) => toFurniture(p, `${idPrefix}-d${i + 1}`)));
   return {
@@ -370,13 +387,13 @@ export function furnishPlanCommand(document: PlanDocument, idPrefix: string, rep
     add.push(...result.items);
   }
   if (!remove.length && !add.length) return null;
-  return document.levels.length > 1 ? { type: "replaceFurniture", levelId: level.id, remove, add } : { type: "replaceFurniture", remove, add };
+  return document.levels.length > 1 || document.basement ? { type: "replaceFurniture", levelId: level.id, remove, add } : { type: "replaceFurniture", remove, add };
 }
 
 /** The plan with every room on every floor furnished; a floor stays as it was if that fails. */
 export function furnishPlan(document: PlanDocument, idPrefix: string): PlanDocument {
   let doc = document;
-  for (const level of document.levels) {
+  for (const level of floorsOf(document)) {
     const command = furnishPlanCommand(doc, idPrefix, false, level.id);
     if (!command) continue;
     const result = applyCommand(doc, command);

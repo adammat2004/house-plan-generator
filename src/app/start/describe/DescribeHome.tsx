@@ -10,7 +10,7 @@ import { ArrowRightIcon, SparkleIcon, WarningIcon } from "@/components/ui/icons"
 import { briefFromFields, fieldsOfBrief, PROMPT_MAX_LENGTH, type BriefFields } from "@/domain/brief/fromPrompt";
 import { BRIEF_LIMITS, BRIEF_SPACE_LABEL, BRIEF_SPACES, PREFERENCE_IDS, PREFERENCE_LABEL, type HouseBrief } from "@/domain/brief/schema";
 import { targetAreaFit } from "@/domain/design/program";
-import { BriefSection, BriefSizeFields, HouseShapeChips, StoreyChips, toggle } from "@/editor/components/designer/BriefFields";
+import { BasementChip, BriefSection, BriefSizeFields, HouseShapeChips, StoreyChips, toggle } from "@/editor/components/designer/BriefFields";
 import { createProjectFromBrief, generateHref } from "./createFromBrief";
 
 export const DESCRIBE_EXAMPLES = [
@@ -238,6 +238,7 @@ function BriefReview({ ref, read, onChange, onGenerate, creating }: { ref: React
       </BriefSection>
       <BriefSection title="Storeys">
         <StoreyChips value={fields.storeys} onChange={(storeys) => set({ storeys })} testPrefix="describe" />
+        <BasementChip value={fields.basement} onChange={(basement) => set({ basement })} testPrefix="describe" />
       </BriefSection>
       <BriefSection title="House shape">
         <HouseShapeChips value={fields.houseShape} onChange={(houseShape) => set({ houseShape })} testPrefix="describe" />

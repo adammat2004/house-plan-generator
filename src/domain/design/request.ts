@@ -65,7 +65,7 @@ function houseShapeIn(clause: string): HouseShape | null {
   return null;
 }
 
-/** Storeys asked for in a clause: "two-storey", "bedrooms upstairs", "a bungalow". Three or more can't be planned yet. */
+/** Storeys asked for in a clause: "two-storey", "bedrooms upstairs", "a bungalow". */
 function storeysIn(clause: string): 1 | 2 | 3 | null {
   if (/\b(?:three|3)[- ]?stor(?:e)?(?:y|ies|eys)\b|\bthree floors\b|\bthird (?:floor|storey|story)\b/.test(clause)) return 3;
   if (/\b(?:two|2)[- ]?stor(?:e)?(?:y|ies|eys)\b|\btwo floors\b|\bsecond (?:floor|storey|story)\b|\bupstairs\b|\bfloor above\b/.test(clause)) return 2;
@@ -104,8 +104,7 @@ export function interpretRequest(text: string, level: Level, brief: HouseBrief, 
     const storeys = storeysIn(clause);
     const shape = houseShapeIn(clause);
     if (storeys) {
-      if (storeys === 3) unclear.push(clause);
-      else if ((next.storeys ?? 1) !== storeys) {
+      if ((next.storeys ?? 1) !== storeys) {
         next = { ...next, storeys };
         steps.push({ kind: "brief", patch: { storeys }, describe: storeysStep(storeys), clause });
       }

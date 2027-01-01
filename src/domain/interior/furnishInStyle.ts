@@ -1,3 +1,4 @@
+import { floorsOf } from "../plan/levels";
 import { applyCommand } from "../commands/apply";
 import type { PlanCommand } from "../commands/types";
 import { canFurnish, furnishRoom } from "../furniture/furnish";
@@ -44,7 +45,7 @@ export function furnishInStyleCommands(document: PlanDocument, options: FurnishI
   const missing: FurnishInStyleResult["missing"] = [];
   let placed = 0;
 
-  for (const level of document.levels) {
+  for (const level of floorsOf(document)) {
     const keepOut = levelKeepOut(document, level.id);
     const remove: Id[] = [];
     const add: Furniture[] = [];
@@ -67,7 +68,7 @@ export function furnishInStyleCommands(document: PlanDocument, options: FurnishI
       commands.push({ type: "updateRoom", roomId: room.id, changes: { interiorStyle: style } });
     }
     if (remove.length || add.length) {
-      commands.push(document.levels.length > 1 ? { type: "replaceFurniture", levelId: level.id, remove, add } : { type: "replaceFurniture", remove, add });
+      commands.push(floorsOf(document).length > 1 ? { type: "replaceFurniture", levelId: level.id, remove, add } : { type: "replaceFurniture", remove, add });
       placed += add.length;
     }
   }

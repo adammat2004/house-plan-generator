@@ -7,6 +7,7 @@ import { roomBounds } from "@/domain/design/analysis";
 import { checkPlacements, whereInHouse } from "@/domain/design/placement";
 import { frameOf } from "@/domain/design/zonePlanner";
 import { analyzeEnvelope, type EnvelopeSide } from "@/domain/geometry/envelope";
+import { levelById } from "@/domain/plan/levels";
 import type { Level, PlanDocument } from "@/domain/plan/types";
 import { roomColour } from "@/design/roomColours";
 import { MenuItem } from "@/components/ui/controls";
@@ -148,7 +149,7 @@ export function PlacementMarkers({ plan, level, brief, picks }: { plan: PlanDocu
         if (!k || !onThisFloor(c.levelId)) return null;
         const at = moving?.key === c.key ? moving.at : brief.placements![c.key];
         const p = frame.toWorld(at);
-        const room = c.roomId && c.levelId ? roomBounds(plan.levels.find((l) => l.id === c.levelId)!, c.roomId) : null;
+        const room = c.roomId && c.levelId ? roomBounds(levelById(plan, c.levelId)!, c.roomId) : null;
         const label = `${ROOM_PICK_SPECS[k.pick].label}${(picks[k.pick] ?? 0) > 1 ? ` ${k.n}` : ""}`;
         // A pill in the room's colour with its name, like the room's tile in the list.
         const h = 0.62;

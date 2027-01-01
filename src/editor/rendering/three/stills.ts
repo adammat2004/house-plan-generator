@@ -1,6 +1,6 @@
 import { styleResolver } from "@/domain/interior/itemStyles";
 import * as THREE from "three";
-import { groundLevel, levelOf } from "@/domain/plan/levels";
+import { floorsOf, groundLevel, levelOf } from "@/domain/plan/levels";
 import type { Rect } from "@/domain/geometry/vector";
 import type { Level, PlanDocument } from "@/domain/plan/types";
 import { roofOptions } from "@/domain/project/exterior";
@@ -230,8 +230,8 @@ function draw(source: Level | PlanDocument, view: StillView, opts: StillOptions)
 export function prepareStillModels(source: Level | PlanDocument, appearance: Appearance): Promise<void> {
   const plan = planOf(source);
   return ensureFurnitureModels(
-    plan.levels.flatMap((level) => Object.values(level.furniture)),
-    styleResolver(plan.levels, appearance.interiorStyle),
+    floorsOf(plan).flatMap((level) => Object.values(level.furniture)),
+    styleResolver(floorsOf(plan), appearance.interiorStyle),
   );
 }
 

@@ -116,12 +116,12 @@ const TILE_HEIGHT = 1.2;
 const TILE_DEPTH = 0.01;
 const WORKTOP_Z = 0.9;
 const WALL_UNIT = { z0: 1.45, z1: 2.15, depth: 0.34 };
-const CURTAINED = new Set<RoomType>(["living", "dining", "bedroom", "primary_bedroom", "office"]);
-const SOFA: ReadonlySet<string> = new Set(["sofa_3", "sofa_2"]);
+const CURTAINED = new Set<RoomType>(["living", "dining", "bedroom", "primary_bedroom", "office", "library", "playroom", "games"]);
+const SOFA: ReadonlySet<string> = new Set(["sofa_3", "sofa_2", "corner_sofa"]);
 /** Tables laid for a meal, with a light over them. */
-const LAID: ReadonlySet<string> = new Set(["dining_set_4", "dining_set_6", "dining_set_8", "dining_set_round", "dining_table"]);
-const TILED = new Set<RoomType>(["bathroom", "ensuite", "wc"]);
-const PENDANT = new Set<RoomType>(["living", "dining", "kitchen_dining", "bedroom", "primary_bedroom", "office"]);
+const LAID: ReadonlySet<string> = new Set(["dining_set_4", "dining_set_6", "dining_set_8", "dining_set_10", "dining_set_round", "dining_table"]);
+const TILED = new Set<RoomType>(["bathroom", "ensuite", "wc", "spa", "pool"]);
+const PENDANT = new Set<RoomType>(["living", "dining", "kitchen_dining", "bedroom", "primary_bedroom", "office", "library", "playroom", "games"]);
 
 type Span = [number, number];
 
@@ -385,7 +385,7 @@ function roomInterior(level: Level, roomId: Id, styles: Map<Id, InteriorStyle>):
       }
     }
     // Pictures over the sofa, bed or sideboard, where there's clear wall for them.
-    const count = item.kind === "sofa_3" || item.kind === "sideboard" ? 2 : item.kind === "sofa_2" || item.kind === "bed_double" || item.kind === "bed_king" ? 1 : 0;
+    const count = item.kind === "sofa_3" || item.kind === "corner_sofa" || item.kind === "sideboard" ? 2 : item.kind === "sofa_2" || item.kind === "bed_double" || item.kind === "bed_king" ? 1 : 0;
     const [pw, ph] = count === 2 ? [0.55, 0.75] : [0.95, 0.65];
     const total = count * pw + (count - 1) * 0.12;
     const [z0, z1] = [1.32, 1.32 + ph];
@@ -530,7 +530,8 @@ function toned(floor: string, tone: FloorTone | undefined): string {
 /** Every room of the plan, dressed, up to a floor (all of them when absent). */
 export function buildInteriors(plan: PlanDocument, upTo?: Id | null): RoomInterior[] {
   const last = upTo ? plan.levels.findIndex((l) => l.id === upTo) : -1;
-  return plan.levels.slice(0, last < 0 ? undefined : last + 1).flatMap((level) => {
+  const above = plan.levels.slice(0, last < 0 ? undefined : last + 1);
+  return (plan.basement ? [plan.basement, ...above] : above).flatMap((level) => {
     let made = cache.get(level);
     if (!made) {
       const styles = itemRoomStyles(level);

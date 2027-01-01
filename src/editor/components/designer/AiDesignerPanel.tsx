@@ -2,7 +2,7 @@
 
 import { levelOf } from "@/domain/plan/levels";
 import { useEffect, useRef, useState } from "react";
-import { assessHouse } from "@/domain/design/analysis";
+import { assessHouse, houseArea } from "@/domain/design/analysis";
 import { ROOM_GOAL_LABEL, suggestedGoals } from "@/domain/design/intent";
 import { planSuggestions } from "@/domain/design/suggestions";
 import { IconButton } from "@/components/ui/controls";
@@ -94,7 +94,7 @@ function Panel() {
           {!chat.length && (
             <div className="ai-intro">
               <p className="ai-summary" data-testid="ai-summary">
-                {areaText(facts.totalArea)} · {facts.bedrooms} bed · {facts.bathrooms} bath{facts.storeys ? ` · ${facts.storeys} storeys` : ""}
+                {areaText(houseArea(facts))} · {facts.bedrooms} bed · {facts.bathrooms} bath{facts.storeys ? ` · ${facts.storeys} storeys` : ""}{facts.basement ? " · basement" : ""}
               </p>
               <p className="ai-note">Try a change, or describe your own below.</p>
               <div className="ai-examples">

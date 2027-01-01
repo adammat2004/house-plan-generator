@@ -9,7 +9,7 @@ import { BALUSTRADES, DRIVEWAY_SURFACES, ELEMENT_LIMITS, ELEMENT_ROOFS, PORCH_ST
  * geometric validity is checked by the command layer.
  */
 
-export const CURRENT_SCHEMA_VERSION = 14 as const;
+export const CURRENT_SCHEMA_VERSION = 15 as const;
 
 const idSchema = z.string().min(1).max(200);
 const lengthSchema = z.number().positive();
@@ -86,6 +86,16 @@ export const ROOM_TYPES = [
   "office",
   "storage",
   "garage",
+  "pool",
+  "gym",
+  "cinema",
+  "games",
+  "library",
+  "wine_cellar",
+  "spa",
+  "dressing",
+  "playroom",
+  "pantry",
   "other",
 ] as const;
 
@@ -167,6 +177,27 @@ export const FURNITURE_KINDS = [
   "shelving",
   "car",
   "plant",
+  "corner_sofa",
+  "fireplace",
+  "grand_piano",
+  "dining_set_10",
+  "freestanding_bath",
+  "double_basin",
+  "swimming_pool",
+  "hot_tub",
+  "sauna",
+  "lounger",
+  "treadmill",
+  "exercise_bike",
+  "weight_bench",
+  "dumbbell_rack",
+  "exercise_mat",
+  "cinema_screen",
+  "cinema_seats",
+  "pool_table",
+  "table_tennis",
+  "bar_counter",
+  "wine_rack",
   "daybed",
   "ottoman",
   "side_table",
@@ -455,6 +486,14 @@ export const planDocumentSchema = z.object({
   name: z.string().max(200),
   units: z.literal("m"),
   levels: z.array(levelSchema).min(1),
+  /**
+   * The floor below ground, kept apart from `levels` so that those still run
+   * from the ground up and the outside of the house never sees it. It has an
+   * outline of its own, which may reach out under the garden. Its elevation
+   * is negative: its ceiling height and the ground floor's structure
+   * (`floorThickness`) below the ground floor.
+   */
+  basement: levelSchema.optional(),
   /** Absent when the house has no stairs. */
   staircases: z.record(idSchema, staircaseSchema).optional(),
 });

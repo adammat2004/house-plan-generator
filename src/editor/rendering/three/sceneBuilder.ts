@@ -3,7 +3,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { DUSK_SKY } from "@/design/tokens";
 import { shapeOnPlan, toPlot } from "@/domain/exterior/plotLay";
-import { OPPOSITE_SIDE } from "@/domain/geometry/outline";
+import { OPPOSITE_SIDE, rectRing } from "@/domain/geometry/outline";
 import { difference, type MultiPolygon, type PolygonWithHoles } from "@/domain/geometry/polygons";
 import type { Rect } from "@/domain/geometry/vector";
 import { PAINT_SWATCH } from "@/domain/interior/paint";
@@ -239,6 +239,11 @@ const FURNITURE: Record<FurnitureTone, { color: string; roughness: number }> = {
   glass: { color: "#a9c7da", roughness: 0.05 },
   paint: { color: "#8d969d", roughness: 0.35 },
   steel: { color: "#c3c6c7", roughness: 0.34 },
+  pool: { color: "#5fb4cc", roughness: 0.06 },
+  poolTile: { color: "#cfe4ea", roughness: 0.3 },
+  baize: { color: "#3f7a5c", roughness: 0.95 },
+  ember: { color: "#e08a4a", roughness: 0.9 },
+  screen: { color: "#dfe6ec", roughness: 0.4 },
 };
 
 const LIGHTS: Record<Lighting, { azimuth: number; elevation: number; sun: string; sunPower: number; sky: string; ground: string; hemi: number; background: string }> = {
@@ -392,7 +397,7 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
       const { color, roughness } = FURNITURE[tone];
       // Woods, fabrics and bedding follow the interior style, the room's own where it has one.
       const map = tone === "wood" ? textures.keep("inside:wood", woodTexture) : null;
-      furniture.set(key, tone === "glass" ? clearGlass : std(own?.colour ?? modelFurnitureColour(style, tone) ?? color, { roughness: own?.roughness ?? roughness, ...(tone === "steel" ? { metalness: 0.6 } : {}), ...(map ? { map } : {}) }));
+      furniture.set(key, tone === "glass" ? clearGlass : std(own?.colour ?? modelFurnitureColour(style, tone) ?? color, { roughness: own?.roughness ?? roughness, ...(tone === "steel" ? { metalness: 0.6 } : tone === "pool" ? { transparent: true, opacity: 0.72 } : {}), ...(map ? { map } : {}) }));
     }
     return furniture.get(key)!;
   };
@@ -578,17 +583,20 @@ function layPaving(group: THREE.Group, model: HouseModel, textures: TextureCache
   });
 }
 
-/** The ground as a disc about a point, open where pools are sunk into it. */
-function groundDisc(radius: number, cx: number, cy: number, model: HouseModel): THREE.BufferGeometry {
-  const pools = poolOpenings(model.things ?? []);
-  if (!pools.length) return new THREE.CircleGeometry(radius, 96);
+/** The ground: a disc, or a width by a depth, round a point, open where pools are sunk into it and over the way down to a basement, so neither is lawned over. Paving hugs the house, so only the way down is cut from it. */
+function groundShape(size: number | [number, number], cx: number, cy: number, model: HouseModel): THREE.BufferGeometry {
+  const holes = [...(model.wells ?? []).map(rectRing), ...(typeof size === "number" ? poolOpenings(model.things ?? []) : [])];
+  if (!holes.length) return typeof size === "number" ? new THREE.CircleGeometry(size, 96) : new THREE.PlaneGeometry(...size);
+  const [w, d] = typeof size === "number" ? [size * 2, size * 2] : size;
   const shape = new THREE.Shape();
-  shape.absarc(0, 0, radius, 0, Math.PI * 2, false);
-  shape.holes.push(...pools.map((ring) => new THREE.Path(ring.map((p) => new THREE.Vector2(p.x - cx, p.y - cy)))));
+  if (typeof size === "number") shape.absarc(0, 0, size, 0, Math.PI * 2);
+  else shape.setFromPoints([new THREE.Vector2(-w / 2, -d / 2), new THREE.Vector2(w / 2, -d / 2), new THREE.Vector2(w / 2, d / 2), new THREE.Vector2(-w / 2, d / 2)]);
+  shape.holes.push(...holes.map((ring) => new THREE.Path(ring.map((p) => new THREE.Vector2(p.x - cx, p.y - cy)))));
   const geometry = new THREE.ShapeGeometry(shape, 96);
-  // Its texture laid as a circle's is.
-  const { position, uv } = geometry.attributes;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, position.getX(i) / radius / 2 + 0.5, position.getY(i) / radius / 2 + 0.5);
+  // Its pictures lie across the whole of it, as they do on a plain disc.
+  const at = geometry.getAttribute("position");
+  const uv = geometry.getAttribute("uv");
+  for (let i = 0; i < at.count; i++) uv.setXY(i, at.getX(i) / w + 0.5, at.getY(i) / d + 0.5);
   return geometry;
 }
 
@@ -600,7 +608,7 @@ function simpleSite(group: THREE.Group, model: HouseModel, opts: BuildOptions, t
     const cy = (o.minY + o.maxY) / 2;
     const fade = textures.get("fade");
     const ground = new THREE.Mesh(
-      groundDisc(GROUND_RADIUS, cx, cy, model),
+      groundShape(GROUND_RADIUS, cx, cy, model),
       std(opts.landscape ? GROUND[opts.ground] : "#e7e3db", fade ? { alphaMap: fade, transparent: true } : {}),
     );
     ground.rotation.x = -Math.PI / 2;
@@ -610,7 +618,7 @@ function simpleSite(group: THREE.Group, model: HouseModel, opts: BuildOptions, t
     ground.renderOrder = -1;
     group.add(ground);
     if (!model.site) {
-      const apron = new THREE.Mesh(new THREE.PlaneGeometry(o.maxX - o.minX + 2.4, o.maxY - o.minY + 2.4), std(SITE_THEME.paving));
+      const apron = new THREE.Mesh(groundShape([o.maxX - o.minX + 2.4, o.maxY - o.minY + 2.4], cx, cy, model), std(SITE_THEME.paving));
       apron.rotation.x = -Math.PI / 2;
       apron.position.set(cx, -0.01, -cy);
       apron.receiveShadow = true;
@@ -684,7 +692,7 @@ function layOut(group: THREE.Group, model: HouseModel, opts: BuildOptions, textu
   for (const [kind, f] of Object.entries(cover ?? {})) if (kind !== opts.ground) f.material.dispose();
   const fields = model.site && fieldsRound(model.site);
   if (fields && cover && opts.ground === "lawn" && under.size) fielded(under.material, fields);
-  const ground = new THREE.Mesh(groundDisc(FIELD_RADIUS, cx, cy, model), under.material);
+  const ground = new THREE.Mesh(groundShape(FIELD_RADIUS, cx, cy, model), under.material);
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(cx, -0.02, -cy);
   ground.updateMatrix();
@@ -694,7 +702,7 @@ function layOut(group: THREE.Group, model: HouseModel, opts: BuildOptions, textu
   ground.raycast = () => {};
   group.add(ground);
   if (!model.site) {
-    const apron = new THREE.Mesh(new THREE.PlaneGeometry(o.maxX - o.minX + 2.4, o.maxY - o.minY + 2.4), plain(SITE_THEME.paving));
+    const apron = new THREE.Mesh(groundShape([o.maxX - o.minX + 2.4, o.maxY - o.minY + 2.4], cx, cy, model), plain(SITE_THEME.paving));
     apron.rotation.x = -Math.PI / 2;
     apron.position.set(cx, -0.01, -cy);
     apron.receiveShadow = true;

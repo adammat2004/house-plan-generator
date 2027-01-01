@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { DEFAULT_INTERIOR_STYLE, photoTargets, renderKey, targetKey, type StillTarget } from "@/domain/design/renderRequest";
 import { roomRegion } from "@/domain/design/analysis";
 import { formatArea } from "@/domain/geometry/numeric";
+import { floorsOf } from "@/domain/plan/levels";
 import type { Level, PlanDocument } from "@/domain/plan/types";
 import { DEFAULT_APPEARANCE, EXTERIOR_STYLE_LABEL, EXTERIOR_STYLES, INTERIOR_STYLE_LABEL, INTERIOR_STYLES, type Appearance, type ExteriorStyle, type InteriorStyle } from "@/domain/project/schema";
 import { IconButton } from "@/components/ui/controls";
@@ -31,7 +32,7 @@ export function useLook(): { appearance: Appearance; style: InteriorStyle } {
 }
 
 /** The floor holding a room, in a whole house or a single floor. */
-const floorOf = (source: Level | PlanDocument, roomId: string): Level | undefined => ("levels" in source ? source.levels.find((l) => roomId in l.rooms) : source);
+const floorOf = (source: Level | PlanDocument, roomId: string): Level | undefined => ("levels" in source ? floorsOf(source).find((l) => roomId in l.rooms) : source);
 const nameOf = (level: Level | PlanDocument | PlanDocument, t: StillTarget) => (t.kind === "room" ? (floorOf(level, t.roomId)?.rooms[t.roomId]?.name ?? "Room") : t.kind === "aerial" ? "From above" : "Exterior");
 
 export function RoomGallery({ planId, level }: { planId: string; level: Level | PlanDocument }) {

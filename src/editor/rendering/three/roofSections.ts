@@ -152,9 +152,11 @@ export function floorRoof(level: Level, o: FloorRoofOptions): FloorRoof {
       // A slab floating out past the walls all round, with nothing on its edge.
       for (const { rect, shape } of platesOver(offsetRing(ring, FLAT_OVERHANG))) boxes.push({ ...rectBox("roof", rect, o.wallTop, ROOF_SLAB), ...(shape ? { shape } : {}) });
     } else {
-      const plates = platesOver(ring, [], above?.outline ?? null);
+      // With slim eaves the walls run up past the roof, and its edge doesn't show.
+      const hidden = o.eaves === "slim" && !above;
+      const plates = platesOver(hidden ? offsetRing(ring, -PARAPET_THICKNESS / 2) : ring, [], above?.outline ?? null);
       for (const { rect, shape } of plates) boxes.push({ ...rectBox("roof", rect, o.wallTop, ROOF_SLAB), ...(shape ? { shape } : {}) });
-      if (plates.length) boxes.push(...exposedParapets(ring, o.wallTop + ROOF_SLAB, above?.outline ?? null));
+      if (plates.length) boxes.push(...exposedParapets(ring, o.wallTop + ROOF_SLAB, above?.outline ?? null).map((b) => (hidden ? { ...b, z0: o.wallTop, height: b.height + ROOF_SLAB } : b)));
     }
   }
 

@@ -5,7 +5,7 @@ import { difference, rectToPolygon, type Ring } from "@/domain/geometry/polygons
 import { levelStairs, type StairPlan } from "@/domain/geometry/stairs";
 import type { Rect } from "@/domain/geometry/vector";
 import { extensionParts, houseOutline } from "@/domain/exterior/extensions";
-import { floorThicknessOf, floorToFloor, levelIndex } from "@/domain/plan/levels";
+import { BASEMENT, floorAt, floorIndex, floorThicknessOf, floorToFloor } from "@/domain/plan/levels";
 import { CURRENT_SCHEMA_VERSION } from "@/domain/plan/schema";
 import type { Id, Level, PlanDocument, Point2 } from "@/domain/plan/types";
 import { balconyRects, elementGeometry } from "./exteriorElements";
@@ -22,7 +22,9 @@ import { lengthText } from "@/components/units";
  * stairs come up), the stairs themselves, a rail round each stairwell, and a
  * flat roof over whatever no floor above covers, such as a single-storey
  * extension. Heights are baked into the data rather than group transforms,
- * so exports keep them. A house of one floor is exactly `buildHouseModel`.
+ * so exports keep them. A house of one floor is exactly `buildHouseModel`. A
+ * basement is there under the ground floor, for the rooms in it and the way
+ * down the stairs; `undergroundView` lifts it out to be looked at by itself.
  */
 
 export interface BuildingModelOptions extends HouseModelOptions {
@@ -32,6 +34,8 @@ export interface BuildingModelOptions extends HouseModelOptions {
 
 const RAIL_HEIGHT = 0.9;
 const RAIL = 0.05;
+/** How thick a flight of stairs is under its steps, m. */
+const WAIST = 0.15;
 const TINY = 1e-6;
 
 const lone = new WeakMap<Level, PlanDocument>();
@@ -44,13 +48,41 @@ export function planOf(source: Level | PlanDocument): PlanDocument {
   return doc;
 }
 
+const lifted = new WeakMap<PlanDocument, PlanDocument>();
+
+/**
+ * The plan as the 3D view shows its basement: the basement brought up to
+ * ground level with the ground floor over it, so that showing floors "up to"
+ * the basement looks down into it like any other floor. The same object each
+ * time for a plan. The plan itself where there's no basement.
+ */
+export function undergroundView(doc: PlanDocument): PlanDocument {
+  if (!doc.basement) return doc;
+  let view = lifted.get(doc);
+  if (!view) {
+    const { basement, ...rest } = doc;
+    const rise = doc.levels[0].elevation - basement.elevation;
+    const [ground, ...upper] = doc.levels;
+    view = {
+      ...rest,
+      levels: [
+        { ...basement, elevation: doc.levels[0].elevation },
+        { ...ground, elevation: ground.elevation + rise, floorThickness: basement.floorThickness },
+        ...upper.map((l) => ({ ...l, elevation: l.elevation + rise })),
+      ],
+    };
+    lifted.set(doc, view);
+  }
+  return view;
+}
+
 const cache = new WeakMap<PlanDocument, Map<string, HouseModel>>();
 
 export function buildBuildingModel(doc: PlanDocument, options: BuildingModelOptions): HouseModel {
   const { upTo, ...base } = options;
-  if (doc.levels.length === 1) return buildHouseModel(doc.levels[0], base);
-  const shown = upTo ? levelIndex(doc, upTo) : -1;
-  const top = shown < 0 ? doc.levels.length - 1 : shown;
+  if (doc.levels.length === 1 && !doc.basement) return buildHouseModel(doc.levels[0], base);
+  const shown = upTo ? floorIndex(doc, upTo) : null;
+  const top = shown === null || shown === BASEMENT ? doc.levels.length - 1 : shown;
   const key = JSON.stringify([base, top]);
   const cached = cache.get(doc)?.get(key);
   if (cached) return cached;
@@ -176,7 +208,7 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
   // Extensions stand beside the floors above, so what's over them is worked out apart from the house.
   const outlines: Ring[] = doc.levels.map((l) => houseOutline(l)?.ring ?? []);
   /** Where stairs come up through a floor. */
-  const openings = (i: number) => levelStairs(doc, doc.levels[i].id).filter((s) => s.role !== "start").flatMap((s) => s.plan.footprint);
+  const openings = (i: number) => levelStairs(doc, floorAt(doc, i)!.id).filter((s) => s.role !== "start").flatMap((s) => s.plan.footprint);
   const boxes: Box[] = [];
   const floors: FloorPiece[] = [];
   const labels: DimensionLabel[] = [];
@@ -187,19 +219,21 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
   let height = 0;
   const wallTops: number[] = [];
 
-  for (let i = 0; i <= top; i++) {
-    const level = doc.levels[i];
+  const lowest = doc.basement ? BASEMENT : 0;
+  for (let i = lowest; i <= top; i++) {
+    const level = floorAt(doc, i)!;
     const z = level.elevation;
     const isTop = i === top;
     const cut = base.cutaway && isTop;
-    const m = buildHouseModel(level, { ...base, cutaway: cut, roof: false, dimensions: false, landscape: base.landscape && i === 0, roomLabels: base.roomLabels && isTop, skipElements: true });
+    const m = buildHouseModel(level, { ...base, cutaway: cut, roof: false, dimensions: false, landscape: base.landscape && i === 0, roomLabels: base.roomLabels && isTop, skipElements: true, overRooms: i > lowest });
     if (i === 0) ground = m;
     for (const b of m.boxes) boxes.push(z ? { ...b, z0: b.z0 + z, ...(b.kind === "door" && b.wallId && m.externalWallIds?.has(b.wallId) ? { glazed: true } : {}) } : b);
-    for (const id of m.externalWallIds ?? []) externalWallIds.add(id);
+    // A basement's walls face the soil, not the garden.
+    if (i !== BASEMENT) for (const id of m.externalWallIds ?? []) externalWallIds.add(id);
     for (const f of m.furniture ?? []) furniture.push({ ...f, z: f.z + z });
-    const holes = i > 0 ? openings(i) : [];
+    const holes = i > lowest ? openings(i) : [];
     for (const f of m.floors) {
-      if (i === 0) {
+      if (i === 0 && !holes.length) {
         floors.push(f);
         continue;
       }
@@ -207,7 +241,7 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
       floors.push({ ...f, polygons, z, levelId: level.id });
     }
     for (const l of m.labels) labels.push(z ? { ...l, z: l.z + z } : l);
-    wallTops.push(z + m.wallHeight);
+    if (i !== BASEMENT) wallTops.push(z + m.wallHeight);
     height = Math.max(height, z + m.wallHeight);
 
     // The floor this one stands on, open where the stairs come up.
@@ -216,11 +250,15 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
       const edge = floorEdge(doc.levels[i - 1], level, z - t, t);
       boxes.push(...edge.boxes);
       for (const { rect, shape } of platesOver(edge.inside, holes)) boxes.push({ ...rectBox("slab", rect, z - t, t), ...(shape ? { shape } : {}) });
-      for (const s of levelStairs(doc, level.id)) if (s.role !== "start") boxes.push(...rails(s.plan, s.role === "through", z));
+    } else if (i > lowest) {
+      // Under the ground floor its edge is in the soil, so only the floor itself is there.
+      const t = floorToFloor(doc, BASEMENT) - doc.basement!.defaultWallHeight;
+      for (const { rect, shape } of platesOver(outlines[0], holes)) boxes.push({ ...rectBox("slab", rect, z - t, t), ...(shape ? { shape } : {}) });
     }
+    if (i > lowest) for (const s of levelStairs(doc, level.id)) if (s.role !== "start") boxes.push(...rails(s.plan, s.role === "through", z));
     // The ceiling, open where the stairs go on up.
     const above = i + 1 < n ? openings(i + 1) : [];
-    for (const plate of platesOver(outlines[i], above)) ceilings.push({ ...plate, z: z + level.defaultWallHeight });
+    for (const plate of platesOver(i === BASEMENT ? (houseOutline(level)?.ring ?? []) : outlines[i], above)) ceilings.push({ ...plate, z: z + level.defaultWallHeight });
     for (const x of extensionParts(level)) ceilings.push({ rect: x.rect, z: z + x.height });
 
     // The stairs climbing from this floor: solid steps, each as high as its tread.
@@ -230,7 +268,9 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
       const rise = floorToFloor(doc, i) / s.plan.risers;
       for (const t of s.plan.treads) {
         const h = Math.min(t.step * rise, cap);
-        if (h > TINY) boxes.push(rectBox("stair", t.rect, z, h));
+        // Over a flight coming up from below the steps are a slope open underneath, or they'd fill the way up it.
+        const thick = s.role === "through" ? Math.min(h, rise + WAIST) : h;
+        if (h > TINY) boxes.push(rectBox("stair", t.rect, z + h - thick, thick));
       }
     }
   }
@@ -268,6 +308,7 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
   }
 
   const g = ground!;
+  const wells = doc.basement ? openings(0) : (g.wells ?? []);
   if (base.dimensions && g.outside) {
     const env = analyzeEnvelope(doc.levels[0]);
     const o = g.outside;
@@ -280,5 +321,5 @@ function build(doc: PlanDocument, base: HouseModelOptions, top: number): HouseMo
     }
   }
   const flatTop = base.roof && !base.cutaway && !pitched && top === n - 1 ? ROOF_SLAB + PARAPET : 0;
-  return { boxes, floors, outside: g.outside, outline: g.outline, slabs: [], wallHeight: height, labels, externalWallIds, site: g.site, paving: g.paving, ...(g.things ? { things: g.things } : {}), ceilings, furniture, ...(roofs.length ? { roofs } : {}), ...(elementRoofs.length ? { elementRoofs } : {}), ...(base.roof && !base.cutaway && top === n - 1 ? { storeys: outlines.flatMap((outline, i) => (outline.length ? [{ outline, z0: doc.levels[i].elevation, z1: wallTops[i] }] : [])) } : {}), top: Math.max(elementTop, height + flatTop, roofTop(roofs), ...extensionParts(doc.levels[0]).map((x) => x.height)) };
+  return { boxes, floors, ...(wells.length ? { wells } : {}), outside: g.outside, outline: g.outline, slabs: [], wallHeight: height, labels, externalWallIds, site: g.site, paving: g.paving, ...(g.things ? { things: g.things } : {}), ceilings, furniture, ...(roofs.length ? { roofs } : {}), ...(elementRoofs.length ? { elementRoofs } : {}), ...(base.roof && !base.cutaway && top === n - 1 ? { storeys: outlines.flatMap((outline, i) => (outline.length ? [{ outline, z0: doc.levels[i].elevation, z1: wallTops[i] }] : [])) } : {}), top: Math.max(elementTop, height + flatTop, roofTop(roofs), ...extensionParts(doc.levels[0]).map((x) => x.height)) };
 }

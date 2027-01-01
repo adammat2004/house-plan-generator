@@ -77,6 +77,12 @@ describe("putting a whole style on a house", () => {
     }
   });
 
+  it("leaves a basement alone", () => {
+    const basement = { ...two.levels[0], id: "basement", elevation: -2.8, elements: {} };
+    const { document } = restyleHouse({ ...two, basement } as PlanDocument, undefined, "ski_chalet", "s-");
+    expect(document.basement).toEqual(basement);
+  });
+
   it("keeps what people built themselves", () => {
     const left = compassSide("left", rearSideOf(two.levels[0]));
     const own = addOn(two, "mine-", 0, "chimney", left, (wallId, offset) => ({ kind: "chimney", wallId, offset, width: 0.9, depth: 0.6 }), 0.9, false);
@@ -130,6 +136,14 @@ describe("the roofs and trims the styles need", () => {
     const roofs = (look: Partial<Appearance>) => JSON.stringify(modelOf(newHouse(), { ...hipped, ...look }).roofs);
     const all = [roofs({}), roofs({ roofProfile: "mansard" }), roofs({ roofProfile: "gablet" }), roofs({ eaves: "deep" }), roofs({ eaves: "slim" })];
     expect(new Set(all).size).toBe(all.length);
+  });
+
+  it("runs the walls up past a flat roof with slim eaves", () => {
+    const parapet = (eaves?: "slim") => modelOf(newHouse(), { ...NEW_PROJECT_APPEARANCE, roof: "membrane", roofForm: "flat", ...(eaves ? { eaves } : {}) }).boxes.filter((b) => b.kind === "parapet");
+    const [usual, slim] = [parapet(), parapet("slim")];
+    expect(slim).toHaveLength(usual.length);
+    expect(slim[0].z0).toBeLessThan(usual[0].z0);
+    expect(slim[0].z0 + slim[0].height).toBeCloseTo(usual[0].z0 + usual[0].height, 6);
   });
 
   it("raises gables over the hips of a Japanese roof", () => {

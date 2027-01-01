@@ -5,6 +5,7 @@ import { connectedWallIds } from "../geometry/topology";
 import { pointKey } from "../geometry/vector";
 import { pointAtParam } from "../geometry/walls";
 import { LIMITS } from "../plan/defaults";
+import { BASEMENT } from "../plan/levels";
 import type { Level, PlanDocument } from "../plan/types";
 import { describeEntity } from "./describe";
 import { validateExterior } from "./handlers/exterior";
@@ -245,6 +246,10 @@ export function validateDocument(document: PlanDocument): PlanIssue[] {
   for (const [i, level] of document.levels.entries()) {
     const issues = validateLevel(level);
     if (issues.length) return i > 0 ? onFloorIssues(i, issues) : issues;
+  }
+  if (document.basement) {
+    const issues = validateLevel(document.basement);
+    if (issues.length) return onFloorIssues(BASEMENT, issues);
   }
   return validateStack(document);
 }
