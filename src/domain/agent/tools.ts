@@ -15,6 +15,7 @@ import { axialParam, pointAtParam } from "../geometry/walls";
 import { DEFAULT_HOUSE, DOOR_PRESET, WINDOW_PRESET } from "../plan/defaults";
 import { floorsOf, isBasement, levelById, levelIndex, levelOf, levelView, spliceLevel, storeyName } from "../plan/levels";
 import { isGeneratedRoomName, suggestRoomName } from "../plan/rooms";
+import { WINDOW_SHAPES } from "../exterior/catalog";
 import { ROOM_TYPES } from "../plan/schema";
 import type { Id, Level, Opening, PlanDocument, Point2, Room, RoomType } from "../plan/types";
 import type { HouseBrief } from "../brief/schema";
@@ -475,14 +476,16 @@ function partitionOff({ document, idPrefix }: ToolContext, { fromRoomId, corner,
 
 const addWindow = tool({
   name: "add_window",
-  description: "Add a window to an outside wall of a room, centred in the widest free stretch of that side. Fails if the side isn't an outside wall or has no free stretch. A bathroom, ensuite or WC gets a small, high window; for bigger windows on a side of the house use resize_windows.",
+  description: "Add a window to an outside wall of a room, centred in the widest free stretch of that side. Fails if the side isn't an outside wall or has no free stretch. A bathroom, ensuite or WC gets a small, high window; for bigger windows on a side of the house use resize_windows. glassWall makes it a wall of glass from floor to ceiling, for a living space.",
   input: z.object({
     roomId: roomIdSchema,
     side: sideSchema,
-    widthM: z.number().min(0.4).max(3).optional(),
+    widthM: z.number().min(0.4).max(8).optional().describe("Up to 3, or 8 for a glass wall."),
+    glassWall: z.boolean().optional(),
+    shape: z.enum(WINDOW_SHAPES).optional().describe("An arched or a round window; square when left out."),
     bathroomAskedFor: z.boolean().optional().describe("True only when the user asked for a large window in this bathroom by name."),
   }),
-  run({ document, idPrefix }, { roomId, side, widthM, bathroomAskedFor }) {
+  run({ document, idPrefix }, { roomId, side, widthM, glassWall, shape, bathroomAskedFor }) {
     const found = roomOf(document, roomId);
     if (isFailure(found)) return found;
     const { level, room } = found;
@@ -490,16 +493,20 @@ const addWindow = tool({
     if (small && widthM !== undefined && widthM > PRIVATE_WINDOW.max) return fail("private-room", `${room.name} is a ${room.type === "wc" ? "WC" : "bathroom"}, so its windows stay small (up to ${m(PRIVATE_WINDOW.max)} m). Put the large window in a living space, kitchen or bedroom.`);
     const outside = roomWalls(level, roomId).filter((w) => w.side === side && w.external);
     if (!outside.length) return fail("no-outside-wall", `The ${side} side of ${lower(room.name)} isn't an outside wall, so it can't have a window.`);
-    const width = widthM ?? (small ? PRIVATE_WINDOW.width : WINDOW_PRESET.width);
-    const { height, sillHeight } = small ? PRIVATE_WINDOW : WINDOW_PRESET;
+    if (glassWall && small) return fail("private-room", `${room.name} needs its privacy, so not a wall of glass. Put it in a living space.`);
+    if (!glassWall && widthM !== undefined && widthM > 3) return fail("invalid", "A window is up to 3 m wide; for more, make it a glassWall.");
+    const widest = Math.max(...outside.map((w) => w.to - w.from));
+    // A glass wall fills what it's given, up to its usual width.
+    const width = widthM ?? (small ? PRIVATE_WINDOW.width : glassWall ? Math.min(4.6, Math.max(1.8, Math.floor((widest - 0.4) * 10) / 10)) : shape === "round" ? 0.9 : WINDOW_PRESET.width);
+    const { height, sillHeight } = glassWall ? { height: Math.min(2.3, level.defaultWallHeight - 0.05), sillHeight: 0.02 } : shape === "round" ? { height: width, sillHeight: Math.max(0.3, 2.1 - width) } : small ? PRIVATE_WINDOW : WINDOW_PRESET;
     for (const wall of outside.sort((p, q) => q.to - q.from - (p.to - p.from))) {
       const spot = placeOpening(level, wall.wallId, wall.from, wall.to, width, null);
       if (!spot) continue;
-      const result = runAll(document, [{ type: "addOpening", opening: { id: `${idPrefix}win`, wallId: wall.wallId, kind: "window", offset: spot.offset, width, height, sillHeight } }], idPrefix);
+      const result = runAll(document, [{ type: "addOpening", opening: { id: `${idPrefix}win`, wallId: wall.wallId, kind: "window", offset: spot.offset, width, height, sillHeight, ...(glassWall ? { style: "panes" as const } : {}), ...(shape && !glassWall ? { shape } : {}) } }], idPrefix);
       if (failed(result)) return result;
-      return { ok: true, kind: "change", document: result.document, summary: `Added a ${m(width)} m window to the ${side} wall of ${lower(room.name)}.`, roomIds: [roomId] };
+      return { ok: true, kind: "change", document: result.document, summary: `Added a ${m(width)} m ${glassWall ? "wall of glass" : `${shape ? `${shape} ` : ""}window`} to the ${side} wall of ${lower(room.name)}.`, roomIds: [roomId] };
     }
-    return fail("no-space", `There's no free stretch on the ${side} wall of ${lower(room.name)} wide enough for a ${m(width)} m window.`);
+    return fail("no-space", `There's no free stretch on the ${side} wall of ${lower(room.name)} wide enough for a ${m(width)} m ${glassWall ? "wall of glass" : "window"}.`);
   },
 });
 
@@ -511,13 +518,14 @@ const OPENING_WIDTH = 1.8;
 const addDoor = tool({
   name: "add_door",
   description: "Add a door from a room into a neighbouring room (toRoomId), or out of the house through one of its outside walls (side). Give exactly one of toRoomId or side. Between two rooms, anything wider than a door leaf (about 1 m), or `open`, makes an opening with no door in it, for connecting living spaces; say it's an opening, not a door. There are no double or sliding doors inside.",
-  input: z.object({ roomId: roomIdSchema, toRoomId: roomIdSchema.optional(), side: sideSchema.optional(), widthM: z.number().min(0.6).max(2.4).optional(), open: z.boolean().optional().describe("True for an opening with no door in it, between two rooms.") }),
+  input: z.object({ roomId: roomIdSchema, toRoomId: roomIdSchema.optional(), side: sideSchema.optional(), widthM: z.number().min(0.6).max(4.5).optional().describe("Up to 2.4 between rooms; to the outside, over 1.3 is glass doors, and up to 4.5 for a run of them."), open: z.boolean().optional().describe("True for an opening with no door in it, between two rooms.") }),
   run({ document, idPrefix }, { roomId, toRoomId, side, widthM, open: asked }) {
     if ((toRoomId === undefined) === (side === undefined)) return fail("invalid", "Give exactly one of toRoomId or side.");
     const found = roomOf(document, roomId);
     if (isFailure(found)) return found;
     const { level, room } = found;
     if (side !== undefined && levelIndex(document, level.id) > 0) return fail("upstairs", `${room.name} is upstairs, so a door there would open onto a drop. add_balcony with its roomId makes a balcony with doors onto it.`);
+    if (toRoomId !== undefined && widthM !== undefined && widthM > 2.4) return fail("invalid", "Between two rooms the widest is 2.4 m. merge_rooms makes them one.");
     if (side !== undefined && asked) return fail("invalid", "An opening to the outside needs a door in it.");
     const width = widthM ?? (asked ? OPENING_WIDTH : DOOR_PRESET.width);
     const open = toRoomId !== undefined && (!!asked || width > WIDEST_LEAF);

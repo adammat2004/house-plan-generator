@@ -7,11 +7,11 @@ import { difference, rectToPolygon, type PolygonWithHoles, type Ring } from "@/d
 import type { Rect } from "@/domain/geometry/vector";
 import { pointAtParam, type WallAxis } from "@/domain/geometry/walls";
 import { extensionParts, extensionWallIds, houseOutline, type ExtensionParts } from "@/domain/exterior/extensions";
-import type { FloorMaterial, FloorTone, Furniture, Id, Level, Point2, RoomType, RoomPaint, SectionRoofForm, WallColour, WallFinish, WindowStyle } from "@/domain/plan/types";
+import type { FloorMaterial, FloorTone, Furniture, GardenThing, Id, Level, Point2, RoomType, RoomPaint, SectionRoofForm, WallColour, WallFinish, Window, WindowShape, WindowStyle } from "@/domain/plan/types";
 import type { InteriorStyle, RoofFinish } from "@/domain/project/schema";
 import { elementGeometry } from "./exteriorElements";
 import type { Site } from "@/domain/project/site";
-import { buildGarden, pavingOf, type Garden, type Paving } from "../scene/garden";
+import { buildGarden, pavingOf, thingsOf, type Garden, type Paving } from "../scene/garden";
 import { groundsGeometry } from "./groundsModel";
 import { furnitureBoxes, type FurnitureTone } from "./furnitureModel";
 import { basin, canSink, poolHole } from "./sunkenPool";
@@ -58,6 +58,9 @@ export interface Box {
     /** A balcony's glass, clear from both sides, and its timber. */
     | "pane"
     | "timber"
+    /** Solar panels, and a rooflight's glass. */
+    | "solar"
+    | "skylight"
     /** Window shutters, in the front door's colour. */
     | "shutter";
   center: Point2;
@@ -66,6 +69,18 @@ export interface Box {
   depth: number;
   height: number;
   angle: number;
+  /** Tipped about its own length, radians: the back up and the front down, as on a roof slope. */
+  tilt?: number;
+  /** A round block, `length` across; its top is this share of that across. */
+  round?: number;
+  /**
+   * For a window that isn't square: what this piece is of its outline, which
+   * fills the box less `lap` at each end. The wall round it, the frame along
+   * it, or the glass in it.
+   */
+  cut?: { shape: WindowShape; part: "around" | "ring" | "inside"; lap?: number };
+  /** For a wall piece over or under a window that isn't square: no lintel or sill of its own to draw. */
+  plain?: boolean;
   /** How much shorter each end is on the outer (+z) face, m: a bay window's angled sides. */
   taper?: number;
   wallId?: Id;
@@ -147,6 +162,8 @@ export interface HouseModel {
   site: Garden | null;
   /** The plan's own patios and driveways, shown with or without the rest of the garden. */
   paving: Paving[];
+  /** What people put in the garden besides: pools, planting, walls and the rest. */
+  things?: GardenThing[];
   /** For a house of several floors: each floor's ceiling, at its height or of a house with extensions, whose ceilings have their own height (absent otherwise: ceilings sit under `slabs` at `wallHeight`). */
   ceilings?: Array<Plate & { z: number }>;
   /** Each piece of furniture, for drawing from its 3D model where there is one; its boxes above are the fallback. */
@@ -320,7 +337,7 @@ function build(level: Level, options: HouseModelOptions): HouseModel {
   boxes.push(...garages.boxes);
   if (garages.roofs.length) elementRoofs = [...(elementRoofs ?? []), ...garages.roofs];
   const externalWallIds = new Set([...geometry.axes.values()].filter((a) => a.wall.role === "external").map((a) => a.wall.id));
-  return { boxes, floors, outside, outline, slabs, wallHeight, labels, ...(extensions.length || plates.some((p) => p.shape) ? { ceilings: [...plates.map((p) => ({ ...p, z: wallHeight })), ...extensions.map((x) => ({ rect: x.rect, z: x.height }))] } : {}), externalWallIds, site: options.landscape && outside ? buildGarden(level, options.site) : null, paving: pavingOf(level, options.site), furniture, ...(roofs ? { roofs } : {}), ...(elementRoofs ? { elementRoofs } : {}), ...(wells.length ? { wells } : {}), top };
+  return { boxes, floors, outside, outline, slabs, wallHeight, labels, ...(extensions.length || plates.some((p) => p.shape) ? { ceilings: [...plates.map((p) => ({ ...p, z: wallHeight })), ...extensions.map((x) => ({ rect: x.rect, z: x.height }))] } : {}), externalWallIds, site: options.landscape && outside ? buildGarden(level, options.site) : null, paving: pavingOf(level, options.site), ...(thingsOf(level).length ? { things: thingsOf(level) } : {}), furniture, ...(roofs ? { roofs } : {}), ...(elementRoofs ? { elementRoofs } : {}), ...(wells.length ? { wells } : {}), top };
 }
 
 /** The highest point of a set of element boxes and roofs. */
@@ -411,6 +428,19 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
     });
   };
 
+  /** A round-headed or round window: the wall filled in round it, its frame, glass and bars. */
+  const shaped = (o: Window, shape: WindowShape, s0: number, s1: number, z0: number, z1: number) => {
+    const put = (kind: Box["kind"], cut: NonNullable<Box["cut"]>, a0: number, a1: number, b0: number, b1: number, depth: number) => {
+      const from = out.length;
+      piece(kind, a0, a1, b0, b1, depth, 0, kind === "wall" ? undefined : o.id);
+      for (const b of out.slice(from)) b.cut = cut;
+    };
+    put("wall", { shape, part: "around", lap: LAP }, s0 - LAP, s1 + LAP, z0, z1, t);
+    put("frame", { shape, part: "ring" }, s0, s1, z0, z1, t * 0.6);
+    put("glass", { shape, part: "inside" }, s0 + FRAME / 2, s1 - FRAME / 2, z0 + FRAME / 2, z1 - FRAME / 2, GLASS);
+    for (const bar of windowBars(o.style ?? "casement", shape, s0 + FRAME, s1 - FRAME, z0 + FRAME, z1 - FRAME)) piece("frame", bar.s0, bar.s1, bar.z0, bar.z1, bar.depth * t, 0, o.id);
+  };
+
   const openings = Object.values(level.openings)
     .filter((o) => o.wallId === wall.id)
     .sort((a, b) => a.offset - b.offset);
@@ -424,9 +454,13 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
     const bottom = o.kind === "window" ? o.sillHeight : 0;
     const top = Math.min(bottom + o.height, full);
     if (o.kind === "window") {
+      const from = out.length;
       piece("sill", s0 - LAP, s1 + LAP, 0, Math.min(bottom, height));
+      if (o.shape === "round" && !o.bay) for (const b of out.slice(from)) b.plain = true;
       if (o.bay && outward) {
         out.push(...bayBoxes(axis, o, full, height < full ? height : undefined));
+      } else if (o.shape && outward && top <= height + 1e-9) {
+        shaped(o, o.shape, s0, s1, bottom, top);
       } else if (bottom < height) {
         const paneTop = Math.min(top, height);
         piece("glass", s0 + FRAME, s1 - FRAME, bottom + FRAME, paneTop - (paneTop === top ? FRAME : 0), GLASS, 0, o.id);
@@ -478,9 +512,33 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
         openingId: o.id,
       });
     }
+    const from = out.length;
     piece("lintel", s0 - LAP, s1 + LAP, top, height);
+    if (o.kind === "window" && o.shape && !o.bay) for (const b of out.slice(from)) b.plain = true;
   }
   piece("wall", cursor, axis.length + reach1, 0, height);
+}
+
+/** How high the round head of an arched window is: a half circle, or flatter on a wide one. */
+export const archRise = (width: number, height: number) => Math.min(width / 2, height * 0.5);
+
+/** The outline of a window that isn't square, counterclockwise from its bottom left, in a box from `s0`, `z0` to `s1`, `z1`. */
+export function windowOutline(shape: WindowShape, s0: number, s1: number, z0: number, z1: number, steps = 24): Array<{ s: number; z: number }> {
+  const [cx, rx] = [(s0 + s1) / 2, (s1 - s0) / 2];
+  if (shape === "round") return Array.from({ length: steps * 2 }, (_, i) => (i / steps) * Math.PI).map((a) => ({ s: cx + Math.cos(a) * rx, z: (z0 + z1) / 2 + (Math.sin(a) * (z1 - z0)) / 2 }));
+  const rise = archRise(s1 - s0, z1 - z0);
+  return [{ s: s0, z: z0 }, { s: s1, z: z0 }, ...Array.from({ length: steps + 1 }, (_, i) => (i / steps) * Math.PI).map((a) => ({ s: cx + Math.cos(a) * rx, z: z1 - rise + Math.sin(a) * rise }))];
+}
+
+/** A window's bars by its style and shape: a round one's cross in the middle, and an arched one's are its style's under the arch with one up the middle of it. */
+export function windowBars(style: WindowStyle, shape: WindowShape | undefined, s0: number, s1: number, z0: number, z1: number): ReturnType<typeof glazingBars> {
+  if (!shape) return glazingBars(style, s0, s1, z0, z1);
+  if (style === "picture") return [];
+  const [cx, cz, half] = [(s0 + s1) / 2, (z0 + z1) / 2, 0.015];
+  if (shape === "round") return [{ s0: cx - half, s1: cx + half, z0, z1, depth: 0.3 }, { s0, s1, z0: cz - half, z1: cz + half, depth: 0.3 }];
+  const spring = z1 - archRise(s1 - s0, z1 - z0);
+  const under = spring - z0 > 0.3 ? [...glazingBars(style, s0, s1, z0, spring), { s0, s1, z0: spring - half * 1.5, z1: spring + half * 1.5, depth: 0.5 }] : [];
+  return s1 - s0 > 0.7 ? [...under, { s0: cx - half, s1: cx + half, z0: spring, z1, depth: 0.3 }] : under;
 }
 
 /** The bars dividing a window's glass, in the wall's frame: along it from `s0` to `s1`, up from `z0` to `z1`; `depth` is a share of the wall's thickness. */
@@ -494,6 +552,10 @@ export function glazingBars(style: WindowStyle, s0: number, s1: number, z0: numb
   // A wide casement is two, side by side.
   if (style === "casement") return width > 1.5 ? [upright(mid, FRAME)] : [];
   if (style === "sash") return [across(z0 + height / 2, FRAME * 1.2, 0.6), ...(width > 0.7 ? [upright(mid, 0.03, 0.3)] : [])];
+  if (style === "panes") {
+    const panes = Math.max(2, Math.round(width / 1.15));
+    return Array.from({ length: panes - 1 }, (_, i) => upright(s0 + (width * (i + 1)) / panes, FRAME * 0.8, 0.55));
+  }
   // A slim steel grid of near-square panes.
   const cols = Math.max(2, Math.round(width / 0.4));
   const rows = Math.max(2, Math.round(height / 0.4));

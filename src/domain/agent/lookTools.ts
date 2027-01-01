@@ -20,11 +20,11 @@ const words = (s: string) => s.replace(/_/g, " ");
 const setHouseLook = tool({
   name: "set_house_look",
   description:
-    "Change the house-wide look: the roof's shape (hipped, gabled, flat), covering and pitch, which way a gabled roof's gable ends face (front: the main gable faces the street; sides: the ridge runs along the street), the overall wall finish and colour (walls with a finish of their own keep it), window frame colour, front door colour, or a whole style preset. Give only what should change.",
+    "Change the house-wide look: the roof's shape (hipped, gabled, flat), covering and pitch, which way a gabled roof's gable ends face (front: the main gable faces the street; sides: the ridge runs along the street), the overall wall finish and colour (walls with a finish of their own keep it), window frame colour, front door colour, or a whole style preset. Give only what should change. Walls can also be limestone, charred_timber (black boards), metal and concrete.",
   input: z.object({
     preset: z.enum(EXTERIOR_PRESET_IDS).optional().describe("Apply a whole style first; other fields then adjust it."),
     roofForm: z.enum(ROOF_FORMS).optional(),
-    roof: z.enum(ROOF_FINISHES).optional().describe("membrane only lies flat; slate, tile and shingle only on a pitched roof; zinc on either."),
+    roof: z.enum(ROOF_FINISHES).optional().describe("membrane and living (planted sedum) only lie flat; slate, tile, shingle and thatch only on a pitched roof; zinc and copper on either."),
     roofPitchDegrees: z.number().min(15).max(55).optional().describe("Hipped 20-45, gabled 20-50."),
     gables: z.enum([...GABLE_FACINGS, "auto"]).optional().describe("auto puts the gable ends on the shorter sides."),
     walls: z.enum(EXTERIOR_FINISHES).optional(),

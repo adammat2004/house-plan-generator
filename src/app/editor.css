@@ -2603,6 +2603,11 @@
   box-shadow: var(--shadow-3);
 }
 
+/* What's picked is named over the box to ask in, which makes the bar a line taller. */
+.is-exterior:has(.outside-dock [data-testid="chat-focus"]) .side-panel {
+  max-height: calc(100% - 88px - 292px);
+}
+
 .outside-tree ul,
 .interior-panel ul {
   margin: 0;
@@ -3437,6 +3442,16 @@ circle.plot-grab {
   min-width: 0;
 }
 
+/* As wide with four tiles as with ten, so it doesn't jump about between groups. */
+.dock-parts {
+  min-width: min(720px, 100%);
+}
+
+/* What can be added, a kind at a time, so there are never more than ten tiles. */
+.dock-groups {
+  align-self: flex-start;
+}
+
 .add-tiles {
   display: flex;
   flex: 1;
@@ -3494,8 +3509,16 @@ circle.plot-grab {
 }
 
 .outside-art .art-line {
+  fill: none;
   stroke: var(--surface);
   stroke-width: 1.5;
+}
+
+.outside-art .art-stroke {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 2.5;
+  stroke-linecap: round;
 }
 
 /* Picked up, the tile is apricot, so its house goes dark. */

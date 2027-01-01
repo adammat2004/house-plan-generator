@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { PlanCommand } from "../commands";
-import { ELEMENT_LIMITS, ELEMENT_ROOFS, EXTERIOR_FINISHES, GABLE_FACINGS, takesWallColour, WALL_COLOURS, WINDOW_STYLES } from "../exterior/catalog";
+import { ELEMENT_LIMITS, ELEMENT_ROOFS, PORCH_STYLE_SIZE, EXTERIOR_FINISHES, GABLE_FACINGS, takesWallColour, WALL_COLOURS, WINDOW_STYLES } from "../exterior/catalog";
 import { compassSide, rearSideOf, ridgeAlongX, ridgeAxis, type StreetSide } from "../exterior/facing";
 import { analyzeEnvelope } from "../geometry/envelope";
 import { deriveLevelGeometry } from "../geometry/derive";
@@ -81,8 +81,8 @@ export const photoReadingSchema = z.object({
   bays: z.array(z.object({ at: z.enum(["left", "centre", "right"]), floors: z.enum(["ground", "both"]) })),
   /** A garage attached to the house, by how many cars its doors take; 0 when none shows. */
   garage: z.object({ cars: z.number().int(), side: z.enum(["left", "right"]) }),
-  /** "door" is a canopy or small porch over the front door; "wide" runs along much of the front, like a veranda. */
-  porch: z.object({ size: z.enum(["door", "wide"]), roof: z.enum(ELEMENT_ROOFS) }).nullable(),
+  /** "door" is a canopy or small porch over the front door; "wide" runs along much of the front, like a veranda; "portico" is grand columns up to the roof under a pediment. */
+  porch: z.object({ size: z.enum(["door", "wide", "portico"]), roof: z.enum(ELEMENT_ROOFS) }).nullable(),
   chimneys: z.array(z.object({ side: z.enum(STREET_SIDES) })),
   dormers: z.object({ side: z.enum(STREET_SIDES), count: z.number().int(), roof: z.enum(ELEMENT_ROOFS) }).nullable(),
   /** Things in the photo the app can't make yet (a turret, a balcony, a bow of columns), as short phrases. */
@@ -241,12 +241,13 @@ export function matchPhoto(document: PlanDocument, appearance: Appearance | unde
     const axes = deriveLevelGeometry(ground).axes;
     const frontLength = Math.max(0, ...wallsFacing(ground, front).map((id) => axes.get(id)?.length ?? 0));
     const limits = ELEMENT_LIMITS.porch;
-    const width = reading.porch.size === "wide" ? Math.min(limits.width.max, Math.max(limits.width.default, Math.round(frontLength * 0.7 * 10) / 10)) : limits.width.default;
-    const depth = reading.porch.size === "wide" ? 2 : limits.depth.default;
+    const portico = reading.porch.size === "portico";
+    const width = portico ? Math.min(PORCH_STYLE_SIZE.portico!.width, Math.round(frontLength * 0.6 * 10) / 10) : reading.porch.size === "wide" ? Math.min(limits.width.max, Math.max(limits.width.default, Math.round(frontLength * 0.7 * 10) / 10)) : limits.width.default;
+    const depth = portico ? PORCH_STYLE_SIZE.portico!.depth : reading.porch.size === "wide" ? 2 : limits.depth.default;
     const roof = reading.porch.roof;
     apply(
-      addOn(doc, `${idPrefix}porch-`, 0, "porch", front, (wallId, offset) => ({ kind: "porch", wallId, offset, width, depth, roof }), width, true),
-      `a ${reading.porch.size === "wide" ? "veranda-style" : roof} porch`,
+      addOn(doc, `${idPrefix}porch-`, 0, "porch", front, (wallId, offset) => ({ kind: "porch", wallId, offset, width, depth, roof, ...(portico ? { style: "portico" as const } : {}) }), width, true),
+      portico ? "a columned portico" : `a ${reading.porch.size === "wide" ? "veranda-style" : roof} porch`,
     );
   }
   if (reading.garage.cars > 0) {

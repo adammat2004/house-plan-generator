@@ -16,7 +16,7 @@ import {
  * roof, a pitch is always in range) and one `setAppearance` call.
  */
 
-export const EXTERIOR_PRESET_IDS = ["modern", "farmhouse", "scandinavian", "traditional_brick", "coastal", "mediterranean"] as const;
+export const EXTERIOR_PRESET_IDS = ["modern", "farmhouse", "scandinavian", "traditional_brick", "coastal", "mediterranean", "georgian", "white_villa", "black_barn", "thatched_cottage", "stone_manor", "concrete_modern"] as const;
 export type ExteriorPresetId = (typeof EXTERIOR_PRESET_IDS)[number];
 
 export interface ExteriorPreset {
@@ -70,6 +70,48 @@ export const EXTERIOR_PRESETS: Record<ExteriorPresetId, ExteriorPreset> = {
     blurb: "Warm render, shallow clay-tile roof",
     style: "mediterranean",
     look: { exterior: "white_render", wallColour: "sand", frames: "bronze", roof: "tile", roofForm: "hipped", roofPitch: 22, doorColour: "red" },
+  },
+  georgian: {
+    id: "georgian",
+    label: "Georgian mansion",
+    blurb: "Pale stone, low slate hips, white sashes",
+    style: "georgian",
+    look: { exterior: "limestone", frames: "white", roof: "slate", roofForm: "hipped", roofPitch: 26, doorColour: "black" },
+  },
+  stone_manor: {
+    id: "stone_manor",
+    label: "Stone manor",
+    blurb: "Old stone, steep gables, oak door",
+    style: "traditional",
+    look: { exterior: "stone", frames: "bronze", roof: "tile", roofForm: "gabled", roofPitch: 45, doorColour: "oak" },
+  },
+  white_villa: {
+    id: "white_villa",
+    label: "White villa",
+    blurb: "Crisp white walls under a living roof",
+    style: "contemporary",
+    look: { exterior: "white_render", wallColour: "white", frames: "black", roof: "living", roofForm: "flat", roofPitch: 35, doorColour: "oak" },
+  },
+  concrete_modern: {
+    id: "concrete_modern",
+    label: "Concrete modern",
+    blurb: "Bare concrete, bronze frames, flat roof",
+    style: "contemporary",
+    look: { exterior: "concrete", frames: "bronze", roof: "membrane", roofForm: "flat", roofPitch: 35, doorColour: "oak" },
+  },
+  black_barn: {
+    id: "black_barn",
+    label: "Black barn",
+    blurb: "Black timber, metal roof, simple gable",
+    style: "barn",
+    look: { exterior: "charred_timber", frames: "black", roof: "zinc", roofForm: "gabled", roofPitch: 45, doorColour: "oak" },
+  },
+  thatched_cottage: {
+    id: "thatched_cottage",
+    label: "Thatched cottage",
+    blurb: "Cream walls under a deep thatch",
+    style: "cottage",
+    look: { exterior: "white_render", wallColour: "cream", frames: "white", roof: "thatch", roofForm: "hipped", roofPitch: 45, doorColour: "green" },
   },
 };
 

@@ -14,6 +14,7 @@ import { levelKeepOut, staircasePlan } from "@/domain/geometry/stairs";
 import { floorIndex } from "@/domain/plan/levels";
 import { roomEdgeHandles } from "@/domain/design/analysis";
 import { furnitureRect } from "@/domain/furniture/geometry";
+import { inRoof } from "@/domain/exterior/catalog";
 import { groundRect } from "@/domain/exterior/grounds";
 import type { Level, Point2 } from "@/domain/plan/types";
 import { useActiveLevel, useDocumentState, useProjectState, useSessionState } from "../../state/editor";
@@ -24,6 +25,7 @@ import { buildDimensions, buildFacePills, buildPlanScene, elementOutlines, openi
 import { buildStairScene, labelsClear, type StairPrimitive } from "../scene/stairScene";
 import { GardenLayer } from "./GardenLayer";
 import { buildGarden } from "../scene/garden";
+import { gardenMarks, plantedTrees } from "../scene/gardenDrawing";
 import { buildableRect, type PlotSide, type Site } from "@/domain/project/site";
 import { layOf, plotEdge, toPlan } from "@/domain/exterior/plotLay";
 import { SIDE_NORMAL } from "@/domain/geometry/outline";
@@ -235,7 +237,7 @@ function ElementShapes({ level }: { level: Level }) {
         o.kind === "chimney" ? (
           <Poly key={o.id} rings={[o.ring]} fill={T.wallFill} stroke={T.wallFill} strokeWidth={1} />
         ) : (
-          <Poly key={o.id} rings={[o.ring]} stroke={o.kind === "dormer" ? T.siteOutline : S.siteOutline} strokeWidth={1.2} dash={o.kind === "dormer" ? [3, 3] : [6, 4]} />
+          <Poly key={o.id} rings={[o.ring]} stroke={inRoof(o.kind) ? T.siteOutline : S.siteOutline} strokeWidth={1.2} dash={inRoof(o.kind) ? [3, 3] : [6, 4]} />
         ),
       )}
     </Group>
@@ -253,6 +255,10 @@ function SiteOutline({ garden }: { garden: NonNullable<ReturnType<typeof buildGa
       {garden.paving.map((p) => p.shape.length > 0 && <Poly key={p.id} rings={ringsOf(p.shape)} {...outline} />)}
       {garden.garages.map((g) => (
         <Poly key={g.id} rings={ringsOf([rectToPolygon(groundRect(g))])} {...outline} dash={[]} />
+      ))}
+      {gardenMarks(garden.things ?? []).map(({ id, marks }) => marks.map((m, i) => <Poly key={`${id}${i}`} rings={[m.points]} {...outline} dash={[]} />))}
+      {plantedTrees(garden.things ?? []).map((t, i) => (
+        <Circle key={`tree${i}`} x={t.x} y={t.y} radius={t.r} {...outline} dash={[]} strokeScaleEnabled={false} />
       ))}
     </Group>
   );

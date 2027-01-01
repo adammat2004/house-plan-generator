@@ -1,3 +1,4 @@
+import { inRoof } from "../../exterior/catalog";
 import { DEFAULT_HOUSE, LIMITS, WINDOW_PRESET } from "../../plan/defaults";
 import { BASEMENT, basementDepth, floorIndex, storeyName } from "../../plan/levels";
 import type { ExteriorElement, Id, Level, Opening, PlanDocument, Wall } from "../../plan/types";
@@ -139,7 +140,7 @@ function lineUp(below: Level, above: Level, ids: IdSource): [Level, Level] {
     if (o.kind === "window") {
       const height = Math.min(o.height, room - 0.3);
       const sillHeight = Math.max(0, Math.min(o.sillHeight, room - height - 0.2));
-      openings[id] = { id, kind: "window", wallId, offset: o.offset, width: o.width, height, sillHeight, ...(o.style ? { style: o.style } : {}), ...(o.shutters ? { shutters: true } : {}), ...(o.bay ? { bay: true } : {}) };
+      openings[id] = { id, kind: "window", wallId, offset: o.offset, width: o.width, height, sillHeight, ...(o.style ? { style: o.style } : {}), ...(o.shutters ? { shutters: true } : {}), ...(o.bay ? { bay: true } : {}), ...(o.shape ? { shape: o.shape } : {}) };
     } else {
       const width = Math.min(o.width, OVER_DOOR.width);
       const height = Math.min(OVER_DOOR.height, room - 0.3);
@@ -149,7 +150,7 @@ function lineUp(below: Level, above: Level, ids: IdSource): [Level, Level] {
   const kept: Record<Id, ExteriorElement> = {};
   const raised: Record<Id, ExteriorElement> = {};
   for (const e of Object.values(below.elements ?? {})) {
-    const wallId = e.kind === "dormer" ? wallOf.get(e.wallId) : undefined;
+    const wallId = inRoof(e.kind) ? wallOf.get(e.wallId) : undefined;
     if (wallId) raised[e.id] = { ...e, wallId };
     else kept[e.id] = e;
   }
@@ -164,7 +165,7 @@ function lineUp(below: Level, above: Level, ids: IdSource): [Level, Level] {
 
 /** When the top floor comes off, its dormers go down into the roof over the floor below, wall for wall, where the wall below is as long. */
 function lowerDormers(removed: Level, below: Level): Level {
-  const dormers = Object.values(removed.elements ?? {}).filter((e) => e.kind === "dormer");
+  const dormers = Object.values(removed.elements ?? {}).filter((e) => inRoof(e.kind));
   if (!dormers.length || removed.envelope.wallIds.length !== below.envelope.wallIds.length) return below;
   const wallOf = new Map(removed.envelope.wallIds.map((id, i) => [id, below.envelope.wallIds[i]]));
   const elements = { ...(below.elements ?? {}) };

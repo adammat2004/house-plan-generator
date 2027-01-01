@@ -1,4 +1,4 @@
-import { BALUSTRADES, elementGroup, ELEMENT_KINDS, ELEMENT_LABEL, ELEMENT_LIMITS, ELEMENT_ROOFS, EXTERIOR_FINISHES, takesWallColour, WALL_COLOURS } from "../../exterior/catalog";
+import { BALUSTRADES, elementGroup, ELEMENT_KINDS, ELEMENT_LABEL, ELEMENT_LIMITS, ELEMENT_ROOFS, EXTERIOR_FINISHES, inRoof, PORCH_STYLES, takesWallColour, WALL_COLOURS } from "../../exterior/catalog";
 import { extensionOfWall } from "../../exterior/extensions";
 import { deriveLevelGeometry, openingHostIntervals, type LevelGeometry } from "../../geometry/derive";
 import { EPS, roundToPrecision } from "../../geometry/numeric";
@@ -68,7 +68,8 @@ function normalise(input: ExteriorElement, place: FloorPlace): ExteriorElement {
     if (depth < d.min - EPS || depth > d.max + EPS) fail("invalid-value", `${label} depth must be between ${d.min} m and ${d.max} m.`, [input.id]);
     if (input.kind === "porch") {
       if (!(ELEMENT_ROOFS as readonly string[]).includes(input.roof)) fail("invalid-value", "A porch roof is flat or gabled.", [input.id]);
-      return { ...base, kind: "porch", depth, roof: input.roof };
+      if (input.style !== undefined && !(PORCH_STYLES as readonly string[]).includes(input.style)) fail("invalid-value", "Unknown porch style.", [input.id]);
+      return { ...base, kind: "porch", depth, roof: input.roof, ...(input.style && input.style !== "posts" ? { style: input.style } : {}) };
     }
     if (input.finish !== undefined && !(EXTERIOR_FINISHES as readonly string[]).includes(input.finish)) fail("invalid-value", "Unknown chimney finish.", [input.id]);
     return { ...base, kind: "chimney", depth, ...(input.finish ? { finish: input.finish } : {}) };
@@ -81,7 +82,13 @@ function normalise(input: ExteriorElement, place: FloorPlace): ExteriorElement {
     if (input.balustrade !== undefined && !(BALUSTRADES as readonly string[]).includes(input.balustrade)) fail("invalid-value", "Unknown balustrade.", [input.id]);
     return { ...base, kind: "balcony", depth, ...(input.balustrade && input.balustrade !== "metal" ? { balustrade: input.balustrade } : {}), ...(input.door ? { door: input.door } : {}) };
   }
-  if (!place.top) fail("invalid-value", "Dormers go in the roof, above the top floor.", [input.id]);
+  if (!place.top) fail("invalid-value", `${label.endsWith("s") ? label : `${label}s`} go in the roof, above the top floor.`, [input.id]);
+  if (input.kind === "solar" || input.kind === "rooflight") {
+    const depth = round(input.depth, `${label} length`);
+    const d = ELEMENT_LIMITS[input.kind].depth;
+    if (depth < d.min - EPS || depth > d.max + EPS) fail("invalid-value", `${label} must be between ${d.min} m and ${d.max} m up the roof.`, [input.id]);
+    return { ...base, kind: input.kind, depth };
+  }
   if (!(ELEMENT_ROOFS as readonly string[]).includes(input.roof)) fail("invalid-value", "A dormer roof is flat or gabled.", [input.id]);
   return { ...base, kind: "dormer", roof: input.roof };
 }
@@ -112,6 +119,7 @@ export function updateElement(level: Level, elementId: Id, changes: ElementChang
     if (changes.finish === null) delete merged.finish;
     else merged.finish = changes.finish;
   }
+  if (current.kind === "porch" && changes.style !== undefined) merged.style = changes.style;
   if (current.kind === "balcony" && changes.balustrade !== undefined) merged.balustrade = changes.balustrade;
   const element = normalise(merged as ExteriorElement, place);
   if (JSON.stringify(element) === JSON.stringify(current)) return level;
@@ -219,8 +227,8 @@ export function validateExterior(level: Level, geometry: LevelGeometry, label: (
       issues.push({ code: "opening-out-of-bounds", message: `${name} runs past the end of ${label(axis.wallId)}.`, entityIds: [element.id, axis.wallId] });
       continue;
     }
-    if (element.kind === "dormer" && extensionOfWall(level, element.wallId)) {
-      issues.push({ code: "invalid-value", message: "Dormers go in the roof of the house, not an extension's.", entityIds: [element.id] });
+    if (inRoof(element.kind) && extensionOfWall(level, element.wallId)) {
+      issues.push({ code: "invalid-value", message: `${element.kind === "dormer" ? "Dormers go" : element.kind === "solar" ? "Solar panels go" : "Rooflights go"} in the roof of the house, not an extension's.`, entityIds: [element.id] });
     }
     if (element.kind === "chimney") {
       for (const o of Object.values(level.openings)) {

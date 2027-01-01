@@ -4,7 +4,7 @@ Deferred from the Drafted-parity engineering review (2026-10-09). The work in sc
 
 ## Dream homes
 
-What a proper architectural app has inside that this one doesn't yet, in the order to build it (ADR 0039).
+What a proper architectural app has inside that this one doesn't yet, in the order to build it (ADR 0040).
 
 1. **Mansions in any shape.** `grandPlanner.ts` only lays out rectangles. Give it wings: an L or U round a courtyard, or an outline someone drew. Effort L.
 2. **Double-height rooms and voids.** A galleried hall or living room open to the floor above. Needs a hole in a floor as data, not only for stairs. Effort M.
