@@ -46,6 +46,8 @@ export type ToolOutcome =
       brief?: HouseBrief;
     }
   | { ok: true; kind: "unsupported"; request: string; reason: string }
+  /** Work too long for a turn, which the editor does afterwards while the user carries on. */
+  | { ok: true; kind: "background"; job: InteriorRequest; summary: string }
   | { ok: false; code: string; message: string };
 
 export interface AgentTool<S extends z.ZodType = z.ZodType> {
@@ -62,6 +64,12 @@ export interface AgentChange {
   tool: string;
   summary: string;
   roomIds: Id[];
+}
+
+/** Rooms to design in the background; every room that can be when there are none named. */
+export interface InteriorRequest {
+  wishes: string;
+  roomIds?: Id[];
 }
 
 export interface AgentFailure {
@@ -87,6 +95,8 @@ export interface AgentTurnResult {
   changes: AgentChange[];
   failures: AgentFailure[];
   unsupported: AgentUnsupported[];
+  /** Rooms for the editor to design in the background once the turn's changes are in. */
+  background?: InteriorRequest;
   stopped: "done" | "iteration-cap" | "timeout";
   iterations: number;
   model?: string;
