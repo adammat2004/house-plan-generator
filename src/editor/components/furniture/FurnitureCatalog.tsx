@@ -5,9 +5,10 @@ import { roomAtPoint } from "@/domain/design/analysis";
 import { FURNITURE_BY_CATEGORY, FURNITURE_CATALOG, FURNITURE_CATEGORY_LABEL, ROOM_FURNITURE, type FurnitureCategory } from "@/domain/furniture/catalog";
 import { ROOM_TYPE_LABEL } from "@/domain/plan/rooms";
 import type { FurnitureKind, Level } from "@/domain/plan/types";
-import { editor, useActiveLevel, useSessionState } from "../../state/editor";
+import { DEFAULT_INTERIOR_STYLE } from "@/domain/design/renderRequest";
+import { editor, useActiveLevel, useProjectState, useSessionState } from "../../state/editor";
 import type { Selection } from "../../state/stores";
-import { FurnitureArt } from "./FurnitureArt";
+import { DesignPicker, PieceArt } from "./DesignPicker";
 
 type Tab = FurnitureCategory | "suggested";
 
@@ -24,9 +25,11 @@ function workingRoom(level: Level, selection: Selection): string | null {
 export function FurnitureCatalog() {
   const level = useActiveLevel();
   const selection = useSessionState((s) => s.selection);
-  const chosen = useSessionState((s) => s.settings.furniture.kind);
+  const { kind: chosen, design } = useSessionState((s) => s.settings.furniture);
+  const houseStyle = useProjectState((s) => s.appearance?.interiorStyle) ?? DEFAULT_INTERIOR_STYLE;
   const roomId = workingRoom(level, selection);
   const room = roomId ? level.rooms[roomId] : null;
+  const style = room?.interiorStyle ?? houseStyle;
   const suggested = (room && ROOM_FURNITURE[room.type]) ?? null;
   const [picked, setTab] = useState<Tab | null>(null);
   const tab: Tab = picked === "suggested" && !suggested ? FURNITURE_CATALOG[chosen].category : (picked ?? (suggested ? "suggested" : FURNITURE_CATALOG[chosen].category));
@@ -66,7 +69,7 @@ export function FurnitureCatalog() {
               onClick={() => editor.chooseFurniture(kind)}
               data-testid={`catalog-item-${kind}`}
             >
-              <FurnitureArt kind={kind} size={44} />
+              <PieceArt kind={kind} style={style} size={56} />
               <span className="catalog-label">{spec.label}</span>
               <small>
                 {mm(spec.width)} × {mm(spec.depth)}
@@ -75,6 +78,7 @@ export function FurnitureCatalog() {
           );
         })}
       </div>
+      <DesignPicker kind={chosen} style={style} value={design} onChange={(d) => editor.chooseFurniture(chosen, d ?? undefined)} />
       <p className="field-hint">Click in a room to place it. Shift+R turns it; hold Alt to place it without snapping.</p>
     </div>
   );

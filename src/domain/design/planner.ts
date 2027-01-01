@@ -24,6 +24,14 @@ export interface PlanningRequest {
   instructionsRead?: boolean;
   /** For houses sized from the rooms on a traced site: where a house may go. Layouts that fit nowhere are left out. */
   site?: SiteFit;
+  /**
+   * For a house the user drew: when the rooms don't suit it, size, add or
+   * leave out rooms until they do, and say so, rather than refuse
+   * (fillShape.ts). A house with walls at an angle is always filled this way.
+   */
+  fill?: boolean;
+  /** Rooms in the basement the house gets once it's planned; the brief no longer asks for one. */
+  basement?: readonly string[];
   /** Garages to build onto the finished house; the brief no longer asks for them as rooms. */
   garages?: readonly GarageWish[];
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { floorsOf } from "@/domain/plan/levels";
 import { useEffect } from "react";
 import { editor, editorStores } from "../state/editor";
 import { toolController } from "../tools/instance";
@@ -157,17 +158,17 @@ export function useKeyboardShortcuts() {
       }
       if (edits && TOOL_KEYS[key] && !e.repeat) {
         // Stairs need a floor to go up to.
-        if (TOOL_KEYS[key] === "stairs" && editor.current().levels.length < 2) return;
+        if (TOOL_KEYS[key] === "stairs" && floorsOf(editor.current()).length < 2) return;
         selectTool(TOOL_KEYS[key]);
         return;
       }
       if (e.key === "PageUp" || e.key === "PageDown") {
         // Up a floor, or down one.
-        const plan = editor.current();
-        const i = plan.levels.findIndex((l) => l.id === editor.activeLevel().id) + (e.key === "PageUp" ? 1 : -1);
-        if (plan.levels.length > 1 && i >= 0 && i < plan.levels.length) {
+        const levels = floorsOf(editor.current());
+        const i = levels.findIndex((l) => l.id === editor.activeLevel().id) + (e.key === "PageUp" ? 1 : -1);
+        if (levels.length > 1 && i >= 0 && i < levels.length) {
           e.preventDefault();
-          editor.setActiveLevel(plan.levels[i].id);
+          editor.setActiveLevel(levels[i].id);
         }
         return;
       }

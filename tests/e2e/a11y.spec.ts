@@ -27,6 +27,12 @@ test("every page and place has no serious accessibility problems", async ({ page
   await freshHome(page);
   expect(await problems(page)).toEqual([]);
 
+  await page.goto("/draw");
+  await page.getByTestId("draw-shape-L").click();
+  await expect(page.getByTestId("draw-plan")).toBeVisible();
+  expect(await problems(page), "draw").toEqual([]);
+  await page.goto("/");
+
   await page.getByTestId("start-rooms").click();
   await openRoomPicker(page);
   await page.waitForTimeout(300);

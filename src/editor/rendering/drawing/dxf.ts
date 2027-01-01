@@ -1,4 +1,5 @@
 import type { MultiPolygon, Ring } from "@/domain/geometry/polygons";
+import { floorsListed } from "@/domain/plan/levels";
 import type { PlanDocument, Point2 } from "@/domain/plan/types";
 import { buildPlanScene } from "../scene/planScene";
 
@@ -130,7 +131,7 @@ export function planToDxf(plan: PlanDocument): string {
   let offsetX = 0;
   let min = { x: Infinity, y: Infinity };
   let max = { x: -Infinity, y: -Infinity };
-  for (const level of plan.levels) {
+  for (const level of floorsListed(plan)) {
     const scene = buildPlanScene(level);
     const walls = ringsOf(scene.wallMass);
     if (!walls.length) continue;
@@ -155,7 +156,7 @@ export function planToDxf(plan: PlanDocument): string {
       body.text("A-ANNO", { x: at.x, y: at.y + 0.18 }, 0.25, room.name);
       body.text("A-ANNO", { x: at.x, y: at.y - 0.18 }, 0.18, `${room.clearArea.toFixed(1)} m2`);
     }
-    if (plan.levels.length > 1) body.text("A-ANNO", { x: offsetX + (b.maxX - b.minX) / 2, y: b.maxY + 1.2 }, 0.4, level.name);
+    if (floorsListed(plan).length > 1) body.text("A-ANNO", { x: offsetX + (b.maxX - b.minX) / 2, y: b.maxY + 1.2 }, 0.4, level.name);
     min = { x: Math.min(min.x, offsetX), y: Math.min(min.y, b.minY) };
     max = { x: Math.max(max.x, offsetX + b.maxX - b.minX), y: Math.max(max.y, b.maxY) };
     offsetX += b.maxX - b.minX + FLOOR_GAP;

@@ -4,7 +4,7 @@ import { deriveLevelGeometry, deriveRoomRegions, roomFaceIndices, type RoomRegio
 import { analyzeEnvelope } from "../geometry/envelope";
 import { findFaceIndexContaining } from "../geometry/faces";
 import type { Rect } from "../geometry/vector";
-import { pointAtParam } from "../geometry/walls";
+import { pointAtParam, runsAlongX } from "../geometry/walls";
 import type { Id, Level, PlanDocument, Point2, RoomType } from "../plan/types";
 
 /**
@@ -20,6 +20,8 @@ export const SIDE_NORMAL: Record<Side, Point2> = { north: { x: 0, y: 1 }, south:
 
 const TOL = 0.02;
 const MIN_OVERLAP = 0.05;
+/** The same for a face at an angle, whose corners are kept to a millimetre. */
+const OBLIQUE_TOL = 0.02;
 
 export function roomRegion(level: Level, roomId: Id): RoomRegion | null {
   return deriveRoomRegions(level)[roomFaceIndices(level).get(roomId) ?? -1] ?? null;
@@ -73,7 +75,26 @@ export function roomWalls(level: Level, roomId: Id): RoomWall[] {
       const q = ring[(i + 1) % ring.length];
       const horizontal = Math.abs(p.y - q.y) < 1e-6;
       const vertical = Math.abs(p.x - q.x) < 1e-6;
-      if (!horizontal && !vertical) return;
+      if (!horizontal && !vertical) {
+        // A face at an angle: the wall it's parallel to, half its thickness away.
+        const length = Math.hypot(q.x - p.x, q.y - p.y);
+        for (const axis of axes) {
+          if (axis.orientation !== "oblique" || length < MIN_OVERLAP) continue;
+          const half = axis.wall.thickness / 2;
+          const across = (r: Point2) => (r.x - axis.start.x) * axis.normal.x + (r.y - axis.start.y) * axis.normal.y;
+          if (Math.abs(Math.abs(across(p)) - half) > OBLIQUE_TOL || Math.abs(across(p) - across(q)) > OBLIQUE_TOL) continue;
+          const alongX = runsAlongX(axis);
+          const [a, b] = alongX ? [p.x, q.x] : [p.y, q.y];
+          const from = Math.max(axis.min, Math.min(a, b));
+          const to = Math.min(axis.max, Math.max(a, b));
+          if (to - from < MIN_OVERLAP) continue;
+          // The room is on the side of the wall its face is on.
+          const out = across(p) > 0 ? -1 : 1;
+          const side: Side = alongX ? (axis.normal.y * out > 0 ? "north" : "south") : axis.normal.x * out > 0 ? "east" : "west";
+          add({ wallId: axis.wallId, side, external: axis.wall.role === "external", from, to });
+        }
+        return;
+      }
       const at = horizontal ? p.y : p.x;
       const lo = horizontal ? Math.min(p.x, q.x) : Math.min(p.y, q.y);
       const hi = horizontal ? Math.max(p.x, q.x) : Math.max(p.y, q.y);
@@ -139,7 +160,8 @@ export function roomConnections(level: Level, roomId: Id): RoomConnection[] {
   for (const wall of roomWalls(level, roomId)) {
     const axis = geometry.axes.get(wall.wallId);
     if (!axis) continue;
-    const along = (p: Point2) => (axis.orientation === "horizontal" ? p.x : p.y);
+    const alongX = runsAlongX(axis);
+    const along = (p: Point2) => (alongX ? p.x : p.y);
     for (const opening of Object.values(level.openings)) {
       if (opening.wallId !== wall.wallId) continue;
       const a = along(pointAtParam(axis, opening.offset));
@@ -209,8 +231,10 @@ export interface AssessedRoom {
 export interface PlanAssessment {
   /** Floors, when the house has more than one. */
   storeys?: number;
-  /** Clear floor area of all rooms, m². */
+  /** Clear floor area of all rooms above ground, m²; {@link houseArea} has the basement's too. */
   totalArea: number;
+  /** What's under the ground, when there's a basement: kept apart, as it has no bearing on light or how the house is judged. */
+  basement?: { area: number; rooms: AssessedRoom[] };
   /** Living, kitchen, dining and office floor area, m². */
   dayArea: number;
   bedrooms: number;
@@ -237,12 +261,20 @@ export function assessPlan(level: Level): PlanAssessment {
 
 const houseCache = new WeakMap<PlanDocument, PlanAssessment>();
 
+/** Every room's floor area, the basement's included, m². */
+export const houseArea = (a: PlanAssessment): number => a.totalArea + (a.basement?.area ?? 0);
+
 /** The whole house, every floor together; for one floor, exactly `assessPlan`. */
 export function assessHouse(doc: PlanDocument): PlanAssessment {
-  if (doc.levels.length === 1) return assessPlan(doc.levels[0]);
+  if (doc.levels.length === 1 && !doc.basement) return assessPlan(doc.levels[0]);
   const cached = houseCache.get(doc);
   if (cached) return cached;
-  const result = { storeys: doc.levels.length, ...assessLevels(doc.levels) };
+  const below = doc.basement && assessPlan(doc.basement);
+  const result = {
+    ...(doc.levels.length > 1 ? { storeys: doc.levels.length } : {}),
+    ...assessLevels(doc.levels),
+    ...(below ? { basement: { area: below.totalArea, rooms: below.rooms } } : {}),
+  };
   houseCache.set(doc, result);
   return result;
 }

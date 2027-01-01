@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { StillTarget } from "@/domain/design/renderRequest";
+import { floorsOf } from "@/domain/plan/levels";
 import type { PlanDocument } from "@/domain/plan/types";
 import { CloseIcon, SparkleIcon, TargetIcon } from "@/components/ui/icons";
 import { IconButton } from "@/components/ui/controls";
@@ -100,7 +101,7 @@ function SpotTile({ plan, spot }: { plan: PlanDocument; spot: SessionState["came
   const target: StillTarget = { kind: "room", roomId: spot.roomId, spot: { eye: spot.eye, look: spot.look } };
   const { ref, url } = useStill(plan, target, SPOT_TILE, appearance);
   const [photo, setPhoto] = useState<{ url: string } | { error: string } | "busy" | null>(null);
-  const name = plan.levels.find((l) => spot.roomId in l.rooms)?.rooms[spot.roomId]?.name ?? "Room";
+  const name = floorsOf(plan).find((l) => spot.roomId in l.rooms)?.rooms[spot.roomId]?.name ?? "Room";
   const render = async () => {
     setPhoto("busy");
     const result = await renders.renderOne(plan, target, appearance, style);

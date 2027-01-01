@@ -7,7 +7,7 @@ import { EPS, roundToPrecision } from "../geometry/numeric";
 import { OPPOSITE_SIDE, outlineEdges } from "../geometry/outline";
 import { outsideReach } from "../geometry/partition";
 import type { Ring } from "../geometry/polygons";
-import { axialParam } from "../geometry/walls";
+import { axialParam, obliqueParam } from "../geometry/walls";
 import type { Id, Level, Opening, PlanDocument, RoomType } from "../plan/types";
 import { roomWalls } from "./analysis";
 import { ROOM_RULES } from "./roomRules";
@@ -66,7 +66,7 @@ function frontStretches(level: Level): Stretch[] {
     for (const w of roomWalls(level, room.id)) {
       if (!w.external || env.info.sideOfWall[w.wallId] !== front) continue;
       const axis = geometry.axes.get(w.wallId)!;
-      const at = (v: number) => axialParam(axis, axis.orientation === "horizontal" ? { x: v, y: axis.line } : { x: axis.line, y: v });
+      const at = (v: number) => axis.orientation === "oblique" ? obliqueParam(axis, v) : axialParam(axis, axis.orientation === "horizontal" ? { x: v, y: axis.line } : { x: axis.line, y: v });
       const [from, to] = [at(w.from), at(w.to)].sort((a, b) => a - b);
       for (const [a, b] of openingHostIntervals(geometry, w.wallId)) {
         const [lo, hi] = [Math.max(a, from), Math.min(b, to)];

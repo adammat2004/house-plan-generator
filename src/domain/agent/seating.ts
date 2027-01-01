@@ -11,7 +11,7 @@ import { runAll } from "./exteriorTools";
  * too it needs a sofa, clear of the units and the table.
  */
 
-const SOFAS: ReadonlySet<FurnitureKind> = new Set(["sofa_3", "sofa_2"]);
+const SOFAS: ReadonlySet<FurnitureKind> = new Set(["sofa_3", "sofa_2", "corner_sofa"]);
 const isLivingSpace = (level: Level, room: Room) => room.type === "kitchen_dining" && (/living|lounge|family/i.test(room.name) || !Object.values(level.rooms).some((r) => r.type === "living"));
 
 export function seatOpenPlans(document: PlanDocument, idPrefix: string): PlanDocument {
@@ -57,7 +57,7 @@ function seats(doc: PlanDocument, level: Level, roomId: string, standing: Furnit
 
 const ESSENTIALS: Array<[string, ReadonlySet<FurnitureKind>]> = [
   ["the sofa", SOFAS],
-  ["the dining table", new Set<FurnitureKind>(["dining_set_6", "dining_set_4"])],
+  ["the dining table", new Set<FurnitureKind>(["dining_set_10", "dining_set_6", "dining_set_4"])],
   ["the TV unit", new Set<FurnitureKind>(["tv_unit"])],
   ["the desk", new Set<FurnitureKind>(["desk"])],
 ];

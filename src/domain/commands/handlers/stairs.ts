@@ -3,7 +3,7 @@ import { roundToPrecision } from "../../geometry/numeric";
 import { overlapArea, rectToPolygon } from "../../geometry/polygons";
 import { staircasePlan, stairSpan } from "../../geometry/stairs";
 import { STAIR_PRESET } from "../../plan/defaults";
-import { levelIndex } from "../../plan/levels";
+import { floorAt, floorIndex } from "../../plan/levels";
 import { STAIR_SHAPES } from "../../plan/schema";
 import type { Id, PlanDocument, Staircase } from "../../plan/types";
 import type { IdSource } from "../ids";
@@ -24,9 +24,9 @@ function normalise(doc: PlanDocument, input: Staircase): Staircase {
   const id = input.id;
   if (!(STAIR_SHAPES as readonly string[]).includes(input.shape)) fail("invalid-value", "Stairs are straight, L-shaped or U-shaped.", [id]);
   if (!ROTATIONS.includes(input.rotation)) fail("invalid-value", "Stairs turn in quarter turns: 0, 90, 180 or 270 degrees.", [id]);
-  const from = levelIndex(doc, input.fromLevelId);
-  const to = levelIndex(doc, input.toLevelId);
-  if (from < 0 || to < 0) fail("not-found", "That floor no longer exists.", [id]);
+  const from = floorIndex(doc, input.fromLevelId);
+  const to = floorIndex(doc, input.toLevelId);
+  if (from === null || to === null) return fail("not-found", "That floor no longer exists.", [id]);
   if (to <= from) fail("stairs-invalid", "Stairs have to go up to a higher floor.", [id]);
   const turn = input.shape === "straight" ? undefined : input.turn === "left" ? "left" : "right";
   return {
@@ -51,7 +51,7 @@ function checkPins(doc: PlanDocument, s: Staircase) {
   if (!span) return;
   const footprint = staircasePlan(doc, s).footprint.map(rectToPolygon);
   for (let k = span.from; k <= span.to; k++) {
-    const level = doc.levels[k];
+    const level = floorAt(doc, k)!;
     const pinned = Object.values(level.rooms).filter((room) => room.locked);
     if (!pinned.length) continue;
     const regions = deriveRoomRegions(level);
@@ -115,7 +115,7 @@ export function stairsWithout(doc: PlanDocument, index: number): Record<Id, Stai
     }
     if (span.to - span.from === 1) continue;
     if (index === span.from) out[s.id] = { ...s, fromLevelId: doc.levels[index + 1].id };
-    else if (index === span.to) out[s.id] = { ...s, toLevelId: doc.levels[index - 1].id };
+    else if (index === span.to) out[s.id] = { ...s, toLevelId: floorAt(doc, index - 1)!.id };
     else out[s.id] = s;
   }
   return out;

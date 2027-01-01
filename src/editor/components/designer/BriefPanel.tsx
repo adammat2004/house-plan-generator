@@ -3,13 +3,14 @@
 import dynamic from "next/dynamic";
 import { useDeferredValue, useMemo, useState } from "react";
 import { BRIEF_PRESETS, picksFromCounts, ROOM_PICK_GROUP_LABEL, ROOM_PICK_GROUPS, ROOM_PICK_SPECS, pickedBathrooms, pickedBedrooms, type RoomPick, type RoomPickGroup, type RoomPicks } from "@/domain/brief/rooms";
-import { BRIEF_LIMITS, PREFERENCE_IDS, PREFERENCE_LABEL, withPicks, type HouseBrief } from "@/domain/brief/schema";
+import { BRIEF_LIMITS, PREFERENCE_IDS, PREFERENCE_LABEL, presetBrief, withPicks, type HouseBrief } from "@/domain/brief/schema";
 import { createPlanDocument } from "@/domain/commands";
 import { placementRoom } from "@/domain/design/placement";
 import { DEFAULT_INTERIOR_STYLE } from "@/domain/design/renderRequest";
 import { generationPlot } from "@/domain/project/site";
 import { planLayouts } from "@/domain/design/stripPlanner";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
+import { floorsListed } from "@/domain/plan/levels";
 import type { Level, PlanDocument } from "@/domain/plan/types";
 import { DEFAULT_APPEARANCE } from "@/domain/project/schema";
 import { PROJECT_TEMPLATES } from "@/domain/project/templates";
@@ -309,6 +310,9 @@ function RoomPicker({ brief, onHover }: { brief: HouseBrief; onHover: (pick: Roo
 }
 
 /** One picture from each of bedrooms, living spaces and bathrooms, so presets read at a glance. */
+/** Rooms with no illustration in public/rooms; their tile stands in for it. */
+const UNPICTURED: ReadonlySet<RoomPick> = new Set(["double_garage", "dressing_room", "pantry", "library", "playroom", "gym", "pool", "spa", "cinema", "games_room", "wine_cellar"]);
+
 const presetPictures = (picks: RoomPicks): RoomPick[] =>
   (["bedrooms", "living", "bathrooms"] as const).flatMap((group) => ROOM_PICK_GROUPS.find((g) => g.group === group)!.picks.filter((id) => picks[id]).slice(0, 1));
 
@@ -320,22 +324,28 @@ function Presets({ brief, onPicked }: { brief: HouseBrief; onPicked: () => void 
     <ul className="preset-list" data-testid="presets">
       {BRIEF_PRESETS.map((p) => {
         const active = JSON.stringify(withPicks(brief, p.picks).rooms) === current;
+        // A mansion comes with its floors and basement; the other presets leave the floors as they are.
+        const picked = () => presetBrief(p, { ...brief, basement: undefined });
         return (
           <li key={p.id}>
             <button
               type="button"
               className={`preset-card${active ? " is-active" : ""}`}
               onClick={() => {
-                editor.setBrief(withPicks(brief, p.picks));
+                editor.setBrief(picked());
                 onPicked();
               }}
               data-testid={`preset-${p.id}`}
             >
               <span className="preset-images" aria-hidden>
-                {presetPictures(p.picks).map((id) => (
-                  // eslint-disable-next-line @next/next/no-img-element -- small static illustrations
-                  <img key={id} src={`/rooms/${id}.jpg`} alt="" width={56} height={42} loading="lazy" />
-                ))}
+                {presetPictures(p.picks).map((id) =>
+                  UNPICTURED.has(id) ? (
+                    <RoomTile key={id} type={PICK_ROOM_TYPE[id]} size={42} />
+                  ) : (
+                    // eslint-disable-next-line @next/next/no-img-element -- small static illustrations
+                    <img key={id} src={`/rooms/${id}.jpg`} alt="" width={56} height={42} loading="lazy" />
+                  ),
+                )}
               </span>
               <span className="preset-text">
                 <strong>{p.label}</strong>
@@ -414,6 +424,7 @@ function usePreviewLevel(): { plan: PlanDocument | null; level: Level | null; pr
       source,
       brief,
       idPrefix: "preview",
+      fill: true,
     });
     const first = result.candidates[0];
     return first
@@ -459,8 +470,8 @@ function RoomsPreview({ preview, highlight, history }: { preview: Preview; highl
 
   const plans = (
     <div className="studio-zoom" style={{ transform: `scale(${zoom})` }}>
-      {plan && plan.levels.length > 1
-        ? plan.levels.map((l) => (
+      {plan && floorsListed(plan).length > 1
+        ? floorsListed(plan).map((l) => (
             <figure key={l.id} className="rooms-floor">
               <PlanThumbnail level={l} plan={plan} palette="schematic" className="rooms-plan" pad={0.8} detail highlight={highlight}>
                 <PlacementMarkers plan={plan} level={l} brief={brief} picks={picks} />
@@ -491,7 +502,7 @@ function RoomsPreview({ preview, highlight, history }: { preview: Preview; highl
           </div>
         ) : (
           <div
-            className={`rooms-preview-2d${plan && plan.levels.length > 1 ? " is-floors" : ""}`}
+            className={`rooms-preview-2d${plan && floorsListed(plan).length > 1 ? " is-floors" : ""}`}
             {...drop}
             onWheel={(e) => {
               if (!e.ctrlKey && !e.metaKey) return;

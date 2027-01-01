@@ -186,7 +186,7 @@ export function drawPlan(pen: Pen, level: Level, box: Box, lengthText: (m: numbe
 }
 
 /** Coursing drawn over a facing, as on a builder's elevation: brick and stone in courses, timber boards upright, weatherboards across. Metres apart. */
-const HATCH: Partial<Record<WallFinish, { across?: number; up?: number }>> = { brick: { across: 0.3 }, painted_brick: { across: 0.3 }, stone: { across: 0.45 }, timber: { up: 0.2 }, weatherboard: { across: 0.2 } };
+const HATCH: Partial<Record<WallFinish, { across?: number; up?: number }>> = { brick: { across: 0.3 }, painted_brick: { across: 0.3 }, stone: { across: 0.45 }, timber: { up: 0.2 }, weatherboard: { across: 0.2 }, limestone: { across: 0.4 }, charred_timber: { up: 0.2 }, metal: { up: 0.5 }, half_timbered: { up: 0.62, across: 1.3 }, plaster_posts: { up: 0.95, across: 2.05 }, logs: { across: 0.24 } };
 
 /** Elements on the side being drawn come in front of everything else of the house. */
 const FRONT = 1e6;
@@ -261,14 +261,15 @@ export function drawElevations(pen: Pen, elevations: readonly Elevation[], box: 
         depth: o.depth,
         draw: () => {
           for (const s of o.shutters) panel(s, "#ffffff", 0.18);
-          panel(o, o.kind === "window" ? "#e3e8ec" : "#ffffff", 0.18);
+          if (o.outline) outline(o.outline, "#e3e8ec");
+          else panel(o, o.kind === "window" ? "#e3e8ec" : "#ffffff", 0.18);
           for (const b of o.bars) panel(b, INK, 0.05);
         },
       })),
       ...e.elements.map((p) => ({
         depth: p.depth - (p.front ? FRONT : 0),
         draw: () => {
-          panel(p, p.paint === "glass" ? "#e3e8ec" : p.paint === "roof" ? "#d9d6d0" : p.paint === "frame" ? INK : "#ffffff", p.paint === "glass" || p.paint === "frame" ? 0.1 : 0.25);
+          panel(p, p.paint === "glass" ? "#e3e8ec" : p.paint === "roof" ? "#d9d6d0" : p.paint === "frame" ? INK : p.paint === "solar" ? "#56617a" : "#ffffff", p.paint === "glass" || p.paint === "frame" ? 0.1 : 0.25);
           if (p.paint === "cladding") hatch(p, p.finish ?? ((p.element === "dormer" || p.element === "bay") && houseFinish ? lightFacing(houseFinish) : houseFinish));
         },
       })),

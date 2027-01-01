@@ -1,6 +1,6 @@
 "use client";
 
-import { floorLabel } from "@/domain/plan/levels";
+import { floorIndex, floorLabel, floorsOf, isBasement } from "@/domain/plan/levels";
 import { FLOOR_MATERIALS } from "@/domain/plan/schema";
 import type { FloorMaterial, Level, Room } from "@/domain/plan/types";
 import { Button, IconButton, NumberField, SegmentedControl, Tabs, Toggle } from "@/components/ui/controls";
@@ -55,7 +55,8 @@ export function PresentPanel() {
 /** Rooms floor by floor; a house of one floor is one group with no heading. */
 function useFloorsOfRooms(): Array<{ level: Level; label: string | null; rooms: Room[] }> {
   const plan = useDocumentState((s) => s.history.present);
-  return plan.levels.map((level, i) => ({ level, label: plan.levels.length > 1 ? floorLabel(plan, i) : null, rooms: Object.values(level.rooms) }));
+  const all = floorsOf(plan);
+  return all.map((level) => ({ level, label: all.length > 1 ? floorLabel(plan, floorIndex(plan, level.id)!) : null, rooms: Object.values(level.rooms) }));
 }
 
 function CameraTab() {
@@ -182,17 +183,22 @@ function ShowTab() {
   const v = useSessionState((s) => s.view3d);
   const plan = useDocumentState((s) => s.history.present);
   const toggle = (key: keyof View3DState["display"]) => set3d({ display: { ...v.display, [key]: !v.display[key] } });
-  const upTo = v.upTo && plan.levels.some((l) => l.id === v.upTo) ? v.upTo : "all";
+  const all = floorsOf(plan);
+  const upTo = v.upTo && all.some((l) => l.id === v.upTo) ? v.upTo : "all";
   return (
     <>
-      {plan.levels.length > 1 && (
+      {all.length > 1 && (
         <>
           <h3 className="detail-heading">Floors</h3>
           <SegmentedControl
             label="Floors shown"
             value={upTo}
-            options={[...plan.levels.map((l, i) => ({ value: l.id, label: floorLabel(plan, i) })), { value: "all", label: "All" }]}
-            onChange={(value) => set3d({ upTo: value === "all" ? null : value })}
+            options={[...all.map((l) => ({ value: l.id, label: floorLabel(plan, floorIndex(plan, l.id)!) })), { value: "all", label: "All" }]}
+            onChange={(value) => {
+              // Going under the ground or back up is a different thing to look at, so the camera finds it afresh.
+              const moves = [value, upTo].some((id) => isBasement(plan, id)) && value !== upTo;
+              set3d({ upTo: value === "all" ? null : value, ...(moves ? { camera: v.camera === "aerial" ? "aerial" : "orbit", interiorRoomId: null, cameraKey: v.cameraKey + 1 } : {}) });
+            }}
             testIdPrefix="show-floors"
           />
           <p className="field-hint">Choose a floor to leave off the ones above it, and look in from above.</p>

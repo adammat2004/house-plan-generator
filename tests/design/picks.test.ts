@@ -18,7 +18,7 @@ describe("room picks", () => {
   });
 
   it("need a master bedroom for an ensuite, and stay within each room's limit", () => {
-    expect(cleanPicks({ ensuite: 1, double_bedroom: 12 })).toEqual({ double_bedroom: 7 });
+    expect(cleanPicks({ ensuite: 1, double_bedroom: 30 })).toEqual({ double_bedroom: 11 });
   });
 
   it("follow counts and spaces changed another way, as the AI reader does", () => {

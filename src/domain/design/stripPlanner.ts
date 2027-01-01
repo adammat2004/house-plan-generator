@@ -1,9 +1,12 @@
+import { addFilledBasement, BASEMENT_ROOM_NAME, basementRoomsOf, basementText } from "./basement";
+import { aboveGround, isGrand, isGrandHouse, planGrandLayouts } from "./grandPlanner";
 import { applyCommand } from "../commands/apply";
 import type { PlanCommand } from "../commands/types";
 import { createPlanDocument } from "../commands/factory";
 import { validateDocument } from "../commands/validate";
 import { furnishPlan } from "../furniture/furnish";
 import { deriveLevelGeometry, roomFaceIndices } from "../geometry/derive";
+import { polygonArea } from "../geometry/polygons";
 import { analyzeEnvelope, type EnvelopeSide } from "../geometry/envelope";
 import { describeOutline } from "../geometry/outlineDescription";
 import { findFaceIndexContaining } from "../geometry/faces";
@@ -14,11 +17,13 @@ import { DEFAULT_HOUSE, DOOR_PRESET } from "../plan/defaults";
 import type { Id, Opening, PlanDocument, Point2, RoomType } from "../plan/types";
 import type { LayoutPlanner, PlanCandidate, PlanningRequest, PlanningResult } from "./planner";
 import { fitToSite, NOTHING_FITS_ON_SITE } from "../site/fit";
+import { planDrawnShape } from "./fillShape";
 import { floorFor, programFromBrief, type Program, type Relaxation, type SpaceSpec, type WindowSize } from "./program";
 import { ENSUITE_TARGET } from "./roomRules";
 import { planRoomChange } from "./roomPlanner";
 import { footprintsFor, minimumFootprint, type Footprint, type FootprintShape } from "./footprint";
-import { assessSense } from "./sense";
+import { assessHouseSense } from "./houseSense";
+import { assessSense, hardCount } from "./sense";
 import { dressFront } from "./streetFront";
 import { attachGarages, garagesOf, plotBeside, withoutGarages } from "./attachedGarage";
 import { planStoreyLayouts } from "./storeyLayouts";
@@ -104,11 +109,50 @@ export function createStripPlanner(): LayoutPlanner {
 export function planLayouts(request: PlanningRequest): PlanningResult {
   const { intent } = request;
   if (intent.action !== "generate_layouts") return planRoomChange(request);
-  const result = planWithGarages(request);
+  const result = planDrawnOrGenerated(request);
   // Layouts were made but none fits on the traced site.
   if (request.site && !result.candidates.length && !result.issues.length) return { candidates: [], issues: [{ code: "does-not-fit", message: NOTHING_FITS_ON_SITE }] };
   // Every hall says what it's for: entrance hall, corridor, landing or hub.
   return { ...result, candidates: result.candidates.map((c) => ({ ...c, document: labelCirculation(c.document) })) };
+}
+
+/** Bedrooms above which a drawn two-storey house goes straight to fillShape. */
+const MOST_BEDROOMS = 5;
+
+const SLEEP_AND_WASH: ReadonlySet<RoomType> = new Set(["primary_bedroom", "bedroom", "ensuite", "bathroom", "wc"]);
+const sleepAndWash = (doc: PlanDocument) => doc.levels.flatMap((l) => Object.values(l.rooms)).filter((r) => SLEEP_AND_WASH.has(r.type)).length;
+
+/**
+ * With `fill`, a house the user drew always gets rooms: where the planners that keep to
+ * the brief find nothing, or its walls run at an angle, the rooms are fitted
+ * to the house instead (fillShape.ts).
+ */
+function planDrawnOrGenerated(request: PlanningRequest): PlanningResult {
+  const intent = request.intent as Extract<PlanningRequest["intent"], { action: "generate_layouts" }>;
+  if (intent.footprint === "auto") return planWithGarages(request);
+  const env = analyzeEnvelope(request.source.levels[0]);
+  const faulty = (c: PlanCandidate) => hardCount(assessHouseSense(c.document).findings) > 0;
+  // Mansions of any shape, slanted walls included.
+  let grand: PlanningResult | null = null;
+  if (request.fill && env.ok && isGrandHouse(intent.brief, polygonArea({ outer: env.info.axisRing, holes: [] }))) {
+    grand = planGenerated(request, planGrandLayouts);
+    if (grand.candidates.length && !grand.candidates.every(faulty)) return grand;
+  }
+  // A two-storey planner searches long for a house of many bedrooms, and seldom finds one in a house it didn't size.
+  const crowded = request.fill && intent.brief.storeys === 2 && intent.brief.bedrooms > MOST_BEDROOMS;
+  const result = env.ok && (env.info.angled || crowded) ? null : planWithGarages(request);
+  if (result && (!env.ok || !request.fill)) return result;
+  if (result?.candidates.length && !result.candidates.every(faulty)) return result;
+  const filled = planGenerated(request, planDrawnShape);
+  // Neither way is without fault: one made for big houses still suits this one better.
+  if (grand?.candidates.length && ![...(result?.candidates ?? []), ...filled.candidates].some((c) => !faulty(c))) return grand;
+  if (!result?.candidates.length) return filled.candidates.length || !result ? filled : result;
+  // Every layout breaks a rule no sensible house breaks (a bedroom with no window, a front door at the back): those fitted
+  // to the house come first, where they don't break one and don't leave out a bedroom or bathroom the others found a place for.
+  const better = filled.candidates.filter((c) => !faulty(c));
+  const [most] = result.candidates;
+  const first = better.filter((c) => sleepAndWash(c.document) >= sleepAndWash(most.document));
+  return { ...result, candidates: [...first, ...result.candidates, ...better.filter((c) => !first.includes(c))].slice(0, intent.count).map((c, seed) => ({ ...c, seed })) };
 }
 
 /**
@@ -127,7 +171,40 @@ function planWithGarages(request: PlanningRequest): PlanningResult {
   return planGenerated(request);
 }
 
-function planGenerated(request: PlanningRequest): PlanningResult {
+/** A brief with a basement is planned above ground, and the basement goes under each layout. */
+function planGenerated(request: PlanningRequest, above: (request: PlanningRequest) => PlanningResult = planAboveGround): PlanningResult {
+  const intent = request.intent as Extract<PlanningRequest["intent"], { action: "generate_layouts" }>;
+  const { brief } = intent;
+  if (!brief.basement) return above(request);
+  const rooms = basementRoomsOf(brief);
+  const result = above({ ...request, basement: rooms, intent: { ...intent, brief: { ...brief, rooms: brief.rooms && aboveGround(brief), basement: undefined } } });
+  return {
+    ...result,
+    candidates: result.candidates.map((c, i) => {
+      const added = addFilledBasement(c.document, `${request.idPrefix}-b${i + 1}`, rooms.length ? { rooms } : {});
+      if (!added.ok) return { ...c, notes: [...c.notes, "There's no room for stairs down to a basement in this layout, so it has none."] };
+      return { ...c, document: added.document, notes: [...c.notes, basementText(added), ...(added.missing.length ? [`The basement has no space for: ${added.missing.map((r) => BASEMENT_ROOM_NAME[r].toLowerCase()).join(", ")}.`] : [])] };
+    }),
+  };
+}
+
+/** Mansions have a planner of their own (`grandPlanner`); where it finds nothing, the everyday ones still try, and the other way round. */
+function planAboveGround(request: PlanningRequest): PlanningResult {
+  const intent = request.intent as Extract<PlanningRequest["intent"], { action: "generate_layouts" }>;
+  const grand = isGrand(intent.brief);
+  if (grand) {
+    const result = planGrandLayouts(request);
+    // The everyday planners stop at two storeys.
+    if (result.candidates.length || intent.brief.storeys === 3) return result;
+  }
+  const result = planEveryday(request);
+  // A shape someone asked for matters more than having a layout: the caller can offer another shape.
+  if (result.candidates.length || grand || ["L", "T", "U"].includes(intent.brief.houseShape ?? "")) return result;
+  const large = planGrandLayouts(request);
+  return large.candidates.length ? large : result;
+}
+
+function planEveryday(request: PlanningRequest): PlanningResult {
   const intent = request.intent as Extract<PlanningRequest["intent"], { action: "generate_layouts" }>;
   // Two storeys have their own planner; a brief without storeys plans exactly as before.
   if (intent.brief.storeys === 2) return planStoreyLayouts(request);

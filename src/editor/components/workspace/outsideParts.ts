@@ -3,16 +3,16 @@ import { balconyChange, balconyCommands, nameBehind, placeBalcony } from "@/doma
 import { balconiesOf, groundOver, groundRect, placeGround, rectOverlap, sideOfGround } from "@/domain/exterior/grounds";
 import { closeWindowNote } from "@/domain/exterior/closeWindows";
 import { extensionById } from "@/domain/exterior/extensions";
-import { ELEMENT_LABEL, ELEMENT_LIMITS, GROUND_LIMITS } from "@/domain/exterior/catalog";
+import { ELEMENT_LABEL, ELEMENT_LIMITS, GROUND_LAYER, GROUND_LIMITS, inRoof, POOL_SURROUND } from "@/domain/exterior/catalog";
 import type { ElementKind, GroundKind, Id, Level, NewElement, NewGround, Opening, PlanDocument, SectionRoof } from "@/domain/plan/types";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
 import { roundToPrecision } from "@/domain/geometry/numeric";
-import { OPPOSITE_SIDE, SIDE_NORMAL } from "@/domain/geometry/outline";
+import { SIDE_NORMAL } from "@/domain/geometry/outline";
 import { overlapArea, polygonBounds, rectToPolygon } from "@/domain/geometry/polygons";
 import type { Rect } from "@/domain/geometry/vector";
 import { buildGarden } from "../../rendering/scene/garden";
 import { houseAxes, newExtensionWidth } from "../../rendering/three/extensionDrag";
-import { dormerShows } from "../../rendering/three/dormerFit";
+import { dormerShows, roofTakes } from "../../rendering/three/dormerFit";
 import { faceWalls3d } from "../../rendering/three/registry";
 import type { PartChange } from "../../rendering/three/viewer";
 import { editor, editorStores } from "../../state/editor";
@@ -23,7 +23,7 @@ import { addOpeningHere } from "../shell/planActions";
 
 /**
  * Picking, placing and moving porches, chimneys, dormers, balconies, doors,
- * windows, and the patios, driveways and garages in the garden, shared by the Exterior panel, the add bar and the 3D view.
+ * windows, and what stands and lies in the garden, shared by the Exterior panel, the add bar and the 3D view.
  */
 
 /** A new element with the usual sizes. */
@@ -31,6 +31,7 @@ export function newElement(kind: ElementKind, wallId: Id, offset: number, width:
   if (kind === "porch") return { kind, wallId, offset, width, depth: ELEMENT_LIMITS.porch.depth.default, roof: "gabled" };
   if (kind === "chimney") return { kind, wallId, offset, width, depth: ELEMENT_LIMITS.chimney.depth.default };
   if (kind === "balcony") return { kind, wallId, offset, width, depth: ELEMENT_LIMITS.balcony.depth.default };
+  if (kind === "solar" || kind === "rooflight") return { kind, wallId, offset, width, depth: ELEMENT_LIMITS[kind].depth.default };
   return { kind, wallId, offset, width, roof: "gabled" };
 }
 
@@ -56,7 +57,7 @@ export function pickExtension(extensionId: Id) {
   editor.select({ kind: "extension", id: extensionId });
 }
 
-/** Picks a patio, driveway or detached garage, on the ground floor. */
+/** Picks something in the garden, on the ground floor. */
 export function pickGround(groundId: Id) {
   editor.setActiveLevel(null);
   editor.select({ kind: "ground", id: groundId });
@@ -129,14 +130,13 @@ export function drawnGrounds(level: Level): { patio: NewGround | null; driveways
   const garden = buildGarden(level, editorStores.project.getState().site);
   if (!garden) return { patio: null, driveways: [] };
   const terrace = garden.terrace[0];
-  const front = OPPOSITE_SIDE[garden.rear];
   const within = (g: NewGround): NewGround => {
     const { width, depth } = GROUND_LIMITS[g.kind];
     return { ...g, width: Math.min(Math.max(g.width, width.min), width.max), depth: Math.min(Math.max(g.depth, depth.min), depth.max) };
   };
   return {
-    patio: terrace ? within({ kind: "patio", ...groundOver(polygonBounds(terrace), garden.rear) }) : null,
-    driveways: garden.drives.map((r) => within({ kind: "driveway", ...groundOver(r, front) })),
+    patio: terrace ? within({ kind: "patio", ...groundOver(polygonBounds(terrace), garden.terraceSide) }) : null,
+    driveways: garden.drives.map((r) => within({ kind: "driveway", ...groundOver(r, r.facing) })),
   };
 }
 
@@ -162,7 +162,7 @@ export function addGround(ground: NewGround): string | null {
   return null;
 }
 
-/** A new patio, driveway or garage by click: the terrace or drive already drawn becomes one to change, else it goes where one usually does. */
+/** Something new in the garden by click: the terrace or drive already drawn becomes one to change, else it goes where one usually does. */
 export function addGroundOutside(kind: GroundKind): string | null {
   const level = editor.current().levels[0];
   const drawn = drawnGrounds(level);
@@ -184,7 +184,7 @@ export function copyGround(groundId: Id): string | null {
   if (!g) return "That's no longer in the garden.";
   const out = SIDE_NORMAL[g.facing];
   const along = { x: -out.y || 0, y: out.x || 0 };
-  const gap = g.kind === "garage" ? 0.5 : 0.3;
+  const gap = GROUND_LAYER[g.kind] === "edge" ? 0 : g.kind === "pool" ? 2 * POOL_SURROUND : GROUND_LAYER[g.kind] === "building" ? 0.5 : 0.3;
   const others = Object.values(level.grounds ?? {}).map(groundRect);
   const beside = (v: { x: number; y: number }, by: number) => ({ ...g, id: undefined, position: { x: roundToPrecision(g.position.x + v.x * by), y: roundToPrecision(g.position.y + v.y * by) } }) as NewGround;
   const across = g.width + gap;
@@ -211,10 +211,16 @@ export function dormerProblem(): string | null {
 
 const NO_SLOPE = "A dormer needs a roof slope above the wall, and this is a gable end or has none. Try another side.";
 
-/** Whether a dormer here would show on the roof as it is now. */
-export function dormerShowsAt(at: { wallId: Id; offset: number; width: number }): boolean {
+/** Whether a dormer, solar panels or a rooflight here would show on the roof as it is now. */
+export function showsOnRoof(kind: ElementKind, at: { wallId: Id; offset: number; width: number }): boolean {
   const look = editorStores.project.getState().appearance;
-  return !!look && dormerShows(editor.current(), look, at);
+  return !!look && (kind === "dormer" ? dormerShows(editor.current(), look, at) : roofTakes(editor.current(), look, kind as "solar" | "rooflight", at));
+}
+
+/** Why one can't go here in the roof, or null when it can. */
+function roofProblem(kind: ElementKind, at: { wallId: Id; offset: number; width: number }): string | null {
+  if (kind === "dormer") return dormerProblem() ?? (showsOnRoof(kind, at) ? null : NO_SLOPE);
+  return showsOnRoof(kind, at) ? null : "There's no roof slope with room above this wall. Try another side.";
 }
 
 /** Picks a door or window: its floor comes on show, and it's selected. */
@@ -244,7 +250,7 @@ function commandFor(change: PartChange): PlanCommand {
       const { size, spot } = change;
       const base = { id: nextOpeningId, wallId: spot.wallId, offset: spot.offset, width: size.width, height: size.height };
       // Outside walls run counterclockwise, so a door swinging to the left opens into the house.
-      const opening: Opening = change.opening === "door" ? { ...base, kind: "door", hinge: "start", swingSide: "left" } : { ...base, kind: "window", sillHeight: size.sill };
+      const opening: Opening = change.opening === "door" ? { ...base, kind: "door", hinge: "start", swingSide: "left" } : { ...base, kind: "window", sillHeight: size.sill, ...(size.style ? { style: size.style } : {}) };
       return { type: "addOpening", opening };
     }
   }
@@ -287,8 +293,9 @@ const BALCONY_UPSTAIRS = "A balcony goes on an upper floor. Add a storey first, 
 export function checkPart(change: PartChange): string | null {
   const plan = editor.current();
   const moved = change.kind === "move" ? plan.levels.map((l) => l.elements?.[change.elementId]).find(Boolean) : undefined;
-  if ((change.kind === "add" && change.element === "dormer") || (change.kind === "move" && moved?.kind === "dormer")) {
-    const why = dormerProblem() ?? (dormerShowsAt({ ...change.spot, width: change.kind === "add" ? change.width : moved!.width }) ? null : NO_SLOPE);
+  const kind = change.kind === "add" ? change.element : moved?.kind;
+  if (kind && inRoof(kind) && (change.kind === "add" || change.kind === "move")) {
+    const why = roofProblem(kind, { ...change.spot, width: change.kind === "add" ? change.width : moved!.width });
     if (why) return why;
   }
   if (change.kind === "add" && change.element === "balcony" && plan.levels[0].walls[change.spot.wallId]) return BALCONY_UPSTAIRS;

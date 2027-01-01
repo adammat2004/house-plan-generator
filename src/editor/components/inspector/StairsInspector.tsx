@@ -1,5 +1,6 @@
 "use client";
 
+import { floorAt, levelById } from "@/domain/plan/levels";
 import type { StairChanges } from "@/domain/commands";
 import { stairsOutOfHall } from "@/domain/design/moveStairs";
 import { turn } from "@/domain/furniture/geometry";
@@ -31,7 +32,7 @@ export function StairsInspector({ plan, staircase }: { plan: PlanDocument; stair
   const p = staircasePlan(plan, staircase);
   const rise = Math.max(0, ...stairStoreys(plan, staircase)) / p.risers;
   const span = stairSpan(plan, staircase);
-  const from = span ? plan.levels[span.from] : undefined;
+  const from = span ? floorAt(plan, span.from) : undefined;
   const above = span ? plan.levels.slice(span.from + 1) : [];
   const size = sizeText(p.bounds.maxX - p.bounds.minX, p.bounds.maxY - p.bounds.minY);
   return (
@@ -78,7 +79,7 @@ export function StairsInspector({ plan, staircase }: { plan: PlanDocument; stair
         {above.length > 1 ? (
           <SelectField label="Goes up to" value={staircase.toLevelId} options={above.map((l) => ({ value: l.id, label: l.name }))} onChange={(toLevelId) => update({ toLevelId })} testId="stairs-to" />
         ) : (
-          <ReadoutRow label="Goes up to" value={plan.levels.find((l) => l.id === staircase.toLevelId)?.name ?? "—"} />
+          <ReadoutRow label="Goes up to" value={levelById(plan, staircase.toLevelId)?.name ?? "—"} />
         )}
       </Section>
       <Section>

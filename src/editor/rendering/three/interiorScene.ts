@@ -1,9 +1,12 @@
+import type { Furniture } from "@/domain/plan/types";
+import { standingHeights } from "../assets/manifest";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Rect } from "@/domain/geometry/vector";
 import type { Point2 } from "@/domain/plan/types";
 import type { InteriorStyle } from "@/domain/project/schema";
 import { modelFurnitureColour } from "../scene/style";
+import type { Plate } from "./plates";
 import type { Curtain, Detail, DetailTone, RoomInterior } from "./interiorModel";
 import { artTexture, tileTexture, woodTexture } from "./interiorTextures";
 
@@ -109,9 +112,26 @@ function merged(parts: THREE.BufferGeometry[], material: THREE.Material, shadow 
   return mesh;
 }
 
+/** A flat shape on the plan, facing down at height `z`. */
+function soffit(shape: NonNullable<Plate["shape"]>, z: number): THREE.BufferGeometry {
+  const outline = new THREE.Shape(shape.outer.map((p) => new THREE.Vector2(p.x, p.y)));
+  outline.holes.push(...shape.holes.map((h) => new THREE.Path(h.map((p) => new THREE.Vector2(p.x, p.y)))));
+  const g = new THREE.ShapeGeometry(outline);
+  // Laid flat it faces up; turned over, down.
+  g.rotateX(-Math.PI / 2).translate(0, z, 0);
+  const index = g.index!;
+  for (let i = 0; i < index.count; i += 3) {
+    const a = index.getX(i);
+    index.setX(i, index.getX(i + 1));
+    index.setX(i + 1, a);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
 export function buildInteriorScene(
   rooms: readonly RoomInterior[],
-  ceilings: ReadonlyArray<{ rect: Rect; z: number }>,
+  ceilings: ReadonlyArray<Plate & { z: number }>,
   opts: { style: InteriorStyle | undefined; furnished: boolean; detail: boolean },
   textures: Textures,
 ): InteriorGroup {
@@ -148,6 +168,8 @@ export function buildInteriorScene(
     add(merged(parts, std({ ...base, ...(map ? { map } : {}) }), tone !== "trim" && tone !== "glass"));
   }
 
+  // What stands on a piece rests on its top as drawn, which differs between designs.
+  const rested = <T extends { z: number; on?: Furniture; style?: InteriorStyle }>(l: T, room: RoomInterior): T => (l.on ? { ...l, z: room.floorZ + standingHeights(l.on, l.style ?? opts.style).surface } : l);
   if (opts.furnished) {
     // Pictures: each its own abstract print, stretched over its frame.
     let n = 0;
@@ -177,7 +199,7 @@ export function buildInteriorScene(
       add(merged(curtains.map(curtain), std({ color: modelFurnitureColour(style, "curtain"), roughness: 0.95, side: THREE.DoubleSide })));
     }
 
-    const lamps = rooms.flatMap((r) => r.lamps);
+    const lamps = rooms.flatMap((r) => r.lamps.filter((l) => !l.own).map((l) => rested(l, r)));
     const glow = std({ color: "#f3e8d6", emissive: WHITE_GLOW, emissiveIntensity: 0.75, roughness: 0.9, side: THREE.DoubleSide });
     add(merged(lamps.map((l) => at(lathe([[0.075, 0.36], [0.115, 0.2]]), l.at, l.z)), glow, false));
     const ceramic = std({ color: "#d9d0c2", roughness: 0.45 });
@@ -185,7 +207,7 @@ export function buildInteriorScene(
       merged(
         [
           ...lamps.map((l) => at(lathe([[0, 0], [0.055, 0], [0.075, 0.04], [0.07, 0.1], [0.025, 0.16], [0.012, 0.18], [0.012, 0.3]]), l.at, l.z)),
-          ...rooms.flatMap((r) => r.vases).map((v) => at(lathe([[0, 0], [0.05, 0], [0.085, 0.05], [0.09, 0.1], [0.055, 0.17], [0.035, 0.2], [0.042, 0.23], [0.036, 0.23], [0.03, 0.2]]), v.at, v.z)),
+          ...rooms.flatMap((r) => r.vases.map((v) => rested(v, r))).map((v) => at(lathe([[0, 0], [0.05, 0], [0.085, 0.05], [0.09, 0.1], [0.055, 0.17], [0.035, 0.2], [0.042, 0.23], [0.036, 0.23], [0.03, 0.2]]), v.at, v.z)),
         ],
         ceramic,
       ),
@@ -193,16 +215,15 @@ export function buildInteriorScene(
   }
 
   // Overhead: white ceilings, and the lights on them.
-  const lid = ceilings.map(({ rect: r, z }) => {
-    const g = new THREE.PlaneGeometry(r.maxX - r.minX, r.maxY - r.minY);
-    return g.rotateX(Math.PI / 2).translate((r.minX + r.maxX) / 2, z - 0.002, -(r.minY + r.maxY) / 2);
-  });
+  const lidAt = ({ rect: r, shape }: Plate, z: number) =>
+    shape ? soffit(shape, z) : new THREE.PlaneGeometry(r.maxX - r.minX, r.maxY - r.minY).rotateX(Math.PI / 2).translate((r.minX + r.maxX) / 2, z, -(r.minY + r.maxY) / 2);
+  const lid = ceilings.map((c) => lidAt(c, c.z - 0.002));
   // Both sides cast, so the sun only comes in by the windows.
   add(merged(lid, std({ color: "#f6f4ef", roughness: 0.96, shadowSide: THREE.DoubleSide })), overhead);
   // A second lid, unseen, a little higher: so close under the first, the shadow map would let a line of sun in along the walls.
-  const blind = merged(ceilings.map(({ rect: r, z }) => new THREE.PlaneGeometry(r.maxX - r.minX, r.maxY - r.minY).rotateX(Math.PI / 2).translate((r.minX + r.maxX) / 2, z + 0.15, -(r.minY + r.maxY) / 2)), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, transparent: true, shadowSide: THREE.DoubleSide }));
+  const blind = merged(ceilings.map((c) => lidAt(c, c.z + 0.15)), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, transparent: true, shadowSide: THREE.DoubleSide }));
   add(blind, overhead);
-  const lights = rooms.flatMap((r) => r.lights);
+  const lights = rooms.flatMap((r) => r.lights.filter((l) => !l.own));
   const lit = std({ color: "#fff6e6", emissive: WHITE_GLOW, emissiveIntensity: 1.1, roughness: 0.6 });
   add(merged(lights.filter((l) => l.kind === "downlight").map((l) => at(new THREE.CylinderGeometry(0.036, 0.036, 0.004, 20), l.at, l.z - 0.006)), lit, false), overhead);
   add(merged(lights.filter((l) => l.kind === "downlight").map((l) => at(new THREE.TorusGeometry(0.043, 0.007, 8, 24).rotateX(Math.PI / 2), l.at, l.z - 0.004)), std(TONES.trim), false), overhead);

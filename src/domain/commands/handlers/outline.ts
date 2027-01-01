@@ -1,7 +1,7 @@
 import { deriveLevelGeometry } from "../../geometry/derive";
 import { analyzeEnvelope } from "../../geometry/envelope";
 import { EPS, roundToPrecision } from "../../geometry/numeric";
-import { checkOutlineRing, normalizeRing, outsideToAxis, SIDE_NORMAL } from "../../geometry/outline";
+import { checkOutlineRing, edgeNormal, normalizeRing, outlineEdges, outsideToAxis, SIDE_NORMAL } from "../../geometry/outline";
 import type { Ring } from "../../geometry/polygons";
 import { pointsEqual, rectFromPoints, roundPoint } from "../../geometry/vector";
 import { axialParam, pointAtParam, pointInAxisInterior, pointOnAxis, wallAxis } from "../../geometry/walls";
@@ -61,11 +61,11 @@ export function outlineLevel(previous: Level | null, axisRing: Ring, thickness: 
 export function createOutline(previous: Level | null, cmd: CreateOutline, ids: IdSource, opts: { asDrawn?: boolean } = {}): Level {
   const thickness = requireLength(cmd.externalThickness, "External wall thickness", LIMITS.minWallThickness, LIMITS.maxWallThickness);
   const height = requireLength(cmd.wallHeight, "Wall height", 1, LIMITS.maxWallHeight);
-  if (!Array.isArray(cmd.outline) || cmd.outline.length < 4) fail("envelope-invalid", "The house outline needs at least four corners.");
+  if (!Array.isArray(cmd.outline) || cmd.outline.length < 3) fail("envelope-invalid", "The house outline needs at least three corners.");
   if (cmd.outline.length > LIMITS.maxOutlineEdges * 4) fail("envelope-invalid", `The house outline can have at most ${LIMITS.maxOutlineEdges} walls.`);
   const points = cmd.outline.map((p, i) => ({ x: requireFinite(p?.x, `Corner ${i + 1} x`), y: requireFinite(p?.y, `Corner ${i + 1} y`) }));
   const outside = normalizeRing(points);
-  if (outside.length < 4) fail("envelope-invalid", "The house outline needs at least four corners.");
+  if (outside.length < 3) fail("envelope-invalid", "The house outline needs at least three corners.");
   const box = rectFromPoints(outside);
   if (box.maxX - box.minX > LIMITS.maxHouseSize + 1e-9) fail("invalid-value", `House width must be at most ${LIMITS.maxHouseSize} m.`);
   if (box.maxY - box.minY > LIMITS.maxHouseSize + 1e-9) fail("invalid-value", `House depth must be at most ${LIMITS.maxHouseSize} m.`);
@@ -97,7 +97,7 @@ export function moveOutlineEdge(level: Level, cmd: MoveOutlineEdge, ids: IdSourc
   const outward = roundToPrecision(requireFinite(cmd.outward, "Move distance"));
   if (Math.abs(outward) <= EPS) return level;
   const from = roundToPrecision(cmd.from ?? 0);
-  const to = roundToPrecision(cmd.to ?? len);
+  const to = cmd.to === undefined ? len : roundToPrecision(cmd.to);
   const step = LIMITS.minOutlineStep;
   if (from < -EPS || to > len + EPS || to - from < step - EPS) fail("invalid-value", `Choose a stretch of wall at least ${step * 1000} mm long.`, [wall.id]);
   if ((from > EPS && from < step - EPS) || (to < len - EPS && to > len - step + EPS)) {
@@ -105,6 +105,13 @@ export function moveOutlineEdge(level: Level, cmd: MoveOutlineEdge, ids: IdSourc
   }
   const atStart = from <= EPS;
   const atEnd = to >= len - EPS;
+  const n = env.info.edges.length;
+  const lines = outlineEdges(env.info.axisRing);
+  const beside = (atStart && lines[(index - 1 + n) % n].oblique) || (atEnd && lines[(index + 1) % n].oblique);
+  if (lines[index].oblique || beside) {
+    if (!atStart || !atEnd) fail("invalid-value", "A wall at an angle, or next to one, moves as a whole.", [wall.id]);
+    return slideEdge(level, env.info.axisRing, index, outward, ids);
+  }
 
   const geometry = deriveLevelGeometry(level);
   const axis = geometry.axes.get(wall.id)!;
@@ -220,6 +227,61 @@ export function moveOutlineEdge(level: Level, cmd: MoveOutlineEdge, ids: IdSourc
   ];
   next = { ...next, openings, furniture: furnitureFollowing(level, moves) };
   return normalizeOutline(next);
+}
+
+/**
+ * Moves an outline wall out (or in) square to itself where it or a wall
+ * beside it is at an angle. The walls beside it keep their directions and
+ * get longer or shorter to meet it, and internal walls ending on it reach or
+ * draw back to it along their own lines. Doors and windows keep their place.
+ */
+function slideEdge(level: Level, ring: Ring, index: number, outward: number, ids: IdSource): Level {
+  const n = ring.length;
+  const edges = outlineEdges(ring);
+  const edge = edges[index];
+  const wall = level.walls[level.envelope.wallIds[index]];
+  const out = edgeNormal(edge);
+  /** `p` moved along `dir` onto the wall's new line. */
+  const slid = (p: Point2, dir: Point2): Point2 => {
+    const across = dir.x * out.x + dir.y * out.y;
+    if (Math.abs(across) < 0.1) fail("move-blocked", "The walls beside this one run too close to its direction to follow it.", [wall.id]);
+    return roundPoint({ x: p.x + (dir.x * outward) / across, y: p.y + (dir.y * outward) / across });
+  };
+  const direction = (e: (typeof edges)[number]) => ({ x: (e.end.x - e.start.x) / e.length, y: (e.end.y - e.start.y) / e.length });
+  const geometry = deriveLevelGeometry(level);
+  const axis = geometry.axes.get(wall.id)!;
+  const vertices: Level["vertices"] = { ...level.vertices };
+  const walls: Level["walls"] = { ...level.walls };
+  vertices[wall.startVertexId] = slid(edge.start, direction(edges[(index - 1 + n) % n]));
+  vertices[wall.endVertexId] = slid(edge.end, direction(edges[(index + 1) % n]));
+  for (const w of Object.values(level.walls)) {
+    const a = geometry.axes.get(w.id);
+    if (w.role !== "internal" || !a) continue;
+    for (const end of ["startVertexId", "endVertexId"] as const) {
+      const p = level.vertices[w[end]];
+      if (pointInAxisInterior(axis, p)) vertices[w[end]] = slid(p, a.dir);
+      else if (w[end] === wall.startVertexId || w[end] === wall.endVertexId) {
+        // It ended on the corner itself: it stays on the wall beside, where that still passes, or follows this one along its own line.
+        const [corner, far] = w[end] === wall.startVertexId ? [vertices[w[end]], edges[(index - 1 + n) % n].start] : [vertices[w[end]], edges[(index + 1) % n].end];
+        // Running on in line with the wall beside, it keeps its end on the corner.
+        if (Math.abs((corner.x - p.x) * a.dir.y - (corner.y - p.y) * a.dir.x) < 1e-6) continue;
+        const stays = Math.hypot(corner.x - far.x, corner.y - far.y) > Math.hypot(p.x - far.x, p.y - far.y);
+        if (!stays && Math.abs(a.dir.x * out.x + a.dir.y * out.y) < 0.1) fail("move-blocked", `${describeEntity(level, w.id)} runs on from this wall, so it can't move that way. Move or remove that one first.`, [wall.id, w.id]);
+        const id = ids.next("v");
+        vertices[id] = stays ? p : slid(p, a.dir);
+        walls[w.id] = { ...walls[w.id], [end]: id };
+      }
+    }
+  }
+  const next: Level = { ...level, vertices, walls };
+  for (const w of Object.values(level.walls)) {
+    const after = wallAxis(next, walls[w.id]);
+    const before = geometry.axes.get(w.id)!;
+    if (!after || before.dir.x * after.dir.x + before.dir.y * after.dir.y <= 0 || after.length < LIMITS.minWallLength - EPS) {
+      fail("move-collapses-wall", `Moving this far would collapse ${describeEntity(level, w.id)}.`, [wall.id, w.id]);
+    }
+  }
+  return normalizeOutline(compensateOpenings(level, next));
 }
 
 /**

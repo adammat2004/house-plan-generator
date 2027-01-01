@@ -5,15 +5,15 @@ import { useRouter } from "next/navigation";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { AgentPhoto } from "@/domain/agent/request";
 import { PROMPT_MAX_LENGTH } from "@/domain/brief/fromPrompt";
-import { EXTERIOR_PRESET_IDS, EXTERIOR_PRESETS, takesWallColour, type ExteriorPresetId } from "@/domain/project/exterior";
+import { EXTERIOR_PRESET_GROUPS, EXTERIOR_PRESETS } from "@/domain/project/exterior";
 import { CloseIcon } from "@/components/ui/icons";
-import { DOOR_COLOUR, EXTERIOR, FRAMES, ROOF, WALL_COLOUR } from "@/editor/rendering/three/exteriorPalette";
+import { StyleArt } from "@/editor/components/present/StyleArt";
 import { SegmentedControl } from "@/components/ui/controls";
 import { HOUSE_SIZES, type OutsideStart } from "../drafts";
 import { editorHref, startDesigning } from "../library";
 import { preparePhoto } from "../photo";
 import { createHouseFromHome, type HomeStart } from "../startHouse";
-import { newProjectHref, showHomeNotice } from "../ui";
+import { drawHref, newProjectHref, showHomeNotice } from "../ui";
 
 /** Starts a house and opens it on the Exterior tab; `busy` names what's being started, so only that control shows it. */
 function useStartHouse() {
@@ -48,7 +48,7 @@ function useStartHouse() {
 
 /**
  * Home's hero, over the house at dusk: one box to describe a house in, and
- * under it the four ways to start. "Build it" makes the house and opens it on
+ * under it the five ways to start. "Build it" makes the house and opens it on
  * the outside, with the words sent to the chat; a photo goes with them.
  */
 export function HomeHero() {
@@ -144,9 +144,13 @@ export function HomeHero() {
           <strong>Just the outside</strong>
           <span>Pick a shape and a style</span>
         </a>
+        <Link className="start-way" href={drawHref()} data-testid="start-draw">
+          <strong>Draw your house</strong>
+          <span>Any shape, then pick its rooms</span>
+        </Link>
         <button type="button" className="start-way" onClick={() => void open("rooms")} disabled={!!busy} aria-busy={busy === "rooms"} data-testid="start-rooms">
           <strong>Start from the rooms</strong>
-          <span>Draw the floor plan first</span>
+          <span>Count them, then pick a layout</span>
         </button>
       </div>
     </section>
@@ -162,9 +166,6 @@ export function OtherStarts() {
       <button type="button" className="link-button" onClick={() => void open("map")} disabled={!!busy} data-testid="home-site">
         I have a site
       </button>
-      <Link href={newProjectHref("scratch")} data-testid="start-scratch">
-        Draw it yourself
-      </Link>
       <Link href={newProjectHref("dimensions")} data-testid="start-dimensions">
         Enter your house&rsquo;s size
       </Link>
@@ -208,10 +209,14 @@ export function StyleRow() {
         testIdPrefix="start-storeys"
       />
     </div>
-    <div className="style-grid" data-testid="style-row">
-      {EXTERIOR_PRESET_IDS.map((id) => (
+    <div className="style-groups" data-testid="style-row">
+    {EXTERIOR_PRESET_GROUPS.map((group) => (
+    <section key={group.label} aria-label={group.label}>
+    <h3 className="style-group-name">{group.label}</h3>
+    <div className="style-grid">
+      {group.ids.map((id) => (
         <button key={id} type="button" className="home-card style-card" disabled={!!busy} aria-busy={busy === id} onClick={() => void start(id, { preset: id, outside })} data-testid={`home-style-${id}`}>
-          <StyleArt id={id} />
+          <StyleArt id={id} className="style-art" />
           <span className="style-card-body">
             <span className="card-title">{busy === id ? "Setting up…" : EXTERIOR_PRESETS[id].label}</span>
             <span className="card-meta">{EXTERIOR_PRESETS[id].blurb}</span>
@@ -219,49 +224,9 @@ export function StyleRow() {
         </button>
       ))}
     </div>
+    </section>
+    ))}
+    </div>
     </>
-  );
-}
-
-/** A front view of the house a style makes, in the 3D scene's own colours. */
-function StyleArt({ id }: { id: ExteriorPresetId }) {
-  const { look } = EXTERIOR_PRESETS[id];
-  const wall = look.wallColour && takesWallColour(look.exterior) ? WALL_COLOUR[look.wallColour] : EXTERIOR[look.exterior];
-  const roof = ROOF[look.roof];
-  const frame = FRAMES[look.frames];
-  const door = DOOR_COLOUR[look.doorColour];
-  const x = 44;
-  const w = 112;
-  const eaves = 56;
-  const rise = look.roofForm === "flat" ? 0 : Math.min(40, Math.tan((look.roofPitch * Math.PI) / 180) * (w / 2 + 6) * 0.7);
-  return (
-    <svg viewBox="0 0 200 116" className="style-art" aria-hidden>
-      <rect width="200" height="116" fill="#7a4a78" />
-      <circle cx="22" cy="80" r="18" fill="#3f5257" />
-      <circle cx="182" cy="76" r="20" fill="#2c3a43" />
-      <rect y="98" width="200" height="18" fill="#3f4a50" />
-      <polygon points="92,98 108,98 116,116 84,116" fill="#6a6072" />
-      {look.roofForm === "flat" && <rect x={x - 4} y={eaves - 6} width={w + 8} height="7" fill={roof} />}
-      {look.roofForm === "gabled" && <polygon points={`${x - 7},${eaves + 1} 100,${eaves - rise} ${x + w + 7},${eaves + 1}`} fill={roof} />}
-      {look.roofForm === "hipped" && <polygon points={`${x - 7},${eaves + 1} ${x + 26},${eaves - rise} ${x + w - 26},${eaves - rise} ${x + w + 7},${eaves + 1}`} fill={roof} />}
-      <rect x={x} y={eaves} width={w} height={98 - eaves} fill={wall} />
-      {look.exterior === "brick" && (
-        <g stroke="#7f4634" strokeWidth="0.6" opacity="0.5">
-          {[62, 68, 74, 80, 86, 92].map((y) => (
-            <line key={y} x1={x} y1={y} x2={x + w} y2={y} />
-          ))}
-        </g>
-      )}
-      {look.exterior === "timber" && (
-        <g stroke="#5e4630" strokeWidth="0.8" opacity="0.6">
-          {Array.from({ length: 13 }, (_, i) => (
-            <line key={i} x1={x + 4 + i * 8.6} y1={eaves} x2={x + 4 + i * 8.6} y2={98} />
-          ))}
-        </g>
-      )}
-      <rect x={x + 12} y="66" width="24" height="18" fill="#ffd694" stroke={frame} strokeWidth="2.5" />
-      <rect x={x + w - 36} y="66" width="24" height="18" fill="#ffd694" stroke={frame} strokeWidth="2.5" />
-      <rect x="93" y="70" width="14" height="28" fill={door} />
-    </svg>
   );
 }

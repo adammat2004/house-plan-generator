@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { targetAreaFit } from "../design/program";
-import { picksFromCounts } from "./rooms";
+import { cleanPicks, picksFromCounts, pickedSuites, type RoomPick, type RoomPicks } from "./rooms";
 import { BRIEF_LIMITS, BRIEF_SPACES, DEFAULT_BRIEF, HOUSE_SHAPES, normaliseBrief, PREFERENCE_IDS, ROOM_SIZES, SIZED_ROOMS, withPicks, type BriefSpace, type HouseBrief, type HouseShape, type PreferenceId } from "./schema";
 
 /**
@@ -14,12 +14,21 @@ export const PROMPT_MAX_LENGTH = 1000;
 export const promptRequestSchema = z.object({ text: z.string().trim().min(3).max(PROMPT_MAX_LENGTH) });
 export type PromptRequest = z.infer<typeof promptRequestSchema>;
 
+/** Rooms beyond the usual ones that a description can ask for. */
+export const EXTRA_ROOMS = ["dressing_room", "pantry", "library", "playroom", "gym", "pool", "spa", "cinema", "games_room", "wine_cellar"] as const satisfies readonly RoomPick[];
+
 export const promptReplySchema = z.object({
   /** One or two plain sentences on what was understood. */
   reply: z.string(),
   bedrooms: z.number().int().nullable(),
   bathrooms: z.number().int().nullable(),
   spaces: z.array(z.enum(BRIEF_SPACES)),
+  /** Rooms such as a gym, an indoor pool or a library, with how many. */
+  extraRooms: z.array(z.object({ room: z.enum(EXTRA_ROOMS), count: z.number().int() })).optional(),
+  /** Bathrooms that open off a bedroom, when said. */
+  ensuites: z.number().int().nullable().optional(),
+  /** Whether it has a basement, which is where the pool, gym, cinema and the like then go. */
+  basement: z.boolean().nullable().optional(),
   /** Cars the garage takes; null without a garage, or when not said. */
   garageCars: z.number().int().nullable(),
   preferences: z.array(z.enum(PREFERENCE_IDS)),
@@ -55,10 +64,10 @@ export function briefFromPromptReply(reply: PromptReply): PromptBrief {
   if (cars > 2) notes.push(`A garage here takes two cars at most, so that's what it has, not ${cars}.`);
   const preferences = reply.preferences;
   const roomSizes = Object.fromEntries(SIZED_ROOMS.flatMap((g) => (reply.roomSizes[g] ? [[g, reply.roomSizes[g]]] : [])));
-  let storeys: 1 | 2 | undefined;
+  let storeys: 1 | 2 | 3 | undefined;
   if (reply.storeys !== null) {
-    if (reply.storeys >= 3) notes.push("Three or more storeys can't be planned yet; the brief is for two.");
-    storeys = reply.storeys >= 2 ? 2 : 1;
+    if (reply.storeys > 3) notes.push("More than three storeys can't be planned yet; the brief is for three.");
+    storeys = reply.storeys >= 3 ? 3 : reply.storeys === 2 ? 2 : 1;
   }
   let targetArea: number | undefined;
   if (reply.targetArea !== null) {
@@ -66,7 +75,7 @@ export function briefFromPromptReply(reply: PromptReply): PromptBrief {
     if (rounded >= BRIEF_LIMITS.minTargetArea && rounded <= BRIEF_LIMITS.maxTargetArea) targetArea = rounded;
     else notes.push(`A target of ${rounded} m² isn't something the planner can size a house to (${BRIEF_LIMITS.minTargetArea} to ${BRIEF_LIMITS.maxTargetArea} m²), so it was left out.`);
   }
-  const brief = briefFromFields({ bedrooms, bathrooms, spaces, ...(cars > 1 ? { doubleGarage: true } : {}), preferences, roomSizes, houseShape: reply.houseShape ?? "any", storeys, targetArea });
+  const brief = briefFromFields({ bedrooms, bathrooms, spaces, ...(cars > 1 ? { doubleGarage: true } : {}), preferences, roomSizes, houseShape: reply.houseShape ?? "any", storeys, targetArea, ...(reply.extraRooms?.length ? { extras: Object.fromEntries(reply.extraRooms.map((r) => [r.room, r.count])) } : {}), ...(reply.ensuites ? { ensuites: reply.ensuites } : {}), ...(reply.basement ? { basement: true } : {}) });
   const fit = targetAreaFit(brief);
   if (fit && !fit.met) notes.push(fit.message);
   return { brief, reply: reply.reply, notes };
@@ -82,8 +91,13 @@ export interface BriefFields {
   preferences: readonly PreferenceId[];
   roomSizes?: HouseBrief["roomSizes"];
   houseShape: HouseShape;
-  storeys?: 1 | 2;
+  storeys?: 1 | 2 | 3;
   targetArea?: number;
+  /** Rooms beyond the usual ones: a gym, a pool, a library. */
+  extras?: RoomPicks;
+  /** Bedrooms with a bathroom of their own; one, or all of them in a big house with the bathrooms for it, when absent. */
+  ensuites?: number;
+  basement?: boolean;
 }
 
 /** The rooms-first brief for those fields: rooms picked to match the counts, an office added for a home-office preference. */
@@ -100,13 +114,23 @@ export function briefFromFields(f: BriefFields): HouseBrief {
     houseShape: f.houseShape,
     ...(f.storeys ? { storeys: f.storeys } : {}),
     ...(f.targetArea ? { targetArea: f.targetArea } : {}),
+    ...(f.basement ? { basement: true } : {}),
   };
   const picks = picksFromCounts(f.bedrooms, f.bathrooms, spaces, wantsOpenPlan);
+  const suites = pickedSuites(picks);
+  const ensuites = Math.min(f.ensuites ?? (f.bedrooms >= 5 && f.bathrooms >= f.bedrooms ? f.bedrooms : 0), suites, f.bathrooms);
+  if (ensuites > 1) {
+    const rest = f.bathrooms - ensuites;
+    // Bedrooms without an ensuite need a bathroom first; a WC downstairs otherwise.
+    const wc = rest > 1 || (rest === 1 && ensuites >= f.bedrooms) ? 1 : 0;
+    Object.assign(picks, { ensuite: ensuites, wc, family_bathroom: rest - wc });
+  }
+  for (const id of EXTRA_ROOMS) if (f.extras?.[id]) picks[id] = f.extras[id];
   if (f.doubleGarage && picks.garage) {
     delete picks.garage;
     picks.double_garage = 1;
   }
-  return normaliseBrief(withPicks(base, picks));
+  return normaliseBrief(withPicks(base, cleanPicks(picks)));
 }
 
 /** The fields a brief holds, for showing and editing. */
@@ -121,5 +145,8 @@ export function fieldsOfBrief(brief: HouseBrief): BriefFields {
     houseShape: brief.houseShape ?? "rectangle",
     ...(brief.storeys ? { storeys: brief.storeys } : {}),
     ...(brief.targetArea ? { targetArea: brief.targetArea } : {}),
+    ...(EXTRA_ROOMS.some((id) => brief.rooms?.[id]) ? { extras: Object.fromEntries(EXTRA_ROOMS.flatMap((id) => (brief.rooms?.[id] ? [[id, brief.rooms[id]]] : []))) } : {}),
+    ...((brief.rooms?.ensuite ?? 0) > 1 ? { ensuites: brief.rooms!.ensuite } : {}),
+    ...(brief.basement ? { basement: true } : {}),
   };
 }

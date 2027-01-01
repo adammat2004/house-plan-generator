@@ -168,9 +168,10 @@
   padding: var(--space-2);
 }
 
+/* Stacked as the house is: the top floor first, the basement last. */
 .floor-rows {
   display: flex;
-  flex-direction: column;
+  flex-direction: column-reverse;
   gap: 2px;
 }
 
@@ -228,6 +229,34 @@
 .floor-add[aria-disabled="true"] {
   color: var(--ink-disabled);
   cursor: default;
+}
+
+.floor-card:has(.basement-picker) {
+  z-index: calc(var(--z-chrome) + 1);
+}
+
+/* Beside the card, not in it: grown taller, the card would run up under the tools. */
+.basement-picker {
+  position: absolute;
+  bottom: 0;
+  left: calc(100% + var(--space-2));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 300px;
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-3);
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+
+.basement-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
 }
 
 .floor-stairs {
@@ -2574,6 +2603,11 @@
   box-shadow: var(--shadow-3);
 }
 
+/* What's picked is named over the box to ask in, which makes the bar a line taller. */
+.is-exterior:has(.outside-dock [data-testid="chat-focus"]) .side-panel {
+  max-height: calc(100% - 88px - 292px);
+}
+
 .outside-tree ul,
 .interior-panel ul {
   margin: 0;
@@ -3241,6 +3275,132 @@
   padding: 0;
 }
 
+/* The house on its plot, from above: the street along the foot. */
+.plot-settings .field-label {
+  display: flex;
+  justify-content: space-between;
+}
+
+.plot-map {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+  touch-action: none;
+  user-select: none;
+}
+
+.plot-ground {
+  fill: var(--surface-3);
+}
+
+.plot-street {
+  fill: var(--surface);
+}
+
+.plot-map text {
+  font-family: var(--font-display);
+  font-weight: 600;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.plot-street-name,
+.plot-garden-name {
+  fill: var(--ink-2);
+}
+
+.plot-size {
+  fill: var(--ink);
+}
+
+.plot-thing {
+  fill: var(--line-strong);
+  pointer-events: none;
+}
+
+.plot-thing.is-paving {
+  opacity: 0.5;
+}
+
+.plot-house {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+  stroke-linejoin: round;
+  cursor: move;
+}
+
+.plot-front {
+  fill: var(--accent-ink);
+}
+
+.plot-line {
+  stroke: var(--ink-3);
+}
+
+.plot-grab {
+  fill: transparent;
+  stroke: transparent;
+}
+
+circle.plot-grab {
+  cursor: grab;
+}
+
+.plot-edge.is-upright {
+  cursor: ew-resize;
+}
+
+.plot-edge.is-level {
+  cursor: ns-resize;
+}
+
+.plot-edge:hover .plot-line {
+  stroke: var(--accent);
+}
+
+.plot-knob {
+  fill: var(--surface);
+  stroke: var(--ink-2);
+}
+
+.plot-arm {
+  stroke: var(--accent);
+  pointer-events: none;
+}
+
+.plot-turner {
+  fill: var(--accent);
+  stroke: var(--surface);
+  pointer-events: none;
+}
+
+.plot-turn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.plot-turn input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+
+.plot-gaps {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+
+.plot-problem {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  font-size: var(--fs-small);
+}
+
 /* The bar under the house: everything that can be added, then the box to ask in. */
 .outside-dock {
   bottom: var(--space-5);
@@ -3280,6 +3440,16 @@
 .dock-composer {
   flex: 1;
   min-width: 0;
+}
+
+/* As wide with four tiles as with ten, so it doesn't jump about between groups. */
+.dock-parts {
+  min-width: min(720px, 100%);
+}
+
+/* What can be added, a kind at a time, so there are never more than ten tiles. */
+.dock-groups {
+  align-self: flex-start;
 }
 
 .add-tiles {
@@ -3339,8 +3509,16 @@
 }
 
 .outside-art .art-line {
+  fill: none;
   stroke: var(--surface);
   stroke-width: 1.5;
+}
+
+.outside-art .art-stroke {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 2.5;
+  stroke-linecap: round;
 }
 
 /* Picked up, the tile is apricot, so its house goes dark. */

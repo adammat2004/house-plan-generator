@@ -1,5 +1,8 @@
 "use client";
 
+import { outlineToText } from "@/domain/project/fromOutline";
+import type { Point2 } from "@/domain/plan/types";
+
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 
@@ -16,8 +19,11 @@ export function useHomeUi<T>(selector: (state: HomeUiState) => T): T {
 }
 
 /** The new-project page, optionally with a starting method chosen. */
-export const newProjectHref = (method?: "rooms" | "scratch" | "dimensions" | "import") => (method ? `/new?method=${method}` : "/new");
+export const newProjectHref = (method?: "rooms" | "dimensions" | "import") => (method ? `/new?method=${method}` : "/new");
 export const showHomeNotice = (tone: "error" | "info", message: string) => homeUi.setState({ notice: { tone, message } });
+
+/** Where a house is drawn by hand and its rooms are chosen, starting from an outline when there is one. */
+export const drawHref = (outline?: readonly Point2[]) => (outline ? `/draw?outline=${outlineToText(outline)}` : "/draw");
 
 /** Relative "Edited 2 hours ago" wording. */
 export function editedAgo(iso: string, nowMs = Date.now()): string {

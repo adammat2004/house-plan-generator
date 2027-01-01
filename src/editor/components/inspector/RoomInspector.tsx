@@ -43,7 +43,6 @@ import { design, editor, useDocumentState, useProjectState, useSessionState } fr
 import type { InspectorTab } from "../../state/stores";
 import { RoomPhotoButton } from "../assistant/RoomPhotoButton";
 import { FurnitureArt } from "../furniture/FurnitureArt";
-import { StyleNote } from "../furniture/FurnishInStyleDialog";
 import { AiOptions, QuickActions } from "./RoomOptions";
 import { pickFurniture } from "../shell/tools";
 import { InspectorFrame, MoreSettings, run, Section } from "./frame";
@@ -326,7 +325,6 @@ function StyleAndFinishes({ roomId, room }: { roomId: string; room: Room }) {
   const houseStyle = useProjectState((s) => s.appearance?.interiorStyle) ?? DEFAULT_INTERIOR_STYLE;
   const floor = room.floorMaterial ?? null;
   const paint = room.wallColour ?? null;
-  const shown = room.interiorStyle ?? houseStyle;
   return (
     <Section title="Style and finishes">
       {!room.locked && <RoomPhotoButton roomName={room.name} />}
@@ -344,7 +342,6 @@ function StyleAndFinishes({ roomId, room }: { roomId: string; room: Room }) {
         testId="room-style-override"
         onChange={(v: string) => run({ type: "updateRoom", roomId, changes: { interiorStyle: v === NOT_SET ? null : (v as InteriorStyle) } })}
       />
-      <StyleNote style={shown} />
       <span className="field-label" id={`paint-${roomId}`}>
         Wall paint
       </span>

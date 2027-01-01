@@ -7,17 +7,18 @@ import { groundLevel, levelOf } from "@/domain/plan/levels";
 import type { Id, PlanDocument, RoomType } from "@/domain/plan/types";
 import type { ExtensionChanges } from "@/domain/commands";
 import { extensionById, extensionParts, extensionReach, extensionSetback, openWingsOf, type ExtensionParts } from "@/domain/exterior/extensions";
-import { ELEMENT_LIMITS, EXTENSION_LIMITS } from "@/domain/exterior/catalog";
+import { ELEMENT_LIMITS, EXTENSION_LIMITS, inRoof } from "@/domain/exterior/catalog";
 import type { Ground as GardenItem, ElementKind, GroundKind, Level, NewGround, Opening } from "@/domain/plan/types";
-import { effectiveRoofPitch } from "@/domain/project/exterior";
+import { roofOptions } from "@/domain/project/exterior";
 import type { Appearance } from "@/domain/project/schema";
 import { COLOR } from "@/design/tokens";
 import { buildBuildingModel } from "./buildingModel";
 import { alongWall, facePoint, isOpeningKind, nearestWall, offsetFor, OPENING_SIZE, outsideAxes, outwardOf, STEP, wallAngle, type OpeningSize, type PartKind, type Spot } from "./elementPlacement";
 import { extensionFrame, extensionPoint, handledExtension, houseAxes, movedTo, nearEdge, newExtensionWidth, resized, type Grip, type Handled, type Travel } from "./extensionDrag";
-import { groundMoved, groundResized, handledGround, newGroundAt } from "./groundDrag";
-import { groundOver, groundRect } from "@/domain/exterior/grounds";
-import { GARAGE_WALLS, GROUND_KINDS } from "@/domain/exterior/catalog";
+import { groundHeight, groundMoved, groundResized, handledGround, newGroundAt } from "./groundDrag";
+import { groundOver, groundRect, wholeRect } from "@/domain/exterior/grounds";
+import { GROUND_KINDS, GROUND_LAYER } from "@/domain/exterior/catalog";
+import { streetward } from "@/domain/exterior/plotLay";
 import type { GroundChanges } from "@/domain/commands";
 import { buildInteriors, roomAround, type RoomInterior } from "./interiorModel";
 import { clearGlass, InteriorLook, lightGarden, sealWalls } from "./interiorLook";
@@ -378,7 +379,7 @@ export class HouseViewer {
     this.stale.push(old);
     // With nothing being drawn they mustn't pile up.
     while (this.stale.length > 3) clearGroup(this.stale.shift()!, this.textures);
-    const options = { ...state.display, roofForm: state.appearance.roofForm, roofPitch: effectiveRoofPitch(state.appearance), ...(state.appearance.gableFacing ? { gableFacing: state.appearance.gableFacing } : {}), upTo: state.upTo };
+    const options = { ...state.display, ...roofOptions(state.appearance), upTo: state.upTo };
     let model: ReturnType<typeof buildBuildingModel>;
     try {
       model = buildBuildingModel(state.plan, options);
@@ -531,7 +532,8 @@ export class HouseViewer {
   private roofTopOf(id: Id): number {
     const boxes = (this.model?.boxes ?? []).filter((b) => b.section?.id === id || b.groundId === id).map((b) => b.z0 + b.height);
     const roofs = [...(this.model?.roofs ?? []).filter((p) => p.section?.id === id), ...(this.model?.elementRoofs ?? []).filter((p) => p.groundId === id)];
-    return Math.max(0, roofs.length ? roofTop(roofs) : 0, ...boxes);
+    const thing = this.model?.things?.find((g) => g.id === id);
+    return Math.max(0, roofs.length ? roofTop(roofs) : 0, ...boxes, thing ? groundHeight(thing) : 0);
   }
 
   /** The highest the roof gets over a rectangle, near enough for an outline round it. */
@@ -565,10 +567,10 @@ export class HouseViewer {
   // ── Cameras ──────────────────────────────────────────────────────────
   private frame() {
     const o = { ...(this.model?.outside ?? { minX: -5, minY: -5, maxX: 5, maxY: 5 }) };
-    // A garage standing apart is part of the picture.
+    // A garage or garden room standing apart is part of the picture, and so is a pool.
     for (const g of Object.values(this.state?.plan.levels[0].grounds ?? {})) {
-      if (g.kind !== "garage") continue;
-      const r = groundRect(g);
+      if (GROUND_LAYER[g.kind] !== "building" && g.kind !== "carport" && g.kind !== "pool") continue;
+      const r = wholeRect(g);
       Object.assign(o, { minX: Math.min(o.minX, r.minX), minY: Math.min(o.minY, r.minY), maxX: Math.max(o.maxX, r.maxX), maxY: Math.max(o.maxY, r.maxY) });
     }
     const c = new THREE.Vector3((o.minX + o.maxX) / 2, 0, -(o.minY + o.maxY) / 2);
@@ -680,6 +682,31 @@ export class HouseViewer {
     const heading = this.glide?.to.clone() ?? new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(target));
     heading.theta += (way * Math.PI) / 2;
     this.glideTo(new THREE.Vector3().setFromSpherical(heading).add(target), target);
+  }
+
+  /** The house has been turned clockwise on its plot: the view goes with the plot, so it's the house that's seen to turn. */
+  spin(degrees: number) {
+    const { c } = this.frame();
+    const by = THREE.MathUtils.degToRad(degrees);
+    this.glide = null;
+    for (const p of [this.camera.position, this.controls.target]) p.sub(c).applyAxisAngle(UP, by).add(c);
+    this.controls.update();
+    this.held.frames = 0;
+  }
+
+  /** Looks down on the whole plot from over the street. */
+  showPlot() {
+    const site = this.model?.site;
+    if (!site) return;
+    const { lay, plot } = site;
+    const [w, h] = [this.container.clientWidth, this.container.clientHeight].map((v) => Math.max(v, 1));
+    const clear = { x: Math.max(w - this.insets.left - this.insets.right, w / 3) / w, y: Math.max(h - this.insets.top - this.insets.bottom, h / 3) / h };
+    const half = Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
+    const across = Math.max(lay.plot.maxX - lay.plot.minX, lay.plot.maxY - lay.plot.minY) / 2 + 3;
+    const away = Math.min(Math.max(across / (half * clear.y), across / (half * this.camera.aspect * clear.x)), 110);
+    const target = new THREE.Vector3((plot.minX + plot.maxX) / 2, 0, -(plot.minY + plot.maxY) / 2);
+    const street = streetward(lay);
+    this.glideTo(new THREE.Vector3(street.x, 1.5, -street.y).normalize().multiplyScalar(away).add(target), target);
   }
 
   /** Whether the view looks at the outside of a wall, near enough to click on it. */
@@ -1154,7 +1181,7 @@ export class HouseViewer {
     if (kind === "extension") return inside && plan ? this.previewExtension(clientX, clientY) : (this.endPreview(), null);
     if (isGround(kind)) return inside && plan ? this.previewGround(kind, clientX, clientY) : (this.endPreview(), null);
     if (isOpeningKind(kind)) return inside && plan ? this.previewOpening(kind, size ?? OPENING_SIZE[kind], clientX, clientY) : (this.endPreview(), null);
-    const level = plan ? (kind === "dormer" ? plan.levels[plan.levels.length - 1] : kind === "balcony" ? this.upperLevelAt(clientX, clientY) : plan.levels[0]) : null;
+    const level = plan ? (inRoof(kind) ? plan.levels[plan.levels.length - 1] : kind === "balcony" ? this.upperLevelAt(clientX, clientY) : plan.levels[0]) : null;
     const width = ELEMENT_LIMITS[kind].width.default;
     const spot = inside && level ? this.spotAt(clientX, clientY, level, kind, width) : null;
     const axis = spot && level ? outsideAxes(level).get(spot.wallId) : undefined;
@@ -1173,7 +1200,9 @@ export class HouseViewer {
           ? [0, ELEMENT_LIMITS.chimney.depth.default, z, wallTop + 1.5]
           : kind === "balcony"
             ? [0, ELEMENT_LIMITS.balcony.depth.default, z - 0.18, z + 1.05]
-            : [-1.6, -0.3, wallTop - 0.2, wallTop + 1.4];
+            : kind === "dormer"
+              ? [-1.6, -0.3, wallTop - 0.2, wallTop + 1.4]
+              : [-0.5 - ELEMENT_LIMITS[kind].depth.default * 0.8, -0.5, wallTop, wallTop + (this.model?.roofs?.length ? 1.6 : 0.6)];
     this.showGhost(axis, spot.offset, width, d0, d1, z0, z1, !!problem);
     return { spot, problem };
   }
@@ -1197,7 +1226,7 @@ export class HouseViewer {
     }
     const problem = this.handlers.check?.({ kind: "addGround", ground }) ?? null;
     const r = groundRect(ground);
-    const height = kind === "garage" ? GARAGE_WALLS : 0.1;
+    const height = Math.max(0.1, groundHeight(ground));
     this.ghost.position.set((r.minX + r.maxX) / 2, height / 2 + 0.02, -(r.minY + r.maxY) / 2);
     this.ghost.rotation.set(0, 0, 0);
     this.ghost.scale.set(r.maxX - r.minX, height, r.maxY - r.minY);

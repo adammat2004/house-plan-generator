@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { floorsListed } from "@/domain/plan/levels";
 import { CATALOGUE, catalogueAppearance, cataloguePlan, type CatalogueEntry, type CataloguePlan } from "@/domain/project/catalogue";
 import { EXTERIOR_STYLE_LABEL } from "@/domain/project/schema";
 import { HOUSE_SHAPE_LABEL } from "@/domain/brief/schema";
@@ -20,7 +21,7 @@ import { PageTitle } from "./pages";
  */
 
 type Beds = "any" | "1" | "2" | "3" | "4";
-type Storeys = "any" | "1" | "2";
+type Storeys = "any" | "1" | "2" | "3";
 type Shape = "any" | CatalogueEntry["shape"];
 
 export function CataloguePage() {
@@ -60,6 +61,7 @@ export function CataloguePage() {
             { value: "any", label: "Any storeys" },
             { value: "1", label: "1" },
             { value: "2", label: "2" },
+            { value: "3", label: "3" },
           ]}
           onChange={setStoreys}
           testIdPrefix="catalogue-storeys"
@@ -136,9 +138,9 @@ function CatalogueCard({ entry }: { entry: CatalogueEntry }) {
     <li ref={ref} className="home-card catalogue-card" data-testid={`catalogue-${entry.id}`}>
       <div className="catalogue-media plan-paper">
         {plan ? (
-          plan.plan.levels.length > 1 ? (
-            <div className="catalogue-floors">
-              {plan.plan.levels.map((l) => (
+          floorsListed(plan.plan).length > 1 ? (
+            <div className={`catalogue-floors${floorsListed(plan.plan).length > 2 ? " is-many" : ""}`}>
+              {floorsListed(plan.plan).map((l) => (
                 <PlanThumbnail key={l.id} level={l} plan={plan.plan} palette="schematic" className="catalogue-plan" pad={0.5} />
               ))}
             </div>
@@ -155,7 +157,7 @@ function CatalogueCard({ entry }: { entry: CatalogueEntry }) {
       <div className="catalogue-body">
         <h2>{entry.name}</h2>
         <p className="catalogue-facts">
-          {entry.bedrooms} bed · {entry.bathrooms} bath · {entry.storeys === 2 ? "2 storeys" : "1 storey"}
+          {entry.bedrooms} bed · {entry.bathrooms} bath · {entry.storeys === 1 ? "1 storey" : `${entry.storeys} storeys`}
           {plan ? ` · ${areaText(plan.area)}` : ""}
         </p>
         <p className="catalogue-desc">{entry.description}</p>

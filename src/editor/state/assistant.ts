@@ -116,7 +116,7 @@ export function createAssistant(
   /** The plot's size and gaps, never the traced boundary: that says where the user lives. */
   const plotNow = () => {
     const site = stores.project.getState().site;
-    return site ? { setbacks: site.setbacks, ...(site.plot ? { plot: site.plot } : {}) } : null;
+    return site ? { setbacks: site.setbacks, ...(site.plot ? { plot: site.plot } : {}), ...(site.place ? { place: site.place } : {}) } : null;
   };
 
   /** What became of a turn's change, when the house doesn't have it: the user undid it, or it was never applied. */

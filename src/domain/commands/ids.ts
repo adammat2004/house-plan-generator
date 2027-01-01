@@ -60,4 +60,4 @@ export function collectIds(level: Level): string[] {
 }
 
 /** Every id in the document: each floor's, in floor order, then the staircases'. */
-export const collectDocumentIds = (doc: PlanDocument): string[] => [...doc.levels.flatMap(collectIds), ...Object.keys(doc.staircases ?? {})];
+export const collectDocumentIds = (doc: PlanDocument): string[] => [...doc.levels.flatMap(collectIds), ...(doc.basement ? collectIds(doc.basement) : []), ...Object.keys(doc.staircases ?? {})];

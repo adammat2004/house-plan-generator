@@ -23,7 +23,20 @@ export const ROOM_PICKS = [
   "utility",
   "garage",
   "double_garage",
+  "dressing_room",
+  "pantry",
+  "library",
+  "playroom",
+  "gym",
+  "pool",
+  "spa",
+  "cinema",
+  "games_room",
+  "wine_cellar",
 ] as const;
+
+/** Rooms a basement can hold; with a basement asked for, these go down there. */
+export const BASEMENT_PICKS = ["pool", "gym", "spa", "cinema", "games_room", "wine_cellar"] as const satisfies readonly RoomPick[];
 
 /** The rooms an open plan takes the place of, a living room aside. */
 export const OPEN_KITCHEN = ["kitchen", "kitchen_dining", "dining_room"] as const;
@@ -31,7 +44,7 @@ export const OPEN_KITCHEN = ["kitchen", "kitchen_dining", "dining_room"] as cons
 export type RoomPick = (typeof ROOM_PICKS)[number];
 export type RoomPicks = Partial<Record<RoomPick, number>>;
 
-export type RoomPickGroup = "bedrooms" | "bathrooms" | "living" | "other";
+export type RoomPickGroup = "bedrooms" | "bathrooms" | "living" | "other" | "leisure";
 
 export interface RoomPickSpec {
   id: RoomPick;
@@ -46,14 +59,15 @@ export const ROOM_PICK_GROUP_LABEL: Record<RoomPickGroup, string> = {
   bathrooms: "Bathrooms",
   living: "Living spaces",
   other: "Other spaces",
+  leisure: "Leisure",
 };
 
 export const ROOM_PICK_SPECS: Record<RoomPick, RoomPickSpec> = {
   master_bedroom: { id: "master_bedroom", label: "Master bedroom", hint: "With ensuite (optional)", group: "bedrooms", max: 1 },
-  double_bedroom: { id: "double_bedroom", label: "Double bedroom", hint: "Standard size", group: "bedrooms", max: 7 },
-  single_bedroom: { id: "single_bedroom", label: "Single bedroom", hint: "Ideal for guests or office", group: "bedrooms", max: 7 },
-  ensuite: { id: "ensuite", label: "Ensuite", hint: "Attached to the master bedroom", group: "bathrooms", max: 1 },
-  family_bathroom: { id: "family_bathroom", label: "Family bathroom", hint: "Full bathroom", group: "bathrooms", max: 4 },
+  double_bedroom: { id: "double_bedroom", label: "Double bedroom", hint: "Standard size", group: "bedrooms", max: 11 },
+  single_bedroom: { id: "single_bedroom", label: "Single bedroom", hint: "Ideal for guests or office", group: "bedrooms", max: 8 },
+  ensuite: { id: "ensuite", label: "Ensuite", hint: "Attached to a bedroom, the master first", group: "bathrooms", max: 10 },
+  family_bathroom: { id: "family_bathroom", label: "Family bathroom", hint: "Full bathroom", group: "bathrooms", max: 5 },
   wc: { id: "wc", label: "WC", hint: "Small toilet room", group: "bathrooms", max: 2 },
   open_plan: { id: "open_plan", label: "Open plan kitchen / dining / living", hint: "Large combined space", group: "living", max: 1 },
   kitchen: { id: "kitchen", label: "Kitchen", hint: "A separate kitchen", group: "living", max: 1 },
@@ -64,9 +78,19 @@ export const ROOM_PICK_SPECS: Record<RoomPick, RoomPickSpec> = {
   utility: { id: "utility", label: "Utility room", hint: "Laundry and storage", group: "other", max: 1 },
   garage: { id: "garage", label: "Garage", hint: "Room for one car", group: "other", max: 1 },
   double_garage: { id: "double_garage", label: "Double garage", hint: "Room for two cars", group: "other", max: 1 },
+  dressing_room: { id: "dressing_room", label: "Dressing room", hint: "Off a bedroom, the master first", group: "bedrooms", max: 4 },
+  pantry: { id: "pantry", label: "Pantry", hint: "Off the kitchen", group: "other", max: 1 },
+  library: { id: "library", label: "Library", hint: "Books and a fireplace", group: "living", max: 1 },
+  playroom: { id: "playroom", label: "Playroom", hint: "Toys and space to run about", group: "living", max: 1 },
+  gym: { id: "gym", label: "Gym", hint: "Machines, weights and mats", group: "leisure", max: 1 },
+  pool: { id: "pool", label: "Swimming pool", hint: "Indoors, with loungers round it", group: "leisure", max: 1 },
+  spa: { id: "spa", label: "Spa", hint: "Sauna, hot tub and shower", group: "leisure", max: 1 },
+  cinema: { id: "cinema", label: "Cinema", hint: "Rows of seats facing a screen", group: "leisure", max: 1 },
+  games_room: { id: "games_room", label: "Games room", hint: "Pool table and a bar", group: "leisure", max: 1 },
+  wine_cellar: { id: "wine_cellar", label: "Wine cellar", hint: "Racks from floor to ceiling", group: "leisure", max: 1 },
 };
 
-export const ROOM_PICK_GROUPS: ReadonlyArray<{ group: RoomPickGroup; picks: RoomPick[] }> = (["bedrooms", "bathrooms", "living", "other"] as const).map((group) => ({
+export const ROOM_PICK_GROUPS: ReadonlyArray<{ group: RoomPickGroup; picks: RoomPick[] }> = (["bedrooms", "bathrooms", "living", "other", "leisure"] as const).map((group) => ({
   group,
   picks: ROOM_PICKS.filter((p) => ROOM_PICK_SPECS[p].group === group),
 }));
@@ -74,7 +98,9 @@ export const ROOM_PICK_GROUPS: ReadonlyArray<{ group: RoomPickGroup; picks: Room
 const n = (picks: RoomPicks, id: RoomPick) => picks[id] ?? 0;
 
 export const pickedBedrooms = (p: RoomPicks) => n(p, "master_bedroom") + n(p, "double_bedroom") + n(p, "single_bedroom");
-export const pickedBathrooms = (p: RoomPicks) => Math.min(n(p, "ensuite"), n(p, "master_bedroom")) + n(p, "family_bathroom") + n(p, "wc");
+/** Bedrooms that can have an ensuite or a dressing room: the master and the doubles. */
+export const pickedSuites = (p: RoomPicks) => (n(p, "master_bedroom") ? n(p, "master_bedroom") + n(p, "double_bedroom") : 0);
+export const pickedBathrooms = (p: RoomPicks) => Math.min(n(p, "ensuite"), pickedSuites(p)) + n(p, "family_bathroom") + n(p, "wc");
 
 /** The brief's spaces that a set of picks provides. */
 export function pickedSpaces(p: RoomPicks): BriefSpace[] {
@@ -96,7 +122,12 @@ export function cleanPicks(p: RoomPicks): RoomPicks {
     const v = Math.max(0, Math.min(ROOM_PICK_SPECS[id].max, Math.round(p[id] ?? 0)));
     if (v) out[id] = v;
   }
-  if (out.ensuite && !out.master_bedroom) delete out.ensuite;
+  const suites = pickedSuites(out);
+  for (const id of ["ensuite", "dressing_room"] as const) {
+    if (!out[id]) continue;
+    if (suites) out[id] = Math.min(out[id]!, suites);
+    else delete out[id];
+  }
   return out;
 }
 
@@ -169,7 +200,7 @@ export function reconcilePicks(p: RoomPicks, target: { bedrooms: number; bathroo
 export function picksFromCounts(bedrooms: number, bathrooms: number, spaces: readonly BriefSpace[], openPlan: boolean): RoomPicks {
   const picks: RoomPicks = {};
   if (bedrooms > 0) picks.master_bedroom = 1;
-  if (bedrooms > 1) picks.double_bedroom = Math.min(bedrooms - 1, 7);
+  if (bedrooms > 1) picks.double_bedroom = Math.min(bedrooms - 1, ROOM_PICK_SPECS.double_bedroom.max);
   if (bedrooms >= 1 && bathrooms >= 2) picks.ensuite = 1;
   const rest = bathrooms - (picks.ensuite ?? 0);
   if (rest >= 3) picks.wc = 1;
@@ -191,6 +222,9 @@ export interface BriefPreset {
   label: string;
   description: string;
   picks: RoomPicks;
+  /** Floors above ground and a basement, where the preset is more than a list of rooms. */
+  storeys?: 1 | 2 | 3;
+  basement?: boolean;
 }
 
 /** Common starting points for the Presets tab. */
@@ -201,4 +235,12 @@ export const BRIEF_PRESETS: readonly BriefPreset[] = [
   { id: "bungalow", label: "Bungalow", description: "3 bedrooms on one level, separate rooms", picks: { master_bedroom: 1, double_bedroom: 1, single_bedroom: 1, ensuite: 1, family_bathroom: 1, kitchen: 1, dining_room: 1, living_room: 1 } },
   { id: "work-from-home", label: "Work from home", description: "2 bedrooms and two offices", picks: { master_bedroom: 1, double_bedroom: 1, ensuite: 1, family_bathroom: 1, open_plan: 1, office: 2 } },
   { id: "annexe", label: "Annexe", description: "1 bedroom with a compact living space", picks: { master_bedroom: 1, ensuite: 1, open_plan: 1 } },
+  {
+    id: "mansion",
+    label: "Mansion",
+    description: "6 bedrooms with ensuites, grand open plan, and a pool, gym and cinema in the basement",
+    storeys: 2,
+    basement: true,
+    picks: { master_bedroom: 1, double_bedroom: 5, ensuite: 6, dressing_room: 2, wc: 1, open_plan: 1, living_room: 1, dining_room: 1, library: 1, office: 1, utility: 1, pantry: 1, double_garage: 1, pool: 1, gym: 1, spa: 1, cinema: 1, wine_cellar: 1 },
+  },
 ];

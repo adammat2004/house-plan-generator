@@ -15,6 +15,7 @@ import {
   type HouseBrief,
 } from "../brief/schema";
 import { ROOM_TYPES } from "../plan/schema";
+import { floorsListed } from "../plan/levels";
 import type { Id, Level, PlanDocument } from "../plan/types";
 import { assessPlan, roomConnections, touchesRear } from "./analysis";
 import { ROOM_GOALS } from "./intent";
@@ -95,7 +96,7 @@ export const aiReplySchema = z.object({
 export type AiReply = z.infer<typeof aiReplySchema>;
 
 /** A plan's floors, or the one floor given. */
-const floorsOf = (source: Level | PlanDocument | null): Level[] => (!source ? [] : "levels" in source ? source.levels : [source]);
+const floorsOf = (source: Level | PlanDocument | null): Level[] => (!source ? [] : "levels" in source ? floorsListed(source) : [source]);
 
 /** Summarises the plan for a model: rooms by name and use, size, garden side, doors, and the floor in a house of several. */
 export function designContext(source: Level | PlanDocument | null, brief: HouseBrief, selectedRoomId: Id | null): DesignContext {
@@ -182,7 +183,7 @@ export function interpretationFromReply(reply: AiReply, source: Level | PlanDocu
     push({ roomSizes: { ...next.roomSizes, [group]: size } }, `${SIZED_ROOM_LABEL[group]} set to ${size}`);
   }
   if (b.houseShape) push({ houseShape: b.houseShape }, houseShapeStep(b.houseShape));
-  if (b.storeys === 1 || b.storeys === 2) push({ storeys: b.storeys }, storeysStep(b.storeys));
-  else if (b.storeys !== null && b.storeys > 2) unclear.push(`a house of ${b.storeys} storeys (layouts have one or two for now)`);
+  if (b.storeys === 1 || b.storeys === 2 || b.storeys === 3) push({ storeys: b.storeys }, storeysStep(b.storeys));
+  else if (b.storeys !== null && b.storeys > 3) unclear.push(`a house of ${b.storeys} storeys (layouts have three at most)`);
   return { steps, unclear: [...new Set(unclear)], reply: reply.reply.trim() };
 }

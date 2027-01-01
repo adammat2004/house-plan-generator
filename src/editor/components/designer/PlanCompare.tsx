@@ -1,5 +1,6 @@
 "use client";
 
+import { houseArea } from "@/domain/design/analysis";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { comparePlans, type PlanMetric } from "@/domain/design/compare";
 import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, FitIcon } from "@/components/ui/icons";
@@ -175,7 +176,7 @@ function Compare({ pair }: { pair: [string, string] }) {
         {([left, right] as Concept[]).map((c, i) => {
           const side = i === 0 ? "left" : "right";
           const changed = i === 0 ? comparison.changed.a : comparison.changed.b;
-          const facts = [areaText(c.assessment.totalArea, 0), `${c.assessment.bedrooms} bed`, `${c.assessment.bathrooms} bath`].join(" · ");
+          const facts = [areaText(houseArea(c.assessment), 0), `${c.assessment.bedrooms} bed`, `${c.assessment.bathrooms} bath`].join(" · ");
           return (
             <div key={side} className="plan-compare-side">
               <div className="plan-compare-pick">

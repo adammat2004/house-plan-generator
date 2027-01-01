@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { inSentence } from "@/domain/agent/ideas";
 import type { AgentPhoto } from "@/domain/agent/request";
 import { roomsIdeas } from "@/domain/brief/ideas";
-import { assessHouse } from "@/domain/design/analysis";
+import { assessHouse, houseArea } from "@/domain/design/analysis";
 import { planSuggestions } from "@/domain/design/suggestions";
 import type { PlanDocument } from "@/domain/plan/types";
 import { IconButton } from "@/components/ui/controls";
@@ -267,7 +267,7 @@ function QuickChat({ mode, reach }: { mode: Mode; reach: Reach }) {
         {reach !== "open" && <NeedsPlan reach={reach} />}
         {reach === "open" && facts && !chat.length && (
           <p className="ai-summary" data-testid="ai-summary">
-            {areaText(facts.totalArea)} · {facts.bedrooms} bed · {facts.bathrooms} bath{facts.storeys ? ` · ${facts.storeys} storeys` : ""}
+            {areaText(houseArea(facts))} · {facts.bedrooms} bed · {facts.bathrooms} bath{facts.storeys ? ` · ${facts.storeys} storeys` : ""}{facts.basement ? " · basement" : ""}
           </p>
         )}
         {chat.map((m) => (

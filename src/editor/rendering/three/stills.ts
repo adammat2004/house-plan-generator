@@ -1,9 +1,9 @@
 import { styleResolver } from "@/domain/interior/itemStyles";
 import * as THREE from "three";
-import { groundLevel, levelOf } from "@/domain/plan/levels";
+import { floorsOf, groundLevel, levelOf } from "@/domain/plan/levels";
 import type { Rect } from "@/domain/geometry/vector";
 import type { Level, PlanDocument } from "@/domain/plan/types";
-import { effectiveRoofPitch } from "@/domain/project/exterior";
+import { roofOptions } from "@/domain/project/exterior";
 import type { Appearance } from "@/domain/project/schema";
 import { exteriorAnglePose } from "../scene/exteriorAngles";
 import { aerialCameraPose, exteriorCameraPose, flightsOf, roomCameraPose, spotCameraPose, type CameraPose } from "../scene/roomCamera";
@@ -109,7 +109,7 @@ function prepare(plan: PlanDocument, appearance: Appearance, mode: StillView["ki
   scene.add(hemi, sun, sun.target, group, nightLights);
   // A roof gives rooms a ceiling; dimensions and cutaways are for the interactive view.
   // From above the roof comes off, to see into the rooms.
-  const model = buildBuildingModel(plan, { cutaway: false, roof: mode !== "aerial", dimensions: false, landscape: true, furniture: true, roofForm: appearance.roofForm, roofPitch: effectiveRoofPitch(appearance), ...(appearance.gableFacing ? { gableFacing: appearance.gableFacing } : {}) });
+  const model = buildBuildingModel(plan, { cutaway: false, roof: mode !== "aerial", dimensions: false, landscape: true, furniture: true, ...roofOptions(appearance) });
   buildHouse(group, model, { appearance, ground: "lawn", landscape: true, labels: false }, textures, furnitureModels);
   let rooms: RoomInterior[] = [];
   if (interior) {
@@ -230,8 +230,8 @@ function draw(source: Level | PlanDocument, view: StillView, opts: StillOptions)
 export function prepareStillModels(source: Level | PlanDocument, appearance: Appearance): Promise<void> {
   const plan = planOf(source);
   return ensureFurnitureModels(
-    plan.levels.flatMap((level) => Object.values(level.furniture)),
-    styleResolver(plan.levels, appearance.interiorStyle),
+    floorsOf(plan).flatMap((level) => Object.values(level.furniture)),
+    styleResolver(floorsOf(plan), appearance.interiorStyle),
   );
 }
 

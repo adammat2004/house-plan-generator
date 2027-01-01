@@ -142,6 +142,7 @@ Furniture:
   - **⌘D** duplicates it.
   - **Delete** removes it.
   - The inspector sets its exact width, depth and height, and shows the gaps to the walls around it.
+- Each piece comes in several designs. It follows its room's style until you pick one, under the catalog or in the piece's own card. Rugs lie under furniture, lamps and vases stand on it and move with it, and pictures, mirrors and lights hang on walls or from the ceiling.
 - Furniture never blocks an edit. A piece that ends up in a wall, a door swing or another piece is outlined in red, and the inspector says why.
 - Structure shows furniture faded. In 3D it can be hidden with **Show furniture**.
 
@@ -164,7 +165,10 @@ Floors and stairs:
 - The **Stairs** tool (S) places a straight, L or U flight that snaps to a wall; Shift+R turns it. The inspector sets its shape, width and going, and says how many steps of what height it needs. Walls can't cross stairs, and furniture keeps off them.
 - The house card's **Floors** section names the floor on show and sets its ceiling height and floor thickness; the floors above move with them.
 - In 3D, **Floors** in the Show tab shows the ground floor, the floors up to the first, or all of them.
-- On the **Rooms** step, **Two storeys** generates houses with living spaces and a WC downstairs and the bedrooms upstairs, joined by a straight flight from the hall to the landing. Typing "a two-storey house" sets it. A two-storey house can be any shape: in an L, T or U the floor above covers the main part with the wings single-storey, or the whole house (ADR 0011). Three-storey houses aren't generated yet (ADR 0010).
+- On the **Rooms** step, **Two storeys** generates houses with living spaces and a WC downstairs and the bedrooms upstairs, joined by a straight flight from the hall to the landing. Typing "a two-storey house" sets it. A two-storey house can be any shape: in an L, T or U the floor above covers the main part with the wings single-storey, or the whole house (ADR 0011). **3** plans three.
+- **Mansions**: the Mansion starting point, or a long list of rooms, is planned by its own planner: a grand open-plan kitchen and living space along the garden, an entrance hall with one flight up through every floor, and bedrooms with their own ensuite and dressing room (ADR 0040). They can be rectangles, Ls, Ts or Us, or fill an outline you draw, slanted walls included, with a hall down each wing (ADR 0042). In a drawn outline rooms are added or left out to suit its size, and the notes say which.
+- **Basement** on the Rooms step, **Add basement** on the floor card, or asking the chat, digs one with stairs down from the hall. It can hold a swimming pool, gym, cinema, games room, spa, wine cellar, library or playroom, and may run on under the garden. A house has one basement.
+- In 3D, **Floors** shows the basement by itself, and **Go inside** stands you beside the pool.
 
 Variations:
 
@@ -244,6 +248,7 @@ tests/
 docs/adr/0001-plan-document-and-geometry.md  Units, references, topology, derived data
 docs/adr/0002-project-variants-and-design-intent.md  Rooms, brief, variants, intent → planner
 docs/adr/0003-furniture.md                 Furniture schema, commands, layouts, snapping
+docs/adr/0038-furniture-designs.md         Furniture designs by style, and pieces off the floor
 docs/adr/0004-claude-request-reader.md     Claude reading requests and brief notes into intent
 docs/adr/0005-rooms-first-and-photo-renders.md  Houses sized from rooms; 3D stills; Gemini photo renders
 docs/adr/0006-rooms-step.md                The Rooms step
@@ -252,6 +257,7 @@ docs/adr/0008-zone-layouts-and-plan-sense.md  Room rules, plan sense, the access
 docs/adr/0009-pins-and-regenerate-selection.md  Pins, laying rooms out again, editing in Design, swaps
 docs/adr/0010-floors-and-stairs.md         Floors, stairs, two-storey 3D and two-storey generation
 docs/adr/0011-shaped-two-storey-houses.md  Two-storey houses of any shape: a stacked core with wings
+docs/adr/0040-basements-and-mansions.md    Basements, dream-home rooms, three floors and mansion-sized layouts
 ```
 
 Domain code must not import React, Konva, browser APIs or editor state. ESLint enforces this.

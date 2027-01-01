@@ -3,20 +3,24 @@ import { roomAtPoint } from "@/domain/design/analysis";
 import { itemRoomStyles } from "@/domain/interior/itemStyles";
 import { deriveLevelGeometry, deriveRoomRegions, roomFaceIndices } from "@/domain/geometry/derive";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
-import { slabPartition } from "@/domain/geometry/outline";
-import type { PolygonWithHoles, Ring } from "@/domain/geometry/polygons";
+import { difference, rectToPolygon, type PolygonWithHoles, type Ring } from "@/domain/geometry/polygons";
 import type { Rect } from "@/domain/geometry/vector";
 import { pointAtParam, type WallAxis } from "@/domain/geometry/walls";
 import { extensionParts, extensionWallIds, houseOutline, type ExtensionParts } from "@/domain/exterior/extensions";
-import type { FloorMaterial, FloorTone, Furniture, Id, Level, Point2, RoomType, RoomPaint, SectionRoofForm, WallColour, WallFinish, WindowStyle } from "@/domain/plan/types";
-import type { InteriorStyle, RoofFinish } from "@/domain/project/schema";
+import type { FloorMaterial, FloorTone, Furniture, GardenThing, Id, Level, Point2, RoomType, RoomPaint, SectionRoofForm, WallColour, WallFinish, Window, WindowShape, WindowStyle } from "@/domain/plan/types";
+import type { Eaves, InteriorStyle, RoofFinish, RoofProfile } from "@/domain/project/schema";
 import { elementGeometry } from "./exteriorElements";
 import type { Site } from "@/domain/project/site";
-import { buildGarden, pavingOf, type Garden, type Paving } from "../scene/garden";
+import { buildGarden, pavingOf, thingsOf, type Garden, type Paving } from "../scene/garden";
 import { groundsGeometry } from "./groundsModel";
+import { mountOf } from "@/domain/furniture/catalog";
+import { footOf } from "../assets/manifest";
 import { furnitureBoxes, type FurnitureTone } from "./furnitureModel";
+import { basin, canSink, poolHole } from "./sunkenPool";
 import { ridgeAxis, rearSideOf } from "@/domain/exterior/facing";
+import { SHUTTER_GAP, shutterWidth } from "@/domain/exterior/windowShape";
 import { pitchRadians, roofTop, type RoofForm, type RoofPiece } from "./roofModel";
+import { platesOver, type Plate } from "./plates";
 import { floorRoof, PARAPET, ROOF_SLAB, type RoofSection } from "./roofSections";
 import { areaLabel, lengthText } from "@/components/units";
 
@@ -57,6 +61,9 @@ export interface Box {
     /** A balcony's glass, clear from both sides, and its timber. */
     | "pane"
     | "timber"
+    /** Solar panels, and a rooflight's glass. */
+    | "solar"
+    | "skylight"
     /** Window shutters, in the front door's colour. */
     | "shutter";
   center: Point2;
@@ -65,6 +72,18 @@ export interface Box {
   depth: number;
   height: number;
   angle: number;
+  /** Tipped about its own length, radians: the back up and the front down, as on a roof slope. */
+  tilt?: number;
+  /** A round block, `length` across; its top is this share of that across. */
+  round?: number;
+  /**
+   * For a window that isn't square: what this piece is of its outline, which
+   * fills the box less `lap` at each end. The wall round it, the frame along
+   * it, or the glass in it.
+   */
+  cut?: { shape: WindowShape; part: "around" | "ring" | "inside"; lap?: number };
+  /** For a wall piece over or under a window that isn't square: no lintel or sill of its own to draw. */
+  plain?: boolean;
   /** How much shorter each end is on the outer (+z) face, m: a bay window's angled sides. */
   taper?: number;
   wallId?: Id;
@@ -98,6 +117,8 @@ export interface Box {
    */
   buried?: [boolean, boolean];
   /** For the flat roof of a wing or extension with its own: which one, and its form and covering where that isn't the house's. */
+  /** For the floor and flat roof of a house with walls at an angle: its plan, in place of the box round it that `center`, `length` and `depth` give. */
+  shape?: PolygonWithHoles;
   section?: RoofSection;
   form?: SectionRoofForm;
   roofFinish?: RoofFinish;
@@ -144,8 +165,10 @@ export interface HouseModel {
   site: Garden | null;
   /** The plan's own patios and driveways, shown with or without the rest of the garden. */
   paving: Paving[];
+  /** What people put in the garden besides: pools, planting, walls and the rest. */
+  things?: GardenThing[];
   /** For a house of several floors: each floor's ceiling, at its height or of a house with extensions, whose ceilings have their own height (absent otherwise: ceilings sit under `slabs` at `wallHeight`). */
-  ceilings?: Array<{ rect: Rect; z: number }>;
+  ceilings?: Array<Plate & { z: number }>;
   /** Each piece of furniture, for drawing from its 3D model where there is one; its boxes above are the fallback. */
   furniture?: FurniturePlacement[];
   /** A pitched roof, in pieces (a flat roof is boxes). */
@@ -154,8 +177,18 @@ export interface HouseModel {
   elementRoofs?: RoofPiece[];
   /** The walls on the outside of the house, so doors in them can take the front door colour. */
   externalWallIds?: ReadonlySet<Id>;
+  /** Each floor's outline, extensions left off, and where its walls stand from and to: what bands, cornices and rafters are set out from. None in a cutaway. */
+  storeys?: Storey[];
   /** The highest point of the house, roof included. */
   top?: number;
+  /** Holes in the ground under the house: a pool let into it, or stairs down to a basement. */
+  wells?: Rect[];
+}
+
+export interface Storey {
+  outline: Ring;
+  z0: number;
+  z1: number;
 }
 
 export interface FurniturePlacement {
@@ -166,6 +199,9 @@ export interface FurniturePlacement {
   style?: InteriorStyle;
   /** In a cutaway, nothing rises more than this above its floor. */
   cap: number;
+  /** What else is on the floor, and how high the ceiling is: for a piece that stands on another or hangs. */
+  among?: Iterable<Furniture>;
+  ceiling?: number;
 }
 
 export interface HouseModelOptions {
@@ -185,8 +221,13 @@ export interface HouseModelOptions {
   roofPitch?: number;
   /** Which way a gabled roof's ends face; the longer way when absent. */
   gableFacing?: "front" | "sides";
+  /** What a hipped roof has besides its hips, and how far any roof stands out; the usual when absent. */
+  roofProfile?: RoofProfile;
+  eaves?: Eaves;
   /** Leave porches, chimneys and dormers off: the building model adds them once the whole roof is known. */
   skipElements?: boolean;
+  /** There are rooms under this floor, so a pool on it stands on the floor rather than being let into it. */
+  overRooms?: boolean;
 }
 
 export const CUTAWAY_HEIGHT = 1.2;
@@ -198,6 +239,8 @@ const DOOR_OPEN = Math.PI / 6;
  * crack opens where their faces meet the wall's and the reveal shows through.
  */
 const LAP = 0.002;
+/** Anything run on past its corner by less than this ends at it, m. */
+const TOUCH = 1e-4;
 
 const cache = new WeakMap<Level, Map<string, HouseModel>>();
 
@@ -251,26 +294,38 @@ function build(level: Level, options: HouseModelOptions): HouseModel {
   }
 
   const furniture: FurniturePlacement[] = [];
+  const pools = options.furniture && !options.overRooms ? Object.values(level.furniture).filter(canSink) : [];
+  const wells = pools.map(poolHole);
+  if (wells.length) for (const f of floors) f.polygons = f.polygons.flatMap((p) => difference(p, wells.map(rectToPolygon)));
   if (options.furniture) {
     const cap = options.cutaway ? CUTAWAY_HEIGHT : Infinity;
     const ownStyles = itemRoomStyles(level);
-    for (const item of Object.values(level.furniture)) {
+    const all = Object.values(level.furniture);
+    for (const item of all) {
       const style = ownStyles.get(item.id);
-      boxes.push(...furnitureBoxes(item, cap).map((b) => (style ? { ...b, style } : b)));
-      furniture.push({ item, z: 0, cap, ...(style ? { style } : {}) });
+      // Lights hang from a ceiling the cut takes away.
+      if (options.cutaway && mountOf(item.kind) === "ceiling") continue;
+      const ceiling = level.defaultWallHeight;
+      const foot = footOf(item, all, ceiling, (f) => ownStyles.get(f.id));
+      if (foot >= cap) continue;
+      // Only the edge and handrails of a pool let into the floor are above it.
+      const own = pools.includes(item) ? [...furnitureBoxes(item, cap).filter((b) => b.tone !== "pool"), ...basin(item)] : furnitureBoxes(item, cap, foot);
+      boxes.push(...own.map((b) => (style ? { ...b, style } : b)));
+      furniture.push({ item, z: 0, cap, ...(mountOf(item.kind) === "floor" ? {} : { among: all, ceiling }), ...(style ? { style } : {}) });
     }
   }
 
   // A pitched roof, or a flat one with a parapet, sitting on the walls.
   const outline = env.ok ? env.info.outsideRing : null;
   const house = houseOutline(level);
-  const slabs = house ? slabPartition(house.ring) : [];
+  const plates = house ? platesOver(house.ring) : [];
+  const slabs = plates.map((p) => p.rect);
   const pitched = options.roofForm === "hipped" || options.roofForm === "gabled" ? options.roofForm : null;
   let roofs: RoofPiece[] | undefined;
   if (options.roof && outside && outline && !options.cutaway) {
     const ridge = options.gableFacing ? ridgeAxis(options.gableFacing, rearSideOf(level)) : undefined;
     // On its own a floor's model stands at zero, wherever the floor is in the house.
-    const made = floorRoof(level.elevation ? { ...level, elevation: 0 } : level, { pitched, pitch: options.roofPitch === undefined ? undefined : pitchRadians(options.roofPitch), ridge, wallTop: wallHeight });
+    const made = floorRoof(level.elevation ? { ...level, elevation: 0 } : level, { pitched, pitch: options.roofPitch === undefined ? undefined : pitchRadians(options.roofPitch), ridge, eaves: options.eaves, profile: options.roofProfile, wallTop: wallHeight });
     boxes.push(...made.boxes);
     if (pitched || made.pieces.length) roofs = made.pieces;
   }
@@ -305,7 +360,7 @@ function build(level: Level, options: HouseModelOptions): HouseModel {
   boxes.push(...garages.boxes);
   if (garages.roofs.length) elementRoofs = [...(elementRoofs ?? []), ...garages.roofs];
   const externalWallIds = new Set([...geometry.axes.values()].filter((a) => a.wall.role === "external").map((a) => a.wall.id));
-  return { boxes, floors, outside, outline, slabs, wallHeight, labels, ...(extensions.length ? { ceilings: [...slabs.map((rect) => ({ rect, z: wallHeight })), ...extensions.map((x) => ({ rect: x.rect, z: x.height }))] } : {}), externalWallIds, site: options.landscape && outside ? buildGarden(level, options.site) : null, paving: pavingOf(level), furniture, ...(roofs ? { roofs } : {}), ...(elementRoofs ? { elementRoofs } : {}), top };
+  return { boxes, floors, outside, outline, slabs, wallHeight, labels, ...(extensions.length || plates.some((p) => p.shape) ? { ceilings: [...plates.map((p) => ({ ...p, z: wallHeight })), ...extensions.map((x) => ({ rect: x.rect, z: x.height }))] } : {}), externalWallIds, site: options.landscape && outside ? buildGarden(level, options.site) : null, paving: pavingOf(level, options.site), ...(thingsOf(level).length ? { things: thingsOf(level) } : {}), furniture, ...(roofs ? { roofs } : {}), ...(elementRoofs ? { elementRoofs } : {}), ...(house && options.roof && !options.cutaway ? { storeys: [{ outline: house.ring, z0: 0, z1: wallHeight }] } : {}), ...(wells.length ? { wells } : {}), top };
 }
 
 /** The highest point of a set of element boxes and roofs. */
@@ -358,6 +413,15 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
   const overlooks = behind ? (behind.height < full - 1e-6 ? { side: -1, of: behind.hostWallId } : { side: 1, of: behind.frontWallId }) : null;
   const over = overlooks ? { outward: { x: axis.normal.x * overlooks.side, y: axis.normal.y * overlooks.side }, wall: level.walls[overlooks.of] } : null;
   const reach = behind ? -t / 2 : t / 2;
+  // Where two outside walls meet at another angle than a right one, each runs just as far as the corner of their outside faces.
+  const corner = (vertexId: Id): number => {
+    if (!external || behind) return reach;
+    const next = [...deriveLevelGeometry(level).axes.values()].find((a) => a.wall.id !== wall.id && a.wall.role === "external" && (a.wall.startVertexId === vertexId || a.wall.endVertexId === vertexId));
+    if (!next || (next.orientation !== "oblique" && axis.orientation !== "oblique")) return reach;
+    const turn = Math.acos(Math.max(-1, Math.min(1, axis.dir.x * next.dir.x + axis.dir.y * next.dir.y)));
+    return (t / 2) * Math.tan(turn / 2);
+  };
+  const [reach0, reach1] = [corner(wall.startVertexId), corner(wall.endVertexId)];
   const piece = (kind: Box["kind"], s0: number, s1: number, z0: number, z1: number, depth = t, offset = 0, openingId?: Id) => {
     if (s1 - s0 < 1e-4 || z1 - z0 < 1e-4) return;
     const solid = kind === "wall" || kind === "lintel" || kind === "sill";
@@ -368,7 +432,7 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
     }
     const open = over && solid && z0 >= split - 1e-4 ? over : null;
     const faced = open ? { outward: open.outward, ...(open.wall.finish ? { finish: { exterior: open.wall.finish, ...(open.wall.finishColour ? { colour: open.wall.finishColour } : {}) } } : {}) } : null;
-    const buried: [boolean, boolean] = [ends[0] && s0 <= -t / 2 + 1e-6 && depth === t, ends[1] && s1 >= axis.length + t / 2 - 1e-6 && depth === t];
+    const buried: [boolean, boolean] = [ends[0] && s0 <= -Math.max(reach0, TOUCH) + 1e-6 && depth === t, ends[1] && s1 >= axis.length + Math.max(reach1, TOUCH) - 1e-6 && depth === t];
     const mid = pointAtParam(axis, (s0 + s1) / 2);
     const paint = solid && !open ? paintOf(mid) : undefined;
     out.push({
@@ -387,11 +451,24 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
     });
   };
 
+  /** A round-headed or round window: the wall filled in round it, its frame, glass and bars. */
+  const shaped = (o: Window, shape: WindowShape, s0: number, s1: number, z0: number, z1: number) => {
+    const put = (kind: Box["kind"], cut: NonNullable<Box["cut"]>, a0: number, a1: number, b0: number, b1: number, depth: number) => {
+      const from = out.length;
+      piece(kind, a0, a1, b0, b1, depth, 0, kind === "wall" ? undefined : o.id);
+      for (const b of out.slice(from)) b.cut = cut;
+    };
+    put("wall", { shape, part: "around", lap: LAP }, s0 - LAP, s1 + LAP, z0, z1, t);
+    put("frame", { shape, part: "ring" }, s0, s1, z0, z1, t * 0.6);
+    put("glass", { shape, part: "inside" }, s0 + FRAME / 2, s1 - FRAME / 2, z0 + FRAME / 2, z1 - FRAME / 2, GLASS);
+    for (const bar of windowBars(o.style ?? "casement", shape, s0 + FRAME, s1 - FRAME, z0 + FRAME, z1 - FRAME)) piece("frame", bar.s0, bar.s1, bar.z0, bar.z1, bar.depth * t, 0, o.id);
+  };
+
   const openings = Object.values(level.openings)
     .filter((o) => o.wallId === wall.id)
     .sort((a, b) => a.offset - b.offset);
   // Runs extend half a thickness past each end so corners and junctions close up.
-  let cursor = -reach;
+  let cursor = -reach0;
   for (const o of openings) {
     const s0 = Math.max(o.offset, 0);
     const s1 = Math.min(o.offset + o.width, axis.length);
@@ -400,9 +477,13 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
     const bottom = o.kind === "window" ? o.sillHeight : 0;
     const top = Math.min(bottom + o.height, full);
     if (o.kind === "window") {
+      const from = out.length;
       piece("sill", s0 - LAP, s1 + LAP, 0, Math.min(bottom, height));
+      if (o.shape === "round" && !o.bay) for (const b of out.slice(from)) b.plain = true;
       if (o.bay && outward) {
         out.push(...bayBoxes(axis, o, full, height < full ? height : undefined));
+      } else if (o.shape && outward && top <= height + 1e-9) {
+        shaped(o, o.shape, s0, s1, bottom, top);
       } else if (bottom < height) {
         const paneTop = Math.min(top, height);
         piece("glass", s0 + FRAME, s1 - FRAME, bottom + FRAME, paneTop - (paneTop === top ? FRAME : 0), GLASS, 0, o.id);
@@ -415,10 +496,10 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
           piece("frame", bar.s0, bar.s1, bar.z0, Math.min(bar.z1, paneTop), bar.depth * t, 0, o.id);
         }
         if (o.shutters && outward && top <= height + 1e-9) {
-          const w = Math.min(o.width / 2, 0.8);
+          const w = shutterWidth(o.width);
           const d = -(t / 2 + 0.03);
-          piece("shutter", s0 - 0.06 - w, s0 - 0.06, bottom, top, 0.04, d, o.id);
-          piece("shutter", s1 + 0.06, s1 + 0.06 + w, bottom, top, 0.04, d, o.id);
+          piece("shutter", s0 - SHUTTER_GAP - w, s0 - SHUTTER_GAP, bottom, top, 0.04, d, o.id);
+          piece("shutter", s1 + SHUTTER_GAP, s1 + SHUTTER_GAP + w, bottom, top, 0.04, d, o.id);
         }
       }
     } else if (o.garage) {
@@ -454,9 +535,33 @@ function wallPieces(level: Level, axis: WallAxis, options: HouseModelOptions, ou
         openingId: o.id,
       });
     }
+    const from = out.length;
     piece("lintel", s0 - LAP, s1 + LAP, top, height);
+    if (o.kind === "window" && o.shape && !o.bay) for (const b of out.slice(from)) b.plain = true;
   }
-  piece("wall", cursor, axis.length + reach, 0, height);
+  piece("wall", cursor, axis.length + reach1, 0, height);
+}
+
+/** How high the round head of an arched window is: a half circle, or flatter on a wide one. */
+export const archRise = (width: number, height: number) => Math.min(width / 2, height * 0.5);
+
+/** The outline of a window that isn't square, counterclockwise from its bottom left, in a box from `s0`, `z0` to `s1`, `z1`. */
+export function windowOutline(shape: WindowShape, s0: number, s1: number, z0: number, z1: number, steps = 24): Array<{ s: number; z: number }> {
+  const [cx, rx] = [(s0 + s1) / 2, (s1 - s0) / 2];
+  if (shape === "round") return Array.from({ length: steps * 2 }, (_, i) => (i / steps) * Math.PI).map((a) => ({ s: cx + Math.cos(a) * rx, z: (z0 + z1) / 2 + (Math.sin(a) * (z1 - z0)) / 2 }));
+  const rise = archRise(s1 - s0, z1 - z0);
+  return [{ s: s0, z: z0 }, { s: s1, z: z0 }, ...Array.from({ length: steps + 1 }, (_, i) => (i / steps) * Math.PI).map((a) => ({ s: cx + Math.cos(a) * rx, z: z1 - rise + Math.sin(a) * rise }))];
+}
+
+/** A window's bars by its style and shape: a round one's cross in the middle, and an arched one's are its style's under the arch with one up the middle of it. */
+export function windowBars(style: WindowStyle, shape: WindowShape | undefined, s0: number, s1: number, z0: number, z1: number): ReturnType<typeof glazingBars> {
+  if (!shape) return glazingBars(style, s0, s1, z0, z1);
+  if (style === "picture") return [];
+  const [cx, cz, half] = [(s0 + s1) / 2, (z0 + z1) / 2, 0.015];
+  if (shape === "round") return [{ s0: cx - half, s1: cx + half, z0, z1, depth: 0.3 }, { s0, s1, z0: cz - half, z1: cz + half, depth: 0.3 }];
+  const spring = z1 - archRise(s1 - s0, z1 - z0);
+  const under = spring - z0 > 0.3 ? [...glazingBars(style, s0, s1, z0, spring), { s0, s1, z0: spring - half * 1.5, z1: spring + half * 1.5, depth: 0.5 }] : [];
+  return s1 - s0 > 0.7 ? [...under, { s0: cx - half, s1: cx + half, z0: spring, z1, depth: 0.3 }] : under;
 }
 
 /** The bars dividing a window's glass, in the wall's frame: along it from `s0` to `s1`, up from `z0` to `z1`; `depth` is a share of the wall's thickness. */
@@ -470,6 +575,10 @@ export function glazingBars(style: WindowStyle, s0: number, s1: number, z0: numb
   // A wide casement is two, side by side.
   if (style === "casement") return width > 1.5 ? [upright(mid, FRAME)] : [];
   if (style === "sash") return [across(z0 + height / 2, FRAME * 1.2, 0.6), ...(width > 0.7 ? [upright(mid, 0.03, 0.3)] : [])];
+  if (style === "panes") {
+    const panes = Math.max(2, Math.round(width / 1.15));
+    return Array.from({ length: panes - 1 }, (_, i) => upright(s0 + (width * (i + 1)) / panes, FRAME * 0.8, 0.55));
+  }
   // A slim steel grid of near-square panes.
   const cols = Math.max(2, Math.round(width / 0.4));
   const rows = Math.max(2, Math.round(height / 0.4));

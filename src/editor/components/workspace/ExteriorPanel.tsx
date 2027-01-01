@@ -2,13 +2,13 @@
 
 import { useRef, useState, type ReactNode } from "react";
 import { extensionParts, extensionWallIds, openWingsOf } from "@/domain/exterior/extensions";
-import { ELEMENT_LABEL, EXTERIOR_FINISH_LABEL, GROUND_LABEL, GROUND_SURFACE_LABEL, SECTION_ROOF_LABEL, WINDOW_STYLE_LABEL, WINDOW_STYLES } from "@/domain/exterior/catalog";
-import { groundsOf, groundSurface } from "@/domain/exterior/grounds";
+import { ELEMENT_LABEL, EXTERIOR_FINISH_LABEL, GROUND_LABEL, GROUND_SURFACE_LABEL, inRoof, SECTION_ROOF_LABEL, WINDOW_STYLE_LABEL, WINDOW_STYLES } from "@/domain/exterior/catalog";
+import { groundsOf, groundStyleName, groundSurface } from "@/domain/exterior/grounds";
 import { LIMITS } from "@/domain/plan/defaults";
 import { describeEntity } from "@/domain/commands";
-import type { ExteriorElement, Id, Level, NewGround, PlanDocument } from "@/domain/plan/types";
-import { Button, Segmented, Toggle } from "@/components/ui/controls";
-import { ChevronDownIcon, CloseIcon, DrawIcon, HouseMark, LayersIcon, PlusIcon, TrashIcon } from "@/components/ui/icons";
+import type { ExteriorElement, GroundKind, Id, Level, NewGround, PlanDocument } from "@/domain/plan/types";
+import { Button, Segmented, SegmentedControl, Toggle } from "@/components/ui/controls";
+import { ChevronDownIcon, CloseIcon, DrawIcon, HouseMark, LayersIcon, PlotIcon, PlusIcon, TrashIcon } from "@/components/ui/icons";
 import { editor, useDocumentState, useProjectState, useSessionState } from "../../state/editor";
 import { elementName, extensionName, wingName, outsideOf, outsideWall, type OutsideWall } from "../../state/outside";
 import { activeLevelOf, workingDocument } from "../../state/stores";
@@ -16,13 +16,14 @@ import { ElementSettings, WallExterior } from "../inspector/ExteriorSection";
 import { usePhoneLayout } from "../shell/phone";
 import { ExteriorLook } from "../present/ExteriorLook";
 import { OpeningInspector } from "../inspector/OpeningInspector";
-import { addExtensionOutside, addGround, addOpeningOutside, addStorey, dormerShowsAt, drawnGrounds, pickElement, pickExtension, pickGround, pickWall, pickWing, removeStorey } from "./outsideParts";
+import { addExtensionOutside, addGround, addOpeningOutside, addStorey, showsOnRoof, drawnGrounds, pickElement, pickExtension, pickGround, pickWall, pickWing, removeStorey } from "./outsideParts";
 import { setDrawing, useDrawing } from "./drawOnHouse";
 import { OutsideArt } from "./outsideArt";
 import { placeAt, placeOver, placingStore, startPlacing, stopPlacing, usePlacing, type AddKind } from "./placing";
 import { houseAxes } from "../../rendering/three/extensionDrag";
 import { reveal3d } from "../../rendering/three/registry";
 import { GroundSettings } from "./GroundSettings";
+import { PlotSettings } from "./PlotSettings";
 import { ExtensionSettings, WingSettings } from "./SectionSettings";
 
 /**
@@ -42,6 +43,9 @@ export function ExteriorPanel({ ask }: { ask: ReactNode }) {
   const { placing } = usePlacing();
   const drawing = useDrawing();
   const [open, setOpen] = useState<OutsidePanel | null>(null);
+  const [picking, setGroup] = useState<Group>("house");
+  // Something being put down keeps its own tile on show, wherever it was asked for.
+  const group = GROUPS.find((g) => TILES[g].some((t) => t.kind === placing)) ?? picking;
   if (phone || readOnly) return <StyleSheet />;
   const picked = pickedSettings(plan, selection);
   // While something is being put down, nothing lies over the house but the bar.
@@ -64,13 +68,24 @@ export function ExteriorPanel({ ask }: { ask: ReactNode }) {
           <button type="button" className="panel-back" onClick={close} data-testid="outside-back">
             <CloseIcon width={16} height={16} /> Close
           </button>
-          {picked ? picked.settings : open === "style" ? <HouseStyle /> : <OutsideList plan={plan} />}
+          {picked ? picked.settings : open === "style" ? <HouseStyle /> : open === "plot" ? <PlotSettings /> : <OutsideList plan={plan} />}
         </aside>
       )}
       <section className="outside-dock floating" aria-label="Add to your house" data-chrome="bottom" data-testid="add-outside">
+        <SegmentedControl
+          label="What to add"
+          className="dock-groups"
+          value={group}
+          options={GROUPS.map((g) => ({ value: g, label: GROUP_LABEL[g] }))}
+          onChange={(g) => {
+            stopPlacing();
+            setGroup(g);
+          }}
+          testIdPrefix="add-group"
+        />
         <div className="dock-parts">
           <div className="add-tiles" role="group" aria-label="Pick something, then click where you want it">
-            {TILES.map((t) => (
+            {TILES[group].map((t) => (
               <AddTile key={t.kind} {...t} />
             ))}
           </div>
@@ -96,6 +111,9 @@ export function ExteriorPanel({ ask }: { ask: ReactNode }) {
             <button type="button" className={open === "style" && showing && !picked ? "is-active" : undefined} aria-pressed={open === "style" && !picked} onClick={() => toggle("style")} data-testid="outside-tab-style">
               <HouseMark width={18} height={18} /> Style
             </button>
+            <button type="button" className={open === "plot" && showing && !picked ? "is-active" : undefined} aria-pressed={open === "plot" && !picked} onClick={() => toggle("plot")} data-tooltip="Turn the house, and move the street, garden and boundaries" data-tooltip-side="top" data-testid="outside-tab-plot">
+              <PlotIcon width={18} height={18} /> Plot
+            </button>
             <button type="button" className={open === "list" && showing && !picked ? "is-active" : undefined} aria-pressed={open === "list" && !picked} onClick={() => toggle("list")} data-tooltip="Everything on the house" data-tooltip-side="top" data-testid="outside-tab-list">
               <LayersIcon width={18} height={18} /> List
             </button>
@@ -106,8 +124,8 @@ export function ExteriorPanel({ ask }: { ask: ReactNode }) {
   );
 }
 
-/** What the panel at the right can hold with nothing picked: the look of the whole house, or a list of everything on it. */
-type OutsidePanel = "style" | "list";
+/** What the panel at the right can hold with nothing picked: the look of the whole house, how it lies on its plot, or a list of everything on it. */
+type OutsidePanel = "style" | "plot" | "list";
 
 /** A phone's sheet: the house's look, folded to a line until it's opened. */
 function StyleSheet() {
@@ -171,19 +189,29 @@ function pickedSettings(plan: PlanDocument, selection: { kind: string; id: Id } 
 
 type Tile = { kind: AddKind; label: string };
 
-/** What can be added: on the house, then more space, then the garden. */
-const TILES: readonly Tile[] = [
-  { kind: "window", label: "Window" },
-  { kind: "door", label: "Door" },
-  { kind: "balcony", label: ELEMENT_LABEL.balcony },
-  { kind: "porch", label: ELEMENT_LABEL.porch },
-  { kind: "dormer", label: ELEMENT_LABEL.dormer },
-  { kind: "chimney", label: ELEMENT_LABEL.chimney },
-  { kind: "extension", label: "Extension" },
-  { kind: "garage", label: GROUND_LABEL.garage },
-  { kind: "patio", label: GROUND_LABEL.patio },
-  { kind: "driveway", label: GROUND_LABEL.driveway },
-];
+const ground = (kind: GroundKind): Tile => ({ kind, label: GROUND_LABEL[kind] });
+
+/** What can be added, a kind at a time. */
+type Group = "house" | "rooms" | "garden" | "leisure";
+const GROUP_LABEL: Record<Group, string> = { house: "On the house", rooms: "More space", garden: "Garden", leisure: "Pool and leisure" };
+const TILES: Record<Group, readonly Tile[]> = {
+  house: [
+    { kind: "window", label: "Window" },
+    { kind: "door", label: "Door" },
+    { kind: "glass_doors", label: "Glass doors" },
+    { kind: "glass_wall", label: "Glass wall" },
+    { kind: "balcony", label: ELEMENT_LABEL.balcony },
+    { kind: "porch", label: ELEMENT_LABEL.porch },
+    { kind: "dormer", label: ELEMENT_LABEL.dormer },
+    { kind: "chimney", label: ELEMENT_LABEL.chimney },
+    { kind: "rooflight", label: ELEMENT_LABEL.rooflight },
+    { kind: "solar", label: ELEMENT_LABEL.solar },
+  ],
+  rooms: [{ kind: "extension", label: "Extension" }, ground("garage"), ground("carport"), ground("garden_room")],
+  garden: [ground("patio"), ground("driveway"), ground("pergola"), ground("tree"), ground("flower_bed"), ground("garden_wall"), ground("gates"), ground("fountain")],
+  leisure: [ground("pool"), ground("hot_tub"), ground("outdoor_kitchen"), ground("fire_pit"), ground("court")],
+};
+const GROUPS = Object.keys(TILES) as Group[];
 
 function Storeys({ storeys }: { storeys: number }) {
   const say = (why: string | null) => void (why && editor.notify("info", why));
@@ -303,7 +331,7 @@ function OutsideList({ plan }: { plan: PlanDocument }) {
                             data-testid="outside-element"
                           >
                             <span>{elementName(e)}</span>
-                            <span className="tree-meta">{e.kind === "dormer" && !dormerShowsAt(e) ? "Not showing" : "roof" in e ? (e.roof === "gabled" ? "Gabled" : "Flat") : `${e.width.toFixed(1)} m`}</span>
+                            <span className="tree-meta">{inRoof(e.kind) && !showsOnRoof(e.kind, e) ? "Not showing" : "roof" in e ? (e.roof === "gabled" ? "Gabled" : "Flat") : `${e.width.toFixed(1)} m`}</span>
                           </button>
                         </li>
                       ))}
@@ -351,7 +379,7 @@ function OutsideList({ plan }: { plan: PlanDocument }) {
   );
 }
 
-/** The patios, driveways and garages in the garden, and the terrace and drives it's drawn with until the plan has its own. */
+/** Everything in the garden, and the terrace and drives it's drawn with until the plan has its own. */
 function GardenRows({ level }: { level: Level }) {
   // The plot decides where the garden's own terrace and drives reach.
   useProjectState((s) => s.site);
@@ -375,7 +403,7 @@ function GardenRows({ level }: { level: Level }) {
                   reveal3d();
                 }} data-testid="outside-ground">
                 <span>{describeEntity(level, g.id)}</span>
-                <span className="tree-meta">{surface ? GROUND_SURFACE_LABEL[surface] : `${g.width.toFixed(1)} × ${g.depth.toFixed(1)} m`}</span>
+                <span className="tree-meta">{surface ? GROUND_SURFACE_LABEL[surface] : groundStyleName(g) ?? `${g.width.toFixed(1)} × ${g.depth.toFixed(1)} m`}</span>
               </button>
             </li>
           );

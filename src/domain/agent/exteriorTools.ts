@@ -1,10 +1,11 @@
 import { z } from "zod";
 import { applyCommand, type PlanCommand } from "../commands";
-import { ELEMENT_LABEL, BAY, elementGroup, ELEMENT_LIMITS, ELEMENT_ROOFS, EXTENSION_LIMITS, EXTERIOR_FINISH_LABEL, EXTERIOR_FINISHES, ROOF_FINISHES, SECTION_ROOF_FINISHES, SECTION_ROOF_FORMS, SECTION_ROOF_LABEL, takesWallColour, WALL_COLOURS, WINDOW_STYLE_LABEL, WINDOW_STYLES } from "../exterior/catalog";
+import { ELEMENT_LABEL, BAY, inRoof, PORCH_STYLE_SIZE, PORCH_STYLES, WINDOW_SHAPE_LABEL, WINDOW_SHAPES, elementGroup, ELEMENT_LIMITS, ELEMENT_ROOFS, EXTENSION_LIMITS, EXTERIOR_FINISH_LABEL, EXTERIOR_FINISHES, ROOF_FINISHES, SECTION_ROOF_FINISHES, SECTION_ROOF_FORMS, SECTION_ROOF_LABEL, takesWallColour, WALL_COLOURS, WINDOW_STYLE_LABEL, WINDOW_STYLES } from "../exterior/catalog";
 import { balconyCommands } from "../exterior/balcony";
 import { extensionById, extensionParts, extensionReach, extensionSetback, extensionWallIds, wingsOf } from "../exterior/extensions";
 import { newlyHidden } from "../exterior/hidden";
 import { compassSide, rearSideOf, ridgeAlongX, ridgeAxis } from "../exterior/facing";
+import { shapeChanges } from "../exterior/windowShape";
 import { deriveLevelGeometry } from "../geometry/derive";
 import { analyzeEnvelope, type EnvelopeSide } from "../geometry/envelope";
 import { roundToPrecision } from "../geometry/numeric";
@@ -17,7 +18,7 @@ import type { AgentTool, ToolOutcome } from "./types";
 
 /**
  * The assistant's exterior tools: wall finishes, window styles, porches,
- * chimneys, dormers, extensions and the roofs of wings. Like the plan tools they name sides and floors,
+ * chimneys, dormers, solar panels, rooflights, extensions and the roofs of wings. Like the plan tools they name sides and floors,
  * never coordinates (except to fill a rectangle the user drew, whose
  * measurements come in the summary), and run the domain's own commands.
  */
@@ -61,7 +62,7 @@ export function wallsFacing(level: Level, side: EnvelopeSide | undefined): Id[] 
 export function fitOn(length: number, width: number, centre: number, taken: Array<readonly [number, number]>): number | null {
   for (let step = 0; step <= length; step += 0.1) {
     for (const raw of [centre - width / 2 + step, centre - width / 2 - step]) {
-      const o = roundToPrecision(Math.min(Math.max(raw, 0), length - width));
+      const o = roundToPrecision(Math.max(0, Math.min(raw, length - width)));
       if (o >= 0 && taken.every(([a, b]) => o + width <= a + 1e-6 || o >= b - 1e-6)) return o;
     }
   }
@@ -73,7 +74,7 @@ const floorsOf = (document: PlanDocument, floor: number | undefined) => (floor =
 const setWallFinish = tool({
   name: "set_wall_finish",
   description:
-    "Face outside walls with a finish (render, brick, timber cladding, weatherboard, stone...), optionally only one side of the house and/or one floor, so different wings or storeys can differ. A colour applies only to white_render, dark_render, painted_brick and weatherboard (painted lap siding). finish 'house' puts walls back to the house's overall look.",
+    "Face outside walls with a finish (render, brick, timber cladding, weatherboard, stone, limestone, black charred timber, standing-seam metal, bare concrete...), optionally only one side of the house and/or one floor, so different wings or storeys can differ. A colour applies only to white_render, dark_render, painted_brick and weatherboard (painted lap siding). finish 'house' puts walls back to the house's overall look.",
   input: z.object({
     finish: z.enum([...EXTERIOR_FINISHES, "house"]),
     colour: z.enum(WALL_COLOURS).optional(),
@@ -99,22 +100,23 @@ const setWallFinish = tool({
 
 const setWindowStyle = tool({
   name: "set_window_style",
-  description: "Change how windows are divided (casement, sash, picture, or a slim steel grid) and whether they have shutters, for every window or only those on one side and/or floor.",
-  input: z.object({ style: z.enum(WINDOW_STYLES).optional(), shutters: z.boolean().optional(), side: sideSchema.optional(), floor: floorSchema.optional() }),
-  run({ document, idPrefix }, { style, shutters, side, floor }) {
-    if (style === undefined && shutters === undefined) return fail("invalid", "Give a style, shutters, or both.");
+  description: "Change how windows are divided (casement, sash, picture, a slim steel grid, or tall panes side by side), their shape (square, arched or round) and whether they have shutters, for every window or only those on one side and/or floor. Or one window, by its id.",
+  input: z.object({ style: z.enum(WINDOW_STYLES).optional(), shape: z.enum(["square", ...WINDOW_SHAPES]).optional().describe("Round makes each as tall as it is wide. Bays stay square."), shutters: z.boolean().optional(), windowId: z.string().min(1).optional(), side: sideSchema.optional(), floor: floorSchema.optional() }),
+  run({ document, idPrefix }, { style, shape, shutters, windowId, side, floor }) {
+    if (style === undefined && shutters === undefined && shape === undefined) return fail("invalid", "Give a style, a shape or shutters.");
     const commands: PlanCommand[] = [];
     for (const level of floorsOf(document, floor)) {
       const walls = new Set(wallsFacing(level, side));
       for (const o of Object.values(level.openings)) {
-        if (o.kind !== "window" || !walls.has(o.wallId)) continue;
-        commands.push({ type: "updateOpening", openingId: o.id, changes: { ...(style ? { style: style === "casement" ? null : style } : {}), ...(shutters !== undefined ? { shutters: shutters || null } : {}) } });
+        if (o.kind !== "window" || !walls.has(o.wallId) || (windowId && o.id !== windowId)) continue;
+        const shaped = shape && !o.bay ? shapeChanges(o, shape === "square" ? null : shape) : {};
+        commands.push({ type: "updateOpening", openingId: o.id, changes: { ...(style ? { style: style === "casement" ? null : style } : {}), ...(shutters !== undefined ? { shutters: shutters || null } : {}), ...shaped } });
       }
     }
     if (!commands.length) return fail("not-found", "There are no outside windows there.");
     const result = runAll(document, commands, idPrefix);
     if (!result.ok) return result;
-    const parts = [style ? `${WINDOW_STYLE_LABEL[style].toLowerCase()} glazing` : "", shutters === undefined ? "" : shutters ? "shutters" : "no shutters"].filter(Boolean).join(" and ");
+    const parts = [style ? `${WINDOW_STYLE_LABEL[style].toLowerCase()} glazing` : "", shape ? (shape === "square" ? "square heads" : `${WINDOW_SHAPE_LABEL[shape].toLowerCase()} shapes`) : "", shutters === undefined ? "" : shutters ? "shutters" : "no shutters"].filter(Boolean).join(" and ");
     return { ok: true, kind: "change", document: result.document, summary: `Gave ${commands.length} window${commands.length > 1 ? "s" : ""} ${parts}.`, roomIds: [] };
   },
 });
@@ -129,7 +131,7 @@ export function addOn(document: PlanDocument, idPrefix: string, levelIndex: numb
   const rank = (id: Id) => (extended.has(id) ? 2 : 0) + (onDoor && !doorOn(id) ? 1 : 0);
   for (const wallId of [...wallsFacing(level, side)].sort((a, b) => rank(a) - rank(b))) {
     const axis = axes.get(wallId)!;
-    if (axis.length < width) continue;
+    if (axis.length < width - 1e-6) continue;
     const taken: Array<readonly [number, number]> = Object.values(level.elements ?? {})
       .filter((e) => e.wallId === wallId && elementGroup(e.kind) === elementGroup(kind))
       .map((e) => [e.offset, e.offset + e.width] as const);
@@ -144,25 +146,32 @@ export function addOn(document: PlanDocument, idPrefix: string, levelIndex: numb
   return fail("no-space", `There's no free stretch of wall on the ${side} side for a ${m(width)} m ${ELEMENT_LABEL[kind].toLowerCase()}.`);
 }
 
+export const PORCH_WORDS = "posts: slim posts, the usual; columns: round classical columns; portico: grand columns the full height of the house under a pediment, for a mansion; canopy: a slab over the door with no posts; veranda: a timber deck along the wall under a low sloping roof, for a chalet, lodge or Japanese house.";
+
 const addPorch = tool({
   name: "add_porch",
-  description: "Add a porch (floor, posts and a flat or gabled roof) on the ground floor, centred over the outside door on that side when there is one. The side defaults to the front of the house.",
+  description: "Add a porch, from a simple canopy to a grand columned portico, on the ground floor, centred over the outside door on that side when there is one. The side defaults to the front of the house.",
   input: z.object({
     side: sideSchema.optional(),
     widthM: z.number().min(ELEMENT_LIMITS.porch.width.min).max(ELEMENT_LIMITS.porch.width.max).optional(),
     depthM: z.number().min(ELEMENT_LIMITS.porch.depth.min).max(ELEMENT_LIMITS.porch.depth.max).optional(),
+    style: z.enum(PORCH_STYLES).optional().describe(PORCH_WORDS),
     roof: z.enum(ELEMENT_ROOFS).optional(),
     withoutDoor: z.boolean().optional().describe("True only when the user wants a porch or veranda where there's no door."),
   }),
-  run({ document, idPrefix }, { side, widthM, depthM, roof, withoutDoor }) {
-    const width = widthM ?? ELEMENT_LIMITS.porch.width.default;
+  run({ document, idPrefix }, { side, widthM, depthM, style, roof, withoutDoor }) {
+    const usual = style && PORCH_STYLE_SIZE[style];
+    const width = widthM ?? usual?.width ?? ELEMENT_LIMITS.porch.width.default;
     const ground = document.levels[0];
     const s = side ?? frontSide(ground);
     if (!withoutDoor) {
       const withDoors = SIDES.filter((x) => wallsFacing(ground, x).some((id) => Object.values(ground.openings).some((o) => o.wallId === id && o.kind === "door" && !o.garage)));
       if (!withDoors.includes(s)) return fail("no-door", `There's no outside door on the ${s} side for a porch to shelter. ${withDoors.length ? `The outside doors are on the ${withDoors.join(" and ")}.` : "The house has no outside door."} Put the porch there, or add a door on the ${s} side first with add_door from a hall, kitchen or living space. Pass withoutDoor only when the user wants a porch there with no door.`);
     }
-    return addOn(document, idPrefix, 0, "porch", s, (wallId, offset) => ({ kind: "porch", wallId, offset, width, depth: depthM ?? ELEMENT_LIMITS.porch.depth.default, roof: roof ?? "gabled" }), width, true);
+    const longest = Math.max(0, ...wallsFacing(ground, s).map((id) => deriveLevelGeometry(ground).axes.get(id)!.length));
+    // A portico narrower than usual on a narrow house, rather than none.
+    const fits = widthM ? width : Math.max(ELEMENT_LIMITS.porch.width.min, Math.min(width, Math.floor(longest * 10) / 10));
+    return addOn(document, idPrefix, 0, "porch", s, (wallId, offset) => ({ kind: "porch", wallId, offset, width: fits, depth: depthM ?? usual?.depth ?? ELEMENT_LIMITS.porch.depth.default, roof: roof ?? (style === "canopy" || style === "veranda" ? "flat" : "gabled"), ...(style && style !== "posts" ? { style } : {}) }), fits, true);
   },
 });
 
@@ -186,6 +195,56 @@ const addDormers = tool({
     const top = analyzeEnvelope(document.levels[document.levels.length - 1]);
     if (top.ok && top.info.edges.length === 4 && gableEnd(document, appearance, side)) return fail("no-slope", `The ${side} side is a gable end, with no roof slope to hold dormers. Put them on ${side === "north" || side === "south" ? "the east or west" : "the north or south"} side, or turn the gables.`);
     return addDormersOn(document, idPrefix, side, count ?? 1, widthM ?? ELEMENT_LIMITS.dormer.width.default, roof ?? "gabled");
+  },
+});
+
+const addToRoof = tool({
+  name: "add_to_roof",
+  description: "Lay solar panels or rooflights in the roof over the top floor, on one side of the house, up the slope from the wall there. Both also stand on a flat roof. Solar defaults to the sunniest slope that has room; rooflights can be several, spaced evenly.",
+  input: z.object({
+    what: z.enum(["solar", "rooflight"]),
+    side: sideSchema.optional(),
+    count: z.number().int().min(1).max(6).optional().describe("How many rooflights."),
+    widthM: z.number().min(0.5).max(ELEMENT_LIMITS.solar.width.max).optional().describe("Along the wall: a panel is about 1.05 m wide, so 4.3 is four across."),
+    depthM: z.number().min(0.6).max(ELEMENT_LIMITS.solar.depth.max).optional().describe("Up the slope: a panel is about 1.75 m, so 3.6 is two rows."),
+  }),
+  run({ document, idPrefix, appearance }, { what, side, count, widthM, depthM }) {
+    const limits = ELEMENT_LIMITS[what];
+    const clampTo = (v: number, l: { min: number; max: number }) => Math.min(Math.max(v, l.min), l.max);
+    const [asked, depth] = [clampTo(widthM ?? limits.width.default, limits.width), clampTo(depthM ?? limits.depth.default, limits.depth)];
+    const n = what === "rooflight" ? (count ?? 1) : 1;
+    const level = document.levels[document.levels.length - 1];
+    const top = analyzeEnvelope(level);
+    const plain = top.ok && top.info.edges.length === 4;
+    const sloped = (s: EnvelopeSide) => appearance.roofForm !== "gabled" || !plain || !gableEnd(document, appearance, s);
+    if (side && !sloped(side)) return fail("no-slope", `The ${side} side is a gable end, with no roof slope. Use the ${side === "north" || side === "south" ? "east or west" : "north or south"} side.`);
+    // The plan's bottom is south, where panels get the most sun; rooflights look best kept off the street.
+    const front = frontSide(level);
+    const order: EnvelopeSide[] = side ? [side] : what === "solar" ? ["south", "west", "east", "north"] : [...SIDES].sort((a, b) => Number(a === front) - Number(b === front));
+    const extended = extensionWallIds(level);
+    const axes = deriveLevelGeometry(level).axes;
+    for (const s of order.filter(sloped))
+      for (const wallId of wallsFacing(level, s).filter((id) => !extended.has(id))) {
+        const length = axes.get(wallId)!.length;
+        const taken: Array<readonly [number, number]> = Object.values(level.elements ?? {})
+          .filter((e) => e.wallId === wallId && inRoof(e.kind))
+          .map((e) => [e.offset, e.offset + e.width] as const);
+        // Clear of a hip's slant at each corner, narrower where the wall is short.
+        const width = what === "solar" && !widthM ? Math.min(asked, Math.max(limits.width.min, length - 3)) : asked;
+        const commands: PlanCommand[] = [];
+        for (let i = 0; i < n; i++) {
+          const offset = length < width ? null : fitOn(length, width, (length * (i + 1)) / (n + 1), taken);
+          if (offset === null) break;
+          taken.push([offset, offset + width]);
+          commands.push({ type: "addElement", levelId: level.id, element: { kind: what, wallId, offset, width, depth } });
+        }
+        if (commands.length < n) continue;
+        const result = runAll(document, commands, idPrefix);
+        if (!result.ok) return result;
+        const name = what === "solar" ? `${m(width)} m of solar panels` : n > 1 ? `${n} rooflights` : `a ${m(width)} m rooflight`;
+        return { ok: true, kind: "change", document: result.document, summary: `Added ${name} on the ${s} side of the roof.`, roomIds: [] };
+      }
+    return fail("no-space", `There's no clear stretch of roof${side ? ` on the ${side} side` : ""} for ${what === "solar" ? "solar panels" : "that"}.`);
   },
 });
 
@@ -279,12 +338,12 @@ function doorGone(before: Level, after: PlanDocument, { door }: Balcony): string
 
 const removeElement = tool({
   name: "remove_exterior_element",
-  description: "Remove a porch, chimney, dormer or balcony by its id (listed under each floor's exterior in the plan summary).",
+  description: "Remove a porch, chimney, dormer, balcony, solar panels or a rooflight by its id (listed under each floor's exterior in the plan summary).",
   input: z.object({ elementId: z.string().min(1) }),
   run({ document, idPrefix }, { elementId }) {
     const level = document.levels.find((l) => l.elements?.[elementId]);
     const element = level?.elements?.[elementId];
-    if (!level || !element) return fail("not-found", `There is no porch, chimney, dormer or balcony with id "${elementId}".`);
+    if (!level || !element) return fail("not-found", `There is nothing on the house with id "${elementId}".`);
     const result = runAll(document, [{ type: "deleteElement", elementId }], idPrefix);
     if (!result.ok) return result;
     return { ok: true, kind: "change", document: result.document, summary: `Removed the ${ELEMENT_LABEL[element.kind].toLowerCase()}${element.kind === "balcony" ? doorGone(level, result.document, element) : ""}.`, roomIds: [] };
@@ -295,7 +354,7 @@ const lengthSchema = (l: { min: number; max: number }) => z.number().min(l.min).
 const sectionRoofInput = {
   roof: z.enum(SECTION_ROOF_FORMS).optional().describe("flat, lean_to (one slope down from the house), gabled or hipped."),
   pitch: z.number().min(5).max(50).optional().describe("Degrees; leave out for the usual pitch."),
-  covering: z.enum(ROOF_FINISHES).optional().describe("Membrane only lies flat; slate, tile and shingle only slope; zinc does both. Leave out to match the house."),
+  covering: z.enum(ROOF_FINISHES).optional().describe("Membrane only lies flat; slate, tile, shingle and thatch only slope; living (planted) only lies flat; zinc and copper do both. Leave out to match the house."),
 };
 /** A section's roof as asked for, on top of what it has; a covering that can't go on the shape is refused rather than dropped. */
 function sectionRoof(now: SectionRoof, ask: { roof?: SectionRoof["form"]; pitch?: number; covering?: SectionRoof["finish"] }): SectionRoof | string {
@@ -423,7 +482,7 @@ const setWingRoofTool = tool({
   },
 });
 
-export const exteriorTools: AgentTool[] = [setWallFinish, setWindowStyle, addPorch, addChimney, addDormers, withKnockOns(addExtensionTool), withKnockOns(updateExtensionTool), withKnockOns(removeExtensionTool, { allowLoss: true }), setWingRoofTool, withKnockOns(fillMarkedArea), withKnockOns(removeElement)];
+export const exteriorTools: AgentTool[] = [setWallFinish, setWindowStyle, addPorch, addChimney, addDormers, addToRoof, withKnockOns(addExtensionTool), withKnockOns(updateExtensionTool), withKnockOns(removeExtensionTool, { allowLoss: true }), setWingRoofTool, withKnockOns(fillMarkedArea), withKnockOns(removeElement)];
 
 /** What the model sees of a floor's outside: finishes that differ from the house's, window styles, and elements with their ids. */
 export function exteriorSummary(level: Level) {
@@ -433,8 +492,12 @@ export function exteriorSummary(level: Level) {
     .filter((w) => w.role === "external" && w.finish)
     .map((w) => ({ side: sideOf(w.id), finish: w.finish, ...(w.finishColour ? { colour: w.finishColour } : {}) }));
   const windows: Record<string, number> = {};
-  for (const o of Object.values(level.openings)) if (o.kind === "window") windows[`${o.style ?? "casement"}${o.shutters ? " with shutters" : ""}`] = (windows[`${o.style ?? "casement"}${o.shutters ? " with shutters" : ""}`] ?? 0) + 1;
-  const elements = Object.values(level.elements ?? {}).map((e) => ({ id: e.id, kind: e.kind, side: sideOf(e.wallId), widthM: round1(e.width), ...("depth" in e ? { depthM: round1(e.depth) } : {}), ...("roof" in e ? { roof: e.roof } : {}), ...(e.kind === "balcony" ? { balustrade: e.balustrade ?? "metal" } : {}) }));
+  for (const o of Object.values(level.openings)) {
+    if (o.kind !== "window") continue;
+    const words = `${o.shape ? `${o.shape} ` : ""}${o.style ?? "casement"}${o.shutters ? " with shutters" : ""}`;
+    windows[words] = (windows[words] ?? 0) + 1;
+  }
+  const elements = Object.values(level.elements ?? {}).map((e) => ({ id: e.id, kind: e.kind, side: sideOf(e.wallId), widthM: round1(e.width), ...("depth" in e ? { depthM: round1(e.depth) } : {}), ...("roof" in e ? { roof: e.roof } : {}), ...(e.kind === "porch" ? { style: e.style ?? "posts" } : {}), ...(e.kind === "balcony" ? { balustrade: e.balustrade ?? "metal" } : {}) }));
   const roofWords = (r: SectionRoof) => ({ roof: r.form, ...(r.pitch !== undefined ? { pitch: r.pitch } : {}), ...(r.finish ? { covering: r.finish } : {}) });
   const extensions = extensionParts(level).map((x) => ({ id: x.extension.id, side: x.facing, roomId: x.extension.roomId, widthM: round1(x.width), depthM: round1(x.depth), heightM: round1(x.height), ...roofWords(x.extension.roof) }));
   const wings = wingsOf(level).map((w) => ({ id: w.wallId, reaches: w.facing, ...(level.wingRoofs?.[w.wallId] ? roofWords(level.wingRoofs[w.wallId]) : { roof: "house" }) }));

@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { Furniture } from "@/domain/plan/types";
 import { styleOfItem, type StyleArg } from "@/domain/interior/itemStyles";
-import { assetForItem, assetScale, type FurnitureAsset } from "../assets/manifest";
+import { assetCount, assetForItem, assetScale, type FurnitureAsset } from "../assets/manifest";
 
 /**
  * The asset library's pictures of furniture seen from above (ADR 0012), for
@@ -86,7 +86,7 @@ export interface SpritePlacement {
  */
 export function spriteTransform(item: Furniture, asset: FurnitureAsset): Omit<SpritePlacement, "image"> {
   const [sx, , sz] = assetScale(item, asset);
-  const width = (asset.sprite.width / asset.sprite.pxPerM) * sx;
+  const width = (asset.sprite.width / asset.sprite.pxPerM) * sx * assetCount(item, asset);
   const height = (asset.sprite.height / asset.sprite.pxPerM) * sz;
   return { x: item.position.x, y: item.position.y, width, height, offsetX: width / 2, offsetY: height / 2, rotation: item.rotation, scaleY: -1 };
 }

@@ -4,9 +4,11 @@ import {
   axisToOutside,
   checkOutlineRing,
   classifyOutline,
+  edgeNormal,
   offsetRing,
   outlineEdges,
   reflexVertices,
+  SIDE_NORMAL,
   type EnvelopeSide,
   type OutlineFamily,
 } from "./outline";
@@ -32,7 +34,7 @@ export interface EnvelopeEdge {
 
 /**
  * Derived description of the house outline: external walls forming a
- * closed, counterclockwise, right-angle polygon. Rectangle-era fields keep
+ * closed, counterclockwise polygon, right-angled or not. Rectangle-era fields keep
  * their names and mean the bounding box, so framing, cameras and overall
  * dimensions work unchanged for any shape.
  */
@@ -60,6 +62,8 @@ export interface EnvelopeInfo {
   /** External walls facing each side, in ring order. */
   wallsFacing: Record<EnvelopeSide, Id[]>;
   isRectangle: boolean;
+  /** Has walls that are neither horizontal nor vertical. */
+  angled: boolean;
   family: OutlineFamily;
   reflexCount: number;
   /** Area inside the outside faces, m². */
@@ -85,16 +89,14 @@ export function analyzeEnvelope(level: Level): EnvelopeResult {
 
 function analyze(level: Level): EnvelopeResult {
   const ids = level.envelope.wallIds;
-  if (ids.length < 4) return { ok: false, message: "The house outline needs at least four walls.", wallIds: [...ids] };
+  if (ids.length < 3) return { ok: false, message: "The house outline needs at least three walls.", wallIds: [...ids] };
   if (new Set(ids).size !== ids.length) return { ok: false, message: "The house outline must reference distinct walls.", wallIds: [...ids] };
   for (const id of ids) {
     const wall = level.walls[id];
     if (!wall) return { ok: false, message: `Envelope wall ${id} does not exist.`, wallIds: [id] };
     if (wall.role !== "external") return { ok: false, message: "Envelope walls must be external.", wallIds: [id] };
     const axis = wallAxis(level, wall);
-    if (!axis || (axis.orientation !== "horizontal" && axis.orientation !== "vertical")) {
-      return { ok: false, message: "Envelope walls must be horizontal or vertical.", wallIds: [id] };
-    }
+    if (!axis || axis.orientation === "degenerate") return { ok: false, message: "The house outline has a wall of zero length.", wallIds: [id] };
   }
   const n = ids.length;
   for (let i = 0; i < n; i++) {
@@ -110,6 +112,7 @@ function analyze(level: Level): EnvelopeResult {
   const outsideRing = axisToOutside(axisRing, thicknesses);
   const insideRing = offsetRing(axisRing, thicknesses.map((t) => -t / 2));
   const edges = outlineEdges(axisRing);
+  const angled = edges.some((e) => e.oblique);
   const outsideEdges = outlineEdges(outsideRing);
   const reflex = new Set(reflexVertices(axisRing));
   const axisRect = rectFromPoints(axisRing);
@@ -126,6 +129,15 @@ function analyze(level: Level): EnvelopeResult {
   const thickness = {} as Record<EnvelopeSide, number>;
   for (const side of SIDES) {
     let best: (typeof edges)[number] | null = null;
+    // Where walls run at an angle, none may lie along the bounding box: the one that faces this way furthest out stands for the side.
+    if (angled) {
+      const n = SIDE_NORMAL[side];
+      const reach = (e: (typeof edges)[number]) => (e.facing === side ? 1000 : 0) + n.x * e.start.x + n.x * e.end.x + n.y * e.start.y + n.y * e.end.y + 2 * (n.x * edgeNormal(e).x + n.y * edgeNormal(e).y);
+      best = edges.reduce((m, e) => (reach(e) > reach(m) + EPS ? e : m));
+      sides[side] = ids[best.index];
+      thickness[side] = level.walls[sides[side]].thickness;
+      continue;
+    }
     for (const e of edges) {
       if (e.facing !== side || Math.abs(e.line - boxLine[side]) > EPS) continue;
       if (!best || e.length > best.length + EPS) best = e;
@@ -159,7 +171,8 @@ function analyze(level: Level): EnvelopeResult {
         endCorner: reflex.has((e.index + 1) % n) ? "reflex" : "convex",
       })),
       wallsFacing,
-      isRectangle: n === 4,
+      isRectangle: n === 4 && !angled,
+      angled,
       family: classifyOutline(axisRing),
       reflexCount: reflex.size,
       grossArea: ringSignedArea(outsideRing),

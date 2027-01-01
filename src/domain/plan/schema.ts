@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BALUSTRADES, DRIVEWAY_SURFACES, ELEMENT_LIMITS, ELEMENT_ROOFS, EXTERIOR_FINISHES, GARAGE_ROOFS, GROUND_LIMITS, PATIO_SURFACES, ROOF_FINISHES, SECTION_ROOF_FORMS, WALL_COLOURS, WINDOW_STYLES } from "../exterior/catalog";
+import { BALUSTRADES, DRIVEWAY_SURFACES, ELEMENT_LIMITS, ELEMENT_ROOFS, PORCH_STYLES, EXTERIOR_FINISHES, GARAGE_ROOFS, GROUND_LIMITS, GROUND_STYLES, PATIO_SURFACES, POOL_SURROUNDS, ROOF_FINISHES, SECTION_ROOF_FORMS, WALL_COLOURS, WINDOW_SHAPES, WINDOW_STYLES } from "../exterior/catalog";
 
 /**
  * Runtime schema for the native PlanDocument format.
@@ -9,7 +9,7 @@ import { BALUSTRADES, DRIVEWAY_SURFACES, ELEMENT_LIMITS, ELEMENT_ROOFS, EXTERIOR
  * geometric validity is checked by the command layer.
  */
 
-export const CURRENT_SCHEMA_VERSION = 12 as const;
+export const CURRENT_SCHEMA_VERSION = 15 as const;
 
 const idSchema = z.string().min(1).max(200);
 const lengthSchema = z.number().positive();
@@ -63,6 +63,8 @@ export const windowSchema = z.object({
   shutters: z.boolean().optional(),
   /** A bay: the window stands out from its wall. Outside walls only. */
   bay: z.boolean().optional(),
+  /** Its outline; absent means square. Outside walls only, and not a bay. */
+  shape: z.enum(WINDOW_SHAPES).optional(),
 });
 
 export const openingSchema = z.discriminatedUnion("kind", [doorSchema, windowSchema]);
@@ -84,6 +86,16 @@ export const ROOM_TYPES = [
   "office",
   "storage",
   "garage",
+  "pool",
+  "gym",
+  "cinema",
+  "games",
+  "library",
+  "wine_cellar",
+  "spa",
+  "dressing",
+  "playroom",
+  "pantry",
   "other",
 ] as const;
 
@@ -103,7 +115,7 @@ const areaSchema = z.number().positive().max(10_000);
 export const CIRCULATION_KINDS = ["entry", "corridor", "landing", "hub"] as const;
 
 /** The interior styles (furniture, floors and photo renders); the project picks one and a room may choose its own. */
-export const INTERIOR_STYLES = ["modern", "scandinavian", "warm_minimal", "industrial", "farmhouse", "coastal"] as const;
+export const INTERIOR_STYLES = ["modern", "scandinavian", "warm_minimal", "industrial", "farmhouse", "coastal", "cosy", "mid_century", "traditional"] as const;
 
 /** The curated paint colours a room's walls can take (their shades live in src/domain/interior/paint.ts). */
 export const PAINT_COLOURS = ["chalk", "linen", "stone", "sage", "sky", "blush", "clay", "ochre", "navy", "charcoal", "forest"] as const;
@@ -165,6 +177,61 @@ export const FURNITURE_KINDS = [
   "shelving",
   "car",
   "plant",
+  "corner_sofa",
+  "fireplace",
+  "grand_piano",
+  "dining_set_10",
+  "freestanding_bath",
+  "double_basin",
+  "swimming_pool",
+  "hot_tub",
+  "sauna",
+  "lounger",
+  "treadmill",
+  "exercise_bike",
+  "weight_bench",
+  "dumbbell_rack",
+  "exercise_mat",
+  "cinema_screen",
+  "cinema_seats",
+  "pool_table",
+  "table_tennis",
+  "bar_counter",
+  "wine_rack",
+  "daybed",
+  "ottoman",
+  "side_table",
+  "console_table",
+  "cabinet",
+  "piano",
+  "dining_table",
+  "dining_set_8",
+  "dining_set_round",
+  "dining_chair",
+  "bar_stool",
+  "bench",
+  "cooker",
+  "bunk_bed",
+  "cot",
+  "dressing_table",
+  "coat_stand",
+  "room_divider",
+  "floor_clock",
+  "basket",
+  "floor_lamp",
+  "table_lamp",
+  "pendant_light",
+  "ceiling_fan",
+  "wall_light",
+  "rug",
+  "mirror",
+  "wall_art",
+  "wall_shelf",
+  "wall_clock",
+  "vase",
+  "books",
+  "ornament",
+  "tabletop_plant",
 ] as const;
 
 /** Colours a piece can take in place of its style's (shades in src/domain/interior/furnitureColours.ts). */
@@ -195,6 +262,10 @@ export const furnitureSchema = z.object({
   colour: z.enum(FURNITURE_COLOURS).optional(),
   /** Kitchen units, islands and worktops only: the top; absent means the usual grey. */
   top: z.enum(WORKTOP_MATERIALS).optional(),
+  /** Which design of its kind it is (src/domain/furniture/designs.ts); absent means the one that goes with the room's style. */
+  design: idSchema.optional(),
+  /** Pieces hung on a wall only: how far their foot is off the floor; absent means the kind's usual height. */
+  elevation: z.number().min(0).max(10).optional(),
 });
 
 const hostedShape = {
@@ -214,6 +285,8 @@ export const porchSchema = z.object({
   /** How far it stands out from the wall's outside face. */
   depth: z.number().min(ELEMENT_LIMITS.porch.depth.min).max(ELEMENT_LIMITS.porch.depth.max),
   roof: z.enum(ELEMENT_ROOFS),
+  /** How it's held up; absent means posts. */
+  style: z.enum(PORCH_STYLES).optional(),
 });
 
 /** A chimney stack built against an outside wall, rising clear of the roof. Ground floor only. */
@@ -232,6 +305,17 @@ export const dormerSchema = z.object({
   kind: z.literal("dormer"),
   roof: z.enum(ELEMENT_ROOFS),
 });
+
+const inRoofShape = <K extends "solar" | "rooflight">(kind: K) =>
+  z.object({
+    ...hostedShape,
+    kind: z.literal(kind),
+    /** Up the slope of the roof, above the wall it's hosted on; on a flat roof, in from the edge. */
+    depth: z.number().min(ELEMENT_LIMITS[kind].depth.min).max(ELEMENT_LIMITS[kind].depth.max),
+  });
+/** Solar panels on the roof, and a window lying in it. Top floor only. */
+export const solarSchema = inRoofShape("solar");
+export const rooflightSchema = inRoofShape("rooflight");
 
 /** A balcony: a floor and a balustrade standing out from an outside wall of an upper floor. */
 export const balconySchema = z.object({
@@ -252,7 +336,7 @@ export const balconySchema = z.object({
  * Further kinds (later services such as
  * wiring and pipe runs) join this union.
  */
-export const elementSchema = z.discriminatedUnion("kind", [porchSchema, chimneySchema, dormerSchema, balconySchema]);
+export const elementSchema = z.discriminatedUnion("kind", [porchSchema, chimneySchema, dormerSchema, balconySchema, solarSchema, rooflightSchema]);
 
 const groundShape = <K extends keyof typeof GROUND_LIMITS>(kind: K) => ({
   id: idSchema,
@@ -267,7 +351,10 @@ const groundShape = <K extends keyof typeof GROUND_LIMITS>(kind: K) => ({
   depth: z.number().min(GROUND_LIMITS[kind].depth.min).max(GROUND_LIMITS[kind].depth.max),
 });
 
-/** Something in the garden, apart from the house: a patio, a driveway or a detached garage. */
+/** One that comes in several sorts; absent means the usual one (the first). */
+const styledGround = <K extends keyof typeof GROUND_STYLES>(kind: K) => z.object({ ...groundShape(kind), style: z.enum(GROUND_STYLES[kind] as (typeof GROUND_STYLES)[K]).optional() });
+
+/** Something in the garden, apart from the house: a patio, a driveway, a detached garage, a pool and so on. */
 export const groundSchema = z.discriminatedUnion("kind", [
   /** Absent surfaces mean the kind's usual one (the first it can take). */
   z.object({ ...groundShape("patio"), surface: z.enum(PATIO_SURFACES).optional() }),
@@ -278,6 +365,21 @@ export const groundSchema = z.discriminatedUnion("kind", [
     /** Its own facing; absent means the house's. */
     finish: z.enum(EXTERIOR_FINISHES).optional(),
   }),
+  /** What's laid round it; absent means paving slabs. */
+  styledGround("pool").extend({ surround: z.enum(POOL_SURROUNDS).optional() }),
+  /** Roof and facing as a garage's. A greenhouse has neither. */
+  styledGround("garden_room").extend({ roof: z.enum(GARAGE_ROOFS), finish: z.enum(EXTERIOR_FINISHES).optional() }),
+  styledGround("carport").extend({ roof: z.enum(GARAGE_ROOFS) }),
+  styledGround("hot_tub"),
+  styledGround("pergola"),
+  styledGround("outdoor_kitchen"),
+  styledGround("fire_pit"),
+  styledGround("fountain"),
+  styledGround("court"),
+  styledGround("tree"),
+  styledGround("flower_bed"),
+  styledGround("garden_wall"),
+  styledGround("gates"),
 ]);
 
 /** The roof over one section of the house: an extension, or a wing given a roof apart from the rest. */
@@ -348,7 +450,7 @@ export const levelSchema = z.object({
    */
   envelope: z.object({
     kind: z.literal("polygon"),
-    wallIds: z.array(idSchema).min(4).max(64),
+    wallIds: z.array(idSchema).min(3).max(64),
   }),
   rearWallId: idSchema.nullable(),
 });
@@ -384,6 +486,14 @@ export const planDocumentSchema = z.object({
   name: z.string().max(200),
   units: z.literal("m"),
   levels: z.array(levelSchema).min(1),
+  /**
+   * The floor below ground, kept apart from `levels` so that those still run
+   * from the ground up and the outside of the house never sees it. It has an
+   * outline of its own, which may reach out under the garden. Its elevation
+   * is negative: its ceiling height and the ground floor's structure
+   * (`floorThickness`) below the ground floor.
+   */
+  basement: levelSchema.optional(),
   /** Absent when the house has no stairs. */
   staircases: z.record(idSchema, staircaseSchema).optional(),
 });

@@ -47,10 +47,10 @@ describe("native JSON files", () => {
     const doc = newHouse();
     const lvl = level(doc);
     const [vid] = Object.keys(lvl.vertices);
-    const broken = { ...doc, levels: [{ ...lvl, vertices: { ...lvl.vertices, [vid]: { x: 3.3, y: 2.2 } } }] };
+    const broken = { ...doc, levels: [{ ...lvl, vertices: { ...lvl.vertices, [vid]: { x: 9, y: 20 } } }] };
     const invalid = parsePlanDocumentJson(JSON.stringify(broken));
     expect(invalid.ok).toBe(false);
-    if (!invalid.ok) expect(invalid.issues[0].code).toMatch(/non-orthogonal-wall|envelope-invalid/);
+    if (!invalid.ok) expect(invalid.issues[0].code).toMatch(/envelope-invalid/);
   });
 
   it("imports as one undoable replacement and keeps the current plan on failure", () => {
