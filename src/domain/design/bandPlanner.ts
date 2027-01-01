@@ -68,7 +68,7 @@ export interface BandPlan {
   hall: Rect[];
 }
 
-interface Region {
+export interface Region {
   from: number;
   to: number;
   /** The side by the gallery and the outside wall. */
@@ -77,6 +77,8 @@ interface Region {
   side: "front" | "rear" | "end";
   /** Where the entrance is, seen from here. */
   centre: number;
+  /** Runs up the plan rather than across it: in a wing. */
+  turned?: boolean;
 }
 
 const snap = (v: number) => roundToPrecision(Math.round(v / 0.05) * 0.05);
@@ -295,11 +297,15 @@ function together(row: Unit[]): Unit[] {
 
 const MIN_FRONTAGE = 1.4;
 
+const same = (r: Rect): Rect => r;
+/** A rect with across and up changed over. */
+export const turn = (r: Rect): Rect => ({ minX: r.minY, maxX: r.maxY, minY: r.minX, maxY: r.maxX });
+
 /** The rooms of one unit in its slot. `inner` is the end of the slot nearer the entrance, where its small rooms go. */
 function draw(u: Unit, from: number, to: number, r: Region, inner: "from" | "to", scale: number): { rooms: LabeledRoom[]; door: number } {
   const depth = Math.abs(r.far - r.near);
   const dir = Math.sign(r.far - r.near);
-  const box = (a: number, b: number, c: number, d: number): Rect => ({ minX: roundToPrecision(Math.min(a, b)), maxX: roundToPrecision(Math.max(a, b)), minY: roundToPrecision(Math.min(c, d)), maxY: roundToPrecision(Math.max(c, d)) });
+  const box = (a: number, b: number, c: number, d: number): Rect => (r.turned ? turn : same)({ minX: roundToPrecision(Math.min(a, b)), maxX: roundToPrecision(Math.max(a, b)), minY: roundToPrecision(Math.min(c, d)), maxY: roundToPrecision(Math.max(c, d)) });
   const label = (room: BandRoom, rects: Rect[], extra: Partial<LabeledRoom> = {}): LabeledRoom => ({
     key: room.key,
     kind: "room",
@@ -481,6 +487,124 @@ function drawn(frame: BandFrame, { regions, rows, scale, ends }: { regions: Regi
     if (beside && start > 0) beside.rects.push({ minX: b0, maxX: b1, minY: 0, maxY: start });
   }
   return { rooms, hall };
+}
+
+/** A hall that rows of rooms open off, in a house with wings. */
+export interface Spine {
+  /** Where it runs, and its two sides. */
+  from: number;
+  to: number;
+  band: readonly [number, number];
+  turned?: boolean;
+  /** Ends that may stop at the last door, the room beside taking the rest. */
+  trim: { from: boolean; to: boolean };
+  /** The part that has to stay: where other halls and the stairs meet it. */
+  keep: readonly [number, number];
+}
+
+export interface RowFrame {
+  spines: readonly Spine[];
+  /** Halls between them: the entrance, and ways through a row to a wing. */
+  links: readonly Rect[];
+  /** Rows along a hall, by its index in `spines`. */
+  rows: ReadonlyArray<Region & { spine: number }>;
+  /** Parts of the house for one big room each, reached at their near side. */
+  whole: readonly Region[];
+  /** How much of the house is hall, 0 to 1. */
+  hall: number;
+  /** Whether a room that needs daylight gets none. Rooms in a row change places to avoid it. */
+  dark?: (room: LabeledRoom) => boolean;
+}
+
+/**
+ * The best way found to share the units out over the rows of a house with
+ * wings. As `planBand`, for any number of rows running either way.
+ */
+export function planRows(frame: RowFrame, units: readonly Unit[], under = Infinity): BandPlan | null {
+  const size = (r: Region) => (r.to - r.from) * Math.abs(r.far - r.near);
+  const total = units.reduce((s, u) => s + unitArea(u), 0);
+  const scale = [...frame.rows, ...frame.whole].reduce((s, r) => s + size(r), 0) / total;
+  const base = frame.hall * 10;
+  if (units.length < frame.rows.length + frame.whole.length || base >= under) return null;
+  let best: { cost: number; rows: Unit[][]; whole: Unit[] } | null = null;
+  const fill = (k: number, left: readonly Unit[], whole: Unit[], cost: number) => {
+    if (cost >= (best?.cost ?? under)) return;
+    if (k < frame.whole.length) {
+      const r = frame.whole[k];
+      const choices = left.filter((u) => !u.nook && !u.strip && u.main.target > 12).map((u) => ({ u, cost: rowCost([pricedIn(r, scale)(u)], r, scale) }));
+      for (const c of choices.filter((x) => Number.isFinite(x.cost)).sort((a, b) => a.cost - b.cost).slice(0, 2)) fill(k + 1, left.filter((u) => u !== c.u), [...whole, c.u], cost + c.cost);
+      return;
+    }
+    const shared = settle(left, frame.rows, scale);
+    if (shared && cost + shared.cost < (best?.cost ?? under)) best = { cost: cost + shared.cost, rows: shared.rows, whole };
+  };
+  fill(0, units, [], base);
+  if (!best) return null;
+  const chosen = best as { cost: number; rows: Unit[][]; whole: Unit[] };
+  const rooms: LabeledRoom[] = [];
+  frame.whole.forEach((r, i) => rooms.push(...draw(chosen.whole[i], r.from, r.to, r, "from", scale).rooms));
+  const ends = frame.spines.map(() => ({ from: { need: [] as number[], last: [] as LabeledRoom[] }, to: { need: [] as number[], last: [] as LabeledRoom[] } }));
+  for (const [i, r] of frame.rows.entries()) {
+    const spine = frame.spines[r.spine];
+    const lay = (row: readonly Unit[]) => {
+      const widths = widthsFor(row, r.to - r.from, Math.abs(r.far - r.near))!;
+      let at = r.from;
+      return row.map((u, k) => {
+        const from = at;
+        const to = (at = k === row.length - 1 ? r.to : snap(at + widths[k]));
+        const inner = (from + to) / 2 >= r.centre ? ("from" as const) : ("to" as const);
+        return { ...draw(u, from, to, r, inner, scale), from, to, inner };
+      });
+    };
+    const row = ordered(chosen.rows[i], r);
+    let laid = lay(row);
+    const dark = (slots: typeof laid) => slots.filter((s) => frame.dark?.(s.rooms[0])).length;
+    for (let now = dark(laid); now; ) {
+      const swaps = row.flatMap((_, a) => row.slice(a + 1).map((__, k) => [a, a + 1 + k] as const));
+      const other = swaps.map(([a, b]) => lay(row.map((u, k) => (k === a ? row[b] : k === b ? row[a] : u)))).find((s) => dark(s) < now);
+      if (!other) break;
+      laid = other;
+      const next = other.map((s) => row.find((u) => u.main.key === s.rooms[0].key)!);
+      row.splice(0, row.length, ...next);
+      now = dark(laid);
+    }
+    laid.forEach((made) => {
+      const { from: at, to, inner } = made;
+      rooms.push(...made.rooms);
+      const end = ends[r.spine];
+      if (at <= spine.from) {
+        end.from.need.push(inner === "to" ? made.door - MIN_FRONTAGE : at);
+        if (inner === "to") end.from.last.push(made.rooms[0]);
+      }
+      if (to >= spine.to) {
+        end.to.need.push(inner === "from" ? made.door + MIN_FRONTAGE : to);
+        if (inner === "from") end.to.last.push(made.rooms[0]);
+      }
+    });
+  }
+  const hall: Rect[] = [];
+  frame.spines.forEach((s, i) => {
+    let { from, to } = s;
+    const [v0, v1] = s.band;
+    const place = s.turned ? turn : same;
+    const end = ends[i];
+    if (s.trim.from && end.from.last.length) {
+      const cut = snap(Math.min(...end.from.need, s.keep[0]));
+      if (cut - from >= 0.8) {
+        end.from.last[end.from.last.length - 1].rects.push(place({ minX: from, maxX: cut, minY: v0, maxY: v1 }));
+        from = cut;
+      }
+    }
+    if (s.trim.to && end.to.last.length) {
+      const cut = snap(Math.max(...end.to.need, s.keep[1]));
+      if (to - cut >= 0.8) {
+        end.to.last[end.to.last.length - 1].rects.push(place({ minX: cut, maxX: to, minY: v0, maxY: v1 }));
+        to = cut;
+      }
+    }
+    hall.push(place({ minX: from, maxX: to, minY: v0, maxY: v1 }));
+  });
+  return { cost: chosen.cost, rooms, hall: [...hall, ...frame.links] };
 }
 
 /** A plan's rooms and hall as a layout, through the local frame's mapping to the plan. */

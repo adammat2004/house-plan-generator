@@ -30,6 +30,8 @@ export interface PlanningRequest {
    * (fillShape.ts). A house with walls at an angle is always filled this way.
    */
   fill?: boolean;
+  /** Rooms in the basement the house gets once it's planned; the brief no longer asks for one. */
+  basement?: readonly string[];
   /** Garages to build onto the finished house; the brief no longer asks for them as rooms. */
   garages?: readonly GarageWish[];
 }
