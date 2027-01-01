@@ -15,6 +15,8 @@ import { changesLayout, tidyByHand } from "@/domain/agent/knockOns";
 import { newlyHidden } from "@/domain/exterior/hidden";
 import { levelKeepOut } from "@/domain/geometry/stairs";
 import { turn } from "@/domain/furniture/geometry";
+import { raiseExtension } from "@/domain/design/extensionStoreys";
+import { extensionStoreys } from "@/domain/exterior/extensions";
 import { changedLevelId, floorAt, floorIndex, floorsOf, levelById, levelOf, storeyName } from "@/domain/plan/levels";
 import { addFilledBasement, BASEMENT_ROOM_NAME, basementText, type BasementRoom } from "@/domain/design/basement";
 import type { Furniture, FurnitureKind, FurnitureRotation, Id, Level, PlanDocument, Point2, Staircase, StairShape } from "@/domain/plan/types";
@@ -969,6 +971,27 @@ export function createEditorActions({ documents, session, project }: EditorStore
         return refused;
       }
       return showFilled(added, "Added");
+    },
+
+    /** Gives an extension this many storeys, with rooms up there that the landing leads to, as one change you can undo. */
+    raiseExtension(id: Id, storeys: number): CommandResult {
+      if (staged()) return STAGED;
+      if (readOnly()) return READ_ONLY;
+      const doc = current();
+      const x = extensionStoreys(doc, id);
+      if (!x.length || x.length === storeys) return { ok: true, document: doc, createdIds: [], changed: false };
+      // A flat roof suits an extension lower than the house; one that reaches the top takes after the house's own.
+      const house = project.getState().appearance?.roofForm;
+      const full = storeys === doc.levels.length && storeys > x.length && x[0].extension.roof.form === "flat" && house && house !== "flat";
+      const raised = raiseExtension(doc, id, storeys, newIdPrefix(), full ? { roof: { form: house } } : {});
+      if (!raised.ok) {
+        const refused: CommandResult = { ok: false, issues: raised.issues };
+        reportFailure(refused);
+        return refused;
+      }
+      commit(raised.document);
+      notify("success", storeys > x.length ? `Added a storey. ${raised.text} Undo to take it back.` : "Took the top storey off the extension. Undo to put it back.");
+      return { ok: true, document: current(), createdIds: [], changed: true };
     },
 
     /** Digs a basement with stairs down to it and the rooms asked for (or the usual ones), as one change you can undo, and shows it. */

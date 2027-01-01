@@ -1,7 +1,7 @@
 import { BRIEF_LIMITS, type HouseBrief } from "../brief/schema";
 import { assessHouse, LIGHT_RATIO, neighbourRooms, roomRegion, roomWalls, type AssessedRoom } from "../design/analysis";
 import { STYLE_LOOKS, tasteOf, type StyleLook, type Taste } from "../design/taste";
-import { extensionParts } from "../exterior/extensions";
+import { extensionParts, storeysOf } from "../exterior/extensions";
 import { compassSide, rearSideOf, streetSide, type StreetSide } from "../exterior/facing";
 import { furnitureInRoom } from "../furniture/layout";
 import { levelOf } from "../plan/levels";
@@ -288,7 +288,9 @@ function extensionIdeas(f: Facts, extensionId: Id): Idea[] {
   if (!x) return [];
   const change = (id: string, icon: IdeaIcon, title: string, why: string, ask: string, input: Record<string, unknown>) => outside(`${id}-${extensionId}`, icon, title, why, ask, "update_extension", { extensionId, ...input });
   const deeper = Math.round((x.depth + 1.5) * 10) / 10;
+  const storeys = storeysOf(f.house.document, extensionId);
   return [
+    ...(storeys < f.house.document.levels.length ? [change("taller", "house", "Add a storey to the extension", "A room upstairs over it, as tall as the house there", `Make this extension ${["", "", "two", "three"][storeys + 1]} storeys`, { storeys: storeys + 1 })] : []),
     ...(x.extension.roof.form !== "lean_to" ? [change("lean-to", "house", "Give the extension a lean-to roof", "One slope, running down from the house", "Give this extension a lean-to roof", { roof: "lean_to" })] : []),
     change("deeper", "garden", "Make the extension deeper", `${deeper.toFixed(1)} m out from the house instead of ${x.depth.toFixed(1)} m`, `Make this extension ${deeper.toFixed(1)} m deep`, { depthM: deeper }),
     ...(x.extension.roof.form !== "gabled" ? [change("gable", "house", "Give the extension a gabled roof", "A pitched roof with a proper gable", "Give this extension a gabled roof", { roof: "gabled" })] : []),

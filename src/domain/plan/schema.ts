@@ -9,7 +9,7 @@ import { BALUSTRADES, DRIVEWAY_SURFACES, ELEMENT_LIMITS, ELEMENT_ROOFS, PORCH_ST
  * geometric validity is checked by the command layer.
  */
 
-export const CURRENT_SCHEMA_VERSION = 15 as const;
+export const CURRENT_SCHEMA_VERSION = 16 as const;
 
 const idSchema = z.string().min(1).max(200);
 const lengthSchema = z.number().positive();
@@ -393,13 +393,17 @@ export const sectionRoofSchema = z.object({
 
 /**
  * An extension: a rectangular room built out from an outside wall of the
- * ground floor, with a height and a roof of its own. Its three outside walls
+ * ground floor, with a height and a roof of its own. One of several storeys
+ * has a record on each floor it reaches, the upper ones naming the one on
+ * the ground (`base`), all with the same plan; the top one's roof shows. Its three outside walls
  * are ordinary outline walls and its room an ordinary room, so doors,
  * windows, facings and drawings need nothing special; its place and size are
  * read off those walls (exterior/extensions.ts), never stored twice.
  */
 export const extensionSchema = z.object({
   id: idSchema,
+  /** On an upper floor: the extension on the ground floor this is a storey of. */
+  base: idSchema.optional(),
   /** The wall farthest from the house. The walls either side of it in the outline are its sides. */
   frontWallId: idSchema,
   /** The house wall it covers: an internal wall while the extension stands. */
@@ -435,7 +439,7 @@ export const levelSchema = z.object({
   furniture: z.record(idSchema, furnitureSchema),
   /** Porches, chimneys, dormers and balconies on this floor's outside walls; absent when there are none. */
   elements: z.record(idSchema, elementSchema).optional(),
-  /** Extensions, ground floor only; absent when there are none. */
+  /** Extensions, and on upper floors the storeys of them that reach this high; absent when there are none. */
   extensions: z.record(idSchema, extensionSchema).optional(),
   /** Patios, driveways and detached garages, ground floor only; absent when there are none. */
   grounds: z.record(idSchema, groundSchema).optional(),

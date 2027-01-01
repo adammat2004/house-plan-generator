@@ -2,7 +2,7 @@ import { DEFAULT_APPEARANCE, type Appearance } from "@/domain/project/schema";
 import { trimsOf } from "../three/trims";
 import { buildBays } from "../three/bayWindow";
 import { GLAZED_DOOR } from "@/domain/exterior/catalog";
-import { extensionParts } from "@/domain/exterior/extensions";
+import { extensionParts, extensionStoreys, extensionTop } from "@/domain/exterior/extensions";
 import { analyzeEnvelope, type EnvelopeSide } from "@/domain/geometry/envelope";
 import { edgeNormal, SIDE_NORMAL } from "@/domain/geometry/outline";
 import type { ElementKind as ElementKindName, Id, Level, PlanDocument, Point2, WallColour, WallFinish as ExteriorFinish, WindowStyle } from "@/domain/plan/types";
@@ -312,12 +312,16 @@ export function buildElevations(plan: PlanDocument, roofForm: RoofForm | undefin
       }
     }
     // Above an extension lower than the house, the house's own wall shows behind it.
-    for (const x of extensionParts(plan.levels[0])) {
-      const host = plan.levels[0].walls[x.hostWallId];
+    for (const { extension } of extensionParts(plan.levels[0])) {
+      const storeys = extensionStoreys(plan, extension.id);
+      const x = storeys[storeys.length - 1];
+      const level = plan.levels[storeys.length - 1];
+      const host = level.walls[x.hostWallId];
+      const top = extensionTop(plan, extension.id);
       if (x.facing !== side || host.height <= x.height + 1e-6) continue;
       const [p, q] = [view.u({ x: x.rect.minX, y: x.rect.minY }), view.u({ x: x.rect.maxX, y: x.rect.maxY })];
       const depth = view.d(side === "north" || side === "east" ? { x: x.rect.minX, y: x.rect.minY } : { x: x.rect.maxX, y: x.rect.maxY });
-      walls.push({ wallId: host.id, u0: Math.min(p, q), u1: Math.max(p, q), z0: x.height, z1: host.height, depth, ...(host.finish ? { finish: host.finish, ...(host.finishColour ? { colour: host.finishColour } : {}) } : {}) });
+      walls.push({ wallId: host.id, u0: Math.min(p, q), u1: Math.max(p, q), z0: top, z1: level.elevation + host.height, depth, ...(host.finish ? { finish: host.finish, ...(host.finishColour ? { colour: host.finishColour } : {}) } : {}) });
     }
     // A wall carries on up past the floor slab to the wall standing on it, so there's no gap between storeys.
     for (const w of walls) {

@@ -1,7 +1,8 @@
 "use client";
 
 import { useRef, useState, type ReactNode } from "react";
-import { extensionParts, extensionWallIds, openWingsOf } from "@/domain/exterior/extensions";
+import { extensionParts, extensionStoreys, extensionWallIds, openWingsOf, storeysOf, wholeExtension } from "@/domain/exterior/extensions";
+import { storeyName } from "@/domain/plan/levels";
 import { ELEMENT_LABEL, EXTERIOR_FINISH_LABEL, GROUND_LABEL, GROUND_SURFACE_LABEL, inRoof, SECTION_ROOF_LABEL, WINDOW_STYLE_LABEL, WINDOW_STYLES } from "@/domain/exterior/catalog";
 import { groundsOf, groundStyleName, groundSurface } from "@/domain/exterior/grounds";
 import { LIMITS } from "@/domain/plan/defaults";
@@ -172,8 +173,8 @@ function pickedSettings(plan: PlanDocument, selection: { kind: string; id: Id } 
     };
   }
   if (kind === "extension") {
-    const x = extensionParts(ground).find((e) => e.extension.id === id);
-    return x ? { title: extensionName(ground, id), settings: <ExtensionSettings key={id} level={ground} x={x} /> } : null;
+    const x = wholeExtension(plan, id);
+    return x ? { title: extensionName(ground, id), settings: <ExtensionSettings key={id} plan={plan} x={x} /> } : null;
   }
   if (kind === "wing") {
     const wing = openWingsOf(plan.levels).find((w) => w.wing.wallId === id);
@@ -295,7 +296,7 @@ function OutsideList({ plan }: { plan: PlanDocument }) {
   const ground = plan.levels[0];
   const extensions = extensionParts(ground);
   const wings = openWingsOf(plan.levels);
-  const ofExtension = extensionWallIds(ground);
+  const ofExtension = new Set(plan.levels.flatMap((l) => [...extensionWallIds(l)]));
   const houseFinish = useProjectState((s) => s.appearance?.exterior);
   const finishOf = (w: OutsideWall) => {
     const f = activeLevelOf(plan, w.levelId).walls[w.wallId]?.finish;
@@ -357,16 +358,16 @@ function OutsideList({ plan }: { plan: PlanDocument }) {
                   <li key={x.extension.id}>
                     <button type="button" className="tree-row" onClick={() => pickExtension(x.extension.id)} data-testid="outside-extension">
                       <span>{extensionName(ground, x.extension.id)}</span>
-                      <span className="tree-meta">{SECTION_ROOF_LABEL[x.extension.roof.form]} roof</span>
+                      <span className="tree-meta">{storeysOf(plan, x.extension.id) > 1 ? `${storeysOf(plan, x.extension.id)} storeys, ${SECTION_ROOF_LABEL[x.extension.roof.form].toLowerCase()}` : SECTION_ROOF_LABEL[x.extension.roof.form]} roof</span>
                     </button>
                     <ul>
-                      {[x.frontWallId, x.sideAId, x.sideBId].map((id, i) => (
+                      {extensionStoreys(plan, x.extension.id).flatMap((s, k) => [s.frontWallId, s.sideAId, s.sideBId].map((id, i) => (
                         <li key={id}>
                           <button type="button" className="tree-row is-child" onClick={() => pickWall(plan, id)} data-testid="outside-extension-wall">
-                            <span>{["Front wall", "Left wall", "Right wall"][i]}</span>
+                            <span>{["Front wall", "Left wall", "Right wall"][i]}{k > 0 ? `, ${storeyName(k).toLowerCase()}` : ""}</span>
                           </button>
                         </li>
-                      ))}
+                      )))}
                     </ul>
                   </li>
                 ))}

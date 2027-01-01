@@ -21,7 +21,7 @@ export function planSummary(document: PlanDocument, brief: HouseBrief, selectedR
   const floors = floorsOf(document).map((level) => ({ level, index: floorIndex(document, level.id)! })).map(({ level, index }) => ({
     floor: storeyName(index),
     levelId: level.id,
-    ...(index >= 0 ? { outside: exteriorSummary(level) } : {}),
+    ...(index >= 0 ? { outside: exteriorSummary(level, document) } : {}),
     ...(index === 0 ? { garden: gardenSummary(level) } : {}),
     rooms: Object.values(level.rooms).map((room) => {
       const region = roomRegion(level, room.id);

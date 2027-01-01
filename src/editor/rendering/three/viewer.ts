@@ -6,7 +6,7 @@ import { analyzeEnvelope } from "@/domain/geometry/envelope";
 import { groundLevel, levelOf } from "@/domain/plan/levels";
 import type { Id, PlanDocument, RoomType } from "@/domain/plan/types";
 import type { ExtensionChanges } from "@/domain/commands";
-import { extensionById, extensionParts, extensionReach, extensionSetback, openWingsOf, type ExtensionParts } from "@/domain/exterior/extensions";
+import { extensionById, extensionParts, extensionReach, extensionSetback, extensionTop, openWingsOf, wholeExtension, type ExtensionParts } from "@/domain/exterior/extensions";
 import { ELEMENT_LIMITS, EXTENSION_LIMITS, inRoof } from "@/domain/exterior/catalog";
 import type { Ground as GardenItem, ElementKind, GroundKind, Level, NewGround, Opening } from "@/domain/plan/types";
 import { roofOptions } from "@/domain/project/exterior";
@@ -393,9 +393,10 @@ export class HouseViewer {
     this.dressRooms(model);
     this.groupParts();
     this.extensionOf.clear();
-    const ground = state.plan.levels[0];
-    for (const x of extensionParts(ground)) for (const id of [x.frontWallId, x.sideAId, x.sideBId]) this.extensionOf.set(id, x.extension.id);
-    for (const o of Object.values(ground.openings)) if (this.extensionOf.has(o.wallId)) this.extensionOf.set(o.id, this.extensionOf.get(o.wallId)!);
+    for (const level of state.plan.levels) {
+      for (const x of extensionParts(level)) for (const id of [x.frontWallId, x.sideAId, x.sideBId]) this.extensionOf.set(id, x.extension.base ?? x.extension.id);
+      for (const o of Object.values(level.openings)) if (this.extensionOf.has(o.wallId)) this.extensionOf.set(o.id, this.extensionOf.get(o.wallId)!);
+    }
     this.partDrag = null;
     this.openingDrag = null;
     // Furniture shows as boxes until its models arrive, then the house is built again with them.
@@ -471,7 +472,7 @@ export class HouseViewer {
     const garden = pick?.kind === "ground" ? this.state!.plan.levels[0].grounds?.[pick.id] : undefined;
     // Trees step out of the way of what's being worked on.
     this.showTrees();
-    const handled = extension ? handledExtension(extension) : garden ? handledGround(this.state!.plan.levels[0], garden) : null;
+    const handled = extension ? handledExtension(extension, extensionTop(this.state!.plan, extension.extension.id)) : garden ? handledGround(this.state!.plan.levels[0], garden) : null;
     this.overlay.show(handled, handled ? this.roofTopOf(handled.id) : 0);
     if (!box.isEmpty()) box.expandByScalar(0.04);
     (this.outline.material as THREE.LineBasicMaterial).color.set(drag?.problem || (this.openingDrag?.moved && this.openingDrag.problem) ? BAD_COLOUR : OK_COLOUR);
@@ -1288,7 +1289,7 @@ export class HouseViewer {
     const spot = grip === "move" ? null : GRIP_AT[grip];
     const p = extensionPoint(x, spot?.[0] ?? 0.5, spot?.[1] ?? 0.5);
     const anchor = at ?? new THREE.Vector3(p.x, spot ? spot[2] * x.height : this.roofTopOf(x.id) + 0.5, -p.y);
-    this.extensionDrag = { x, ...(x.kind === "ground" ? { ground: level.grounds?.[x.id] } : { extension: extensionById(level, x.id) }), level, grip, anchor, start: { x: e.clientX, y: e.clientY, id: e.pointerId }, base: null, moved: false, holder };
+    this.extensionDrag = { x, ...(x.kind === "ground" ? { ground: level.grounds?.[x.id] } : { extension: wholeExtension(this.state!.plan, x.id) }), level, grip, anchor, start: { x: e.clientX, y: e.clientY, id: e.pointerId }, base: null, moved: false, holder };
     this.extensionDrag.base = this.travelAt(this.extensionDrag, e.clientX, e.clientY);
     this.controls.enabled = false;
     holder.setPointerCapture(e.pointerId);
