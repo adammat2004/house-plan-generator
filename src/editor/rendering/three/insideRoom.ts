@@ -63,8 +63,10 @@ interface Host {
   covered(): number;
   /** Something in the scene changed without the plan changing. */
   redraw(): void;
-  /** Furniture that's to be moved about, drawn by itself; any other goes back with the rest. */
-  loosen(ids: Iterable<Id>): void;
+  /** Has furniture drawn by itself, to be moved about, and gives what goes along with it, if anything. */
+  lift(ids: ReadonlySet<Id>): THREE.Object3D | null;
+  /** Draws it with the rest again, with what `lift` gave. */
+  putBack(dressing: THREE.Object3D | null): void;
 }
 
 interface Drag {
@@ -77,6 +79,8 @@ interface Drag {
   offset: Point2;
   /** Everything that moves with it, turning about its middle. Gathered once it really moves. */
   pivot: THREE.Group | null;
+  /** What goes along with it: doors and handles, a rug, a lamp. */
+  dressing: THREE.Object3D | null;
   pose: FurniturePose;
   moved: boolean;
   clear: boolean;
@@ -251,7 +255,7 @@ export class InsideRoom {
     const item = level?.furniture[state.furnitureId];
     if (!level || !item || found?.thing.kind !== "furniture" || found.thing.id !== item.id) return false;
     const at = planOf(found.point);
-    this.drag = { item, level, pointer: e.pointerId, from: { x: e.clientX, y: e.clientY }, height: found.point.y, offset: { x: item.position.x - at.x, y: item.position.y - at.y }, pivot: null, pose: item, moved: false, clear: true };
+    this.drag = { item, level, pointer: e.pointerId, from: { x: e.clientX, y: e.clientY }, height: found.point.y, offset: { x: item.position.x - at.x, y: item.position.y - at.y }, pivot: null, dressing: null, pose: item, moved: false, clear: true };
     this.host.hold(true);
     this.host.canvas.setPointerCapture(e.pointerId);
     return true;
@@ -301,7 +305,7 @@ export class InsideRoom {
     const same = position.x === drag.item.position.x && position.y === drag.item.position.y && rotation === drag.item.rotation;
     // The plan changing draws the house again, with the piece where it was put.
     if (same || !this.handlers.move(drag.item.id, position, rotation)) this.letGo();
-    else this.host.loosen([]);
+    else this.host.putBack(null);
     this.drag = null;
     return true;
   }
@@ -316,10 +320,10 @@ export class InsideRoom {
       // Back among the rest, unless the house has been built again since.
       const house = this.host.house();
       if (drag.pivot.parent === house) {
-        for (const o of [...drag.pivot.children]) house.attach(o);
+        for (const o of [...drag.pivot.children]) if (o !== drag.dressing) house.attach(o);
         house.remove(drag.pivot);
-      }
-      this.host.loosen([]);
+        this.host.putBack(drag.dressing);
+      } else this.host.putBack(null);
     }
     this.host.hold(false);
     this.say(null);
@@ -365,16 +369,18 @@ export class InsideRoom {
   }
 
   /** Puts a piece's meshes, and those of what stands on it, under one pivot at its middle. */
-  private gather({ item, level }: Drag): THREE.Group {
+  private gather(drag: Drag): THREE.Group {
+    const { item, level } = drag;
     const house = this.host.house();
     const ids = new Set([item.id]);
     const all = Object.values(level.furniture);
     if (mountOf(item.kind) === "floor") for (const f of all) if (mountOf(f.kind) === "top" && supportOf(all, f)?.id === item.id) ids.add(f.id);
-    this.host.loosen(ids);
+    drag.dressing = this.host.lift(ids);
     const pivot = new THREE.Group();
     house.add(pivot);
     this.place(pivot, item);
     for (const child of [...house.children]) if (ids.has(child.userData.furnitureId as Id)) pivot.attach(child);
+    if (drag.dressing) pivot.attach(drag.dressing);
     return pivot;
   }
 

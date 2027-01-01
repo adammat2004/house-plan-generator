@@ -3863,17 +3863,6 @@ circle.plot-grab {
   display: none;
 }
 
-@media (max-width: 1023px) {
-  .is-reviewing .present-overlay {
-    bottom: 55%;
-    padding-right: var(--gutter);
-  }
-}
-
-.review-footer .export-menu > summary .btn {
-  width: 100%;
-}
-
 /* ── Inside a room: its panel, the bar over the view, and words by the pointer ── */
 .room-dressing .panel-tabs-wrap {
   padding: 0 var(--space-5);
@@ -3949,4 +3938,15 @@ circle.plot-grab {
   .canvas-area:has(.three-chrome > .three-bar) .bottom-centre {
     bottom: calc(var(--space-3) + 52px);
   }
+}
+
+@media (max-width: 1023px) {
+  .is-reviewing .present-overlay {
+    bottom: 55%;
+    padding-right: var(--gutter);
+  }
+}
+
+.review-footer .export-menu > summary .btn {
+  width: 100%;
 }

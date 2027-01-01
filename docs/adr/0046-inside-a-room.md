@@ -1,4 +1,4 @@
-# ADR 0045 — Designing a room from inside it
+# ADR 0046 — Designing a room from inside it
 
 - Status: accepted. Implemented 2027-01-01.
 - Builds on: [ADR 0033](0033-four-places.md), [ADR 0038](0038-furniture-designs.md), [ADR 0040](0040-basements-and-mansions.md)

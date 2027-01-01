@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { planLayouts } from "@/domain/design/stripPlanner";
 import { DEFAULT_BRIEF } from "@/domain/brief/schema";
-import { buildInteriors, roomAround, without } from "@/editor/rendering/three/interiorModel";
+import { buildInteriors, dressingOf, roomAround, without } from "@/editor/rendering/three/interiorModel";
 import { level, newHouse } from "../helpers";
 
 const plans = () =>
@@ -50,5 +50,18 @@ describe("room interiors", () => {
     expect(roomAround([room], p, 1.5)?.roomId).toBe(room.roomId);
     expect(roomAround([room], p, 6)).toBeNull();
     expect(roomAround([room], { x: 999, y: 999 }, 1.5)).toBeNull();
+  });
+
+  it("parts what goes along with a piece of furniture from the rest of the room", () => {
+    const rooms = plans().flatMap((p) => buildInteriors(p));
+    const all = (rs: typeof rooms) => rs.flatMap((r) => [...r.decor, ...r.rugs, ...r.lamps, ...r.vases]).length;
+    const owner = rooms.flatMap((r) => r.decor).find((d) => d.of)!.of!;
+    const ids = new Set([owner]);
+    const [moving, rest] = [dressingOf(rooms, ids, true), dressingOf(rooms, ids, false)];
+    expect(all(moving)).toBeGreaterThan(0);
+    expect(all(moving) + all(rest)).toBe(all(rooms));
+    expect(moving.flatMap((r) => r.decor).every((d) => d.of === owner)).toBe(true);
+    expect(moving.flatMap((r) => [...r.fittings, ...r.curtains, ...r.lights])).toEqual([]);
+    expect(rest.flatMap((r) => r.fittings)).toEqual(rooms.flatMap((r) => r.fittings));
   });
 });

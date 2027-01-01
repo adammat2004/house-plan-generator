@@ -20,7 +20,7 @@ import { groundOver, groundRect, wholeRect } from "@/domain/exterior/grounds";
 import { GROUND_KINDS, GROUND_LAYER } from "@/domain/exterior/catalog";
 import { streetward } from "@/domain/exterior/plotLay";
 import type { GroundChanges } from "@/domain/commands";
-import { buildInteriors, roomAround, type RoomInterior } from "./interiorModel";
+import { buildInteriors, dressingOf, roomAround, type RoomInterior } from "./interiorModel";
 import { clearGlass, InteriorLook, lightGarden, sealWalls } from "./interiorLook";
 import { buildInteriorScene, shutDoorsOf } from "./interiorScene";
 import { InsideRoom, type InsideHandlers, type InsideState, type InsideThing } from "./insideRoom";
@@ -324,7 +324,8 @@ export class HouseViewer {
         hold: (held) => void (this.controls.enabled = !held),
         covered: () => this.insets.right,
         redraw: () => this.redraw(),
-        loosen: (ids) => this.loosen(ids),
+        lift: (ids) => this.lift(ids),
+        putBack: (dressing) => this.putBack(dressing),
       },
       handlers.inside ?? { pickFurniture() {}, touch() {}, enter() {}, move: () => false, add() {} },
     );
@@ -1775,10 +1776,46 @@ export class HouseViewer {
     this.overhead = null;
     if (state.display.cutaway) return;
     this.rooms = buildInteriors(state.plan, state.upTo);
+    this.dress(model, this.rooms);
+  }
+
+  /** Draws what the rooms are fitted out with, in place of what was there. */
+  private dress(model: HouseModel, rooms: readonly RoomInterior[]) {
     const ceilings = model.ceilings ?? model.slabs.map((rect) => ({ rect, z: model.wallHeight }));
-    const { group, overhead } = buildInteriorScene(this.rooms, ceilings, { style: state.appearance.interiorStyle, furnished: state.display.furniture, detail: this.textures.detail }, this.textures);
+    const { group, overhead } = this.dressed(rooms, ceilings);
+    const was = this.overhead;
+    if (was?.parent) {
+      overhead.visible = was.visible;
+      this.discard(was.parent);
+    }
     this.house.add(group);
     this.overhead = overhead;
+  }
+
+  private dressed(rooms: readonly RoomInterior[], ceilings: Parameters<typeof buildInteriorScene>[1]) {
+    const state = this.state!;
+    return buildInteriorScene(rooms, ceilings, { style: state.appearance.interiorStyle, furnished: state.display.furniture, detail: this.textures.detail }, this.textures);
+  }
+
+  /** Takes something out of the scene, to be freed once the next frame has been drawn. */
+  private discard(o: THREE.Object3D) {
+    this.stale.push(new THREE.Group().add(o));
+  }
+
+  /** Has some furniture drawn by itself, to be moved about. Gives what goes along with it: a unit's doors, the rug under it, the lamp on it. */
+  private lift(ids: ReadonlySet<Id>): THREE.Object3D | null {
+    this.loosen(ids);
+    if (!this.model || !this.overhead) return null;
+    this.dress(this.model, dressingOf(this.rooms, ids, false));
+    return this.dressed(dressingOf(this.rooms, ids, true), []).group;
+  }
+
+  /** Draws lifted furniture with the rest again, where it came from. */
+  private putBack(dressing: THREE.Object3D | null) {
+    this.loosen([]);
+    if (!dressing || !this.model) return;
+    this.discard(dressing);
+    this.dress(this.model, this.rooms);
   }
 
   /** Which room the camera is in, if it's looking round inside. */
