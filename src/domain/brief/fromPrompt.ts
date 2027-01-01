@@ -69,6 +69,10 @@ export function briefFromPromptReply(reply: PromptReply): PromptBrief {
     if (reply.storeys > 3) notes.push("More than three storeys can't be planned yet; the brief is for three.");
     storeys = reply.storeys >= 3 ? 3 : reply.storeys === 2 ? 2 : 1;
   }
+  if (reply.storeys === null && bedrooms >= TWO_FLOORS_FROM) {
+    storeys = 2;
+    notes.push("You didn't say how many floors, so this house has two. Change it here if you'd like another number.");
+  }
   let targetArea: number | undefined;
   if (reply.targetArea !== null) {
     const rounded = Math.round(reply.targetArea);
@@ -80,6 +84,9 @@ export function briefFromPromptReply(reply: PromptReply): PromptBrief {
   if (fit && !fit.met) notes.push(fit.message);
   return { brief, reply: reply.reply, notes };
 }
+
+/** From this many bedrooms on, one floor makes a very long house, so it isn't what you get without asking. */
+const TWO_FLOORS_FROM = 6;
 
 /** The fields a person edits after the description is read. */
 export interface BriefFields {

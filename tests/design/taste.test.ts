@@ -65,6 +65,8 @@ describe("what a person says they like", () => {
     const out = tool.run({ ...h, idPrefix: "t-" }, tool.input.parse({ interiorStyle: "industrial", livingSpaces: "open" }));
     if (!out.ok || out.kind !== "change") throw new Error("failed");
     expect(out.document).toBe(h.document);
+    // The furniture changes all over the house, so the answer can't be that nothing did.
+    expect(out.summary).toContain("The furniture now has industrial designs and colours");
     expect(planSummary(out.document, out.brief!, null, undefined, out.appearance).theyLike).toEqual({ interiorStyle: "industrial", livingSpaces: "open" });
     expect(tool.run({ ...h, idPrefix: "t-" }, {})).toMatchObject({ ok: false });
   });

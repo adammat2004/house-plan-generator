@@ -146,7 +146,7 @@ Furniture:
 - Furniture never blocks an edit. A piece that ends up in a wall, a door swing or another piece is outlined in red, and the inspector says why.
 - Structure shows furniture faded. In 3D it can be hidden with **Show furniture**.
 
-- With an Anthropic API key, **Design the inside with AI** (in Inside, or by asking the chat to design the inside) does every room, or the ones you name, in the background. You carry on with the house meanwhile; the top bar shows how far it's got and can stop it or put a room back. It's one paid request a room. See ADR 0044.
+- With an Anthropic API key, **Design the inside with AI** (in Inside, or by asking the chat to design the inside) does every room, or the ones you name, in the background. You carry on with the house meanwhile; the top bar shows how far it's got and can stop it or put a room back. It's one paid request a room. See ADR 0045.
 
 Plan sense:
 

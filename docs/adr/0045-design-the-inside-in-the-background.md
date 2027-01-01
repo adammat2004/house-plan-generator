@@ -1,4 +1,4 @@
-# ADR 0044 — The inside is designed in the background, room by room
+# ADR 0045 — The inside is designed in the background, room by room
 
 - Status: accepted. Implemented 2027-01-01. Not yet run with the real AI.
 - Builds on: [ADR 0019](0019-assistant-tool-loop.md), [ADR 0026](0026-photo-to-room.md), [ADR 0038](0038-furniture-designs.md)
