@@ -84,6 +84,33 @@ describe("the assistant and a dream home's outside", () => {
     expect(exteriorSummary(level(arched.document)).windowStyles).toEqual({ "arched casement": 1 });
   });
 
+  it("puts a wall of glass where a garden door and windows stand, and keeps the door beside it", () => {
+    let doc = changed(house(10), "add_door", { roomId: roomId(house(10)), side: "north", widthM: 1.6 }).document;
+    doc = changed(doc, "add_window", { roomId: roomId(doc), side: "north" }).document;
+    const openings = (d: PlanDocument) => Object.values(level(d).openings).filter((o) => o.wallId === north.wallId).sort((a, b) => a.offset - b.offset);
+    const north = Object.values(level(doc).openings).find((o) => o.width === 1.6)!;
+    const refused = call(doc, "add_window", { roomId: roomId(doc), side: "north", glassWall: true, widthM: 6 });
+    expect(refused).toMatchObject({ ok: false, code: "no-space" });
+    expect(!refused.ok && refused.message).toMatch(/is the widest that fits beside what's there.*With replace it fits/);
+    const out = changed(doc, "add_window", { roomId: roomId(doc), side: "north", glassWall: true, widthM: 6, replace: true });
+    expect(out.summary).toContain("moved the 1.6 m door to the end of it");
+    const now = openings(out.document);
+    expect(now.filter((o) => o.kind === "window").map((o) => o.width)).toContain(6);
+    expect(now.find((o) => o.id === north.id)).toMatchObject({ kind: "door", width: 1.6 });
+    for (let i = 1; i < now.length; i++) expect(now[i].offset).toBeGreaterThanOrEqual(now[i - 1].offset + now[i - 1].width);
+    // Too wide even so: it says what would go in.
+    const most = call(doc, "add_window", { roomId: roomId(doc), side: "north", glassWall: true, widthM: 8, replace: true });
+    if (!most.ok) expect(most.message).toMatch(/fits with replace/);
+  });
+
+  it("never moves the front door for a wall of glass", () => {
+    const doc = house();
+    const door = Object.values(level(doc).openings).find((o) => o.kind === "door")!;
+    const out = call(doc, "add_window", { roomId: roomId(doc), side: "south", glassWall: true, widthM: 8, replace: true });
+    const after = out.ok && out.kind === "change" ? out.document : doc;
+    expect(level(after).openings[door.id]).toEqual(door);
+  });
+
   it("tells the photo what's there", () => {
     let doc = changed(house(), "add_porch", { style: "portico" }).document;
     doc = changed(doc, "add_to_garden", { kind: "pool", style: "oval" }).document;

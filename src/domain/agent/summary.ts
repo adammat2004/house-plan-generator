@@ -5,6 +5,7 @@ import { floorIndex, floorsOf, storeyName } from "../plan/levels";
 import { gardenSummary } from "./gardenTools";
 import { exteriorSummary, frontSide } from "./exteriorTools";
 import { insideSummary } from "./roomTools";
+import { roomsBeside } from "./sharedWall";
 import type { Id, PlanDocument } from "../plan/types";
 import type { AgentContext } from "./request";
 import { effectiveRoofPitch } from "../project/exterior";
@@ -41,6 +42,8 @@ export function planSummary(document: PlanDocument, brief: HouseBrief, selectedR
           widthM: round1(c.width),
           to: c.target.kind === "room" ? c.target.name : c.target.kind,
         })),
+        // What could be knocked through to, which doors alone don't tell.
+        sharesWallWith: roomsBeside(level, room.id).map((id) => level.rooms[id].name),
       };
     }),
   }));

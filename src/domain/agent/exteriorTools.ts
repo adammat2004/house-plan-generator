@@ -122,6 +122,14 @@ const setWindowStyle = tool({
 });
 
 /** Adds one element to the best wall facing a side, or fails saying why. */
+/** Where a porch came to stand by its door: near a corner it can't be centred on it. */
+function whereOverDoor(door: { offset: number; width: number }, offset: number, width: number): string {
+  const off = Math.abs(offset + width / 2 - (door.offset + door.width / 2));
+  if (off < 0.15) return ", centred over the door";
+  if (door.offset >= offset - 1e-6 && door.offset + door.width <= offset + width + 1e-6) return `, over the door but not centred on it: the door is ${m(off)} m to one side of its middle`;
+  return ", beside the door and not over it";
+}
+
 export function addOn(document: PlanDocument, idPrefix: string, levelIndex: number, kind: ElementKind, side: EnvelopeSide, make: (wallId: Id, offset: number) => NewElement, width: number, onDoor: boolean): ToolOutcome {
   const level = document.levels[levelIndex];
   const axes = deriveLevelGeometry(level).axes;
@@ -141,7 +149,7 @@ export function addOn(document: PlanDocument, idPrefix: string, levelIndex: numb
     if (offset === null) continue;
     const result = runAll(document, [{ type: "addElement", levelId: level.id, element: make(wallId, offset) }], idPrefix);
     if (!result.ok) return result;
-    return { ok: true, kind: "change", document: result.document, summary: `Added a ${m(width)} m ${ELEMENT_LABEL[kind].toLowerCase()} on the ${side} side${door ? ", over the door" : ""}.`, roomIds: [] };
+    return { ok: true, kind: "change", document: result.document, summary: `Added a ${m(width)} m ${ELEMENT_LABEL[kind].toLowerCase()} on the ${side} side${door ? whereOverDoor(door, offset, width) : ""}.`, roomIds: [] };
   }
   return fail("no-space", `There's no free stretch of wall on the ${side} side for a ${m(width)} m ${ELEMENT_LABEL[kind].toLowerCase()}.`);
 }
@@ -150,7 +158,7 @@ export const PORCH_WORDS = "posts: slim posts, the usual; columns: round classic
 
 const addPorch = tool({
   name: "add_porch",
-  description: "Add a porch, from a simple canopy to a grand columned portico, on the ground floor, centred over the outside door on that side when there is one. The side defaults to the front of the house.",
+  description: "Add a porch, from a simple canopy to a grand columned portico, on the ground floor, centred over the outside door on that side when there is one and the wall has the space either side of it; the result says when it isn't centred. The side defaults to the front of the house.",
   input: z.object({
     side: sideSchema.optional(),
     widthM: z.number().min(ELEMENT_LIMITS.porch.width.min).max(ELEMENT_LIMITS.porch.width.max).optional(),

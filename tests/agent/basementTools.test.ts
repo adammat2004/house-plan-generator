@@ -70,7 +70,7 @@ describe("basements in the chat", () => {
     expect(picksOfHouse(document).picks).toMatchObject({ master_bedroom: 1, double_bedroom: 5, ensuite: 6, dressing_room: 2, wc: 1, open_plan: 1, pool: 1, gym: 1, cinema: 1 });
     expect(brief.basement).toBe(true);
     const home = house("family-4");
-    const grown = change(home.document, "replan_house", { bedrooms: 7, storeys: 3, basement: true, rooms: { ensuite: 6, pool: 1, cinema: 1 } }, home.brief);
+    const grown = change(home.document, "replan_house", { bedrooms: 7, storeys: 3, threeFloorsAskedFor: true, basement: true, rooms: { ensuite: 6, pool: 1, cinema: 1 } }, home.brief);
     expect(grown.document.levels).toHaveLength(3);
     expect(below(grown.document)).toEqual(expect.arrayContaining(["pool", "cinema"]));
     expect(picksOfHouse(grown.document).picks).toMatchObject({ ensuite: 6 });

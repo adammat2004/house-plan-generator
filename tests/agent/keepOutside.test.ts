@@ -6,8 +6,10 @@ import { countRooms } from "@/domain/agent/houseRooms";
 import { houseTools } from "@/domain/agent/houseTools";
 import { sameOutside } from "@/domain/agent/keepOutside";
 import { layoutFaults } from "@/domain/agent/knockOns";
+import { bedless } from "@/domain/agent/seating";
 import type { ToolOutcome } from "@/domain/agent/types";
-import { DEFAULT_BRIEF, normaliseBrief, type HouseBrief } from "@/domain/brief/schema";
+import { BRIEF_PRESETS } from "@/domain/brief/rooms";
+import { DEFAULT_BRIEF, normaliseBrief, presetBrief, type HouseBrief } from "@/domain/brief/schema";
 import { validateDocument } from "@/domain/commands";
 import { furnitureIssues } from "@/domain/furniture/issues";
 import { levelKeepOut } from "@/domain/geometry/stairs";
@@ -85,6 +87,25 @@ describe("adding rooms keeps the outside of the house", () => {
     const agreed = changed(call(doc, "replan_house", { bedrooms: 5, outsideMayChange: true }));
     expect(beds(agreed.document)).toBe(5);
     expect(sameOutside(doc, agreed.document)).toBeNull();
+  });
+
+  it("offers a bigger house rather than squeezing two more bedrooms into a bungalow", () => {
+    const doc = made(presetBrief(BRIEF_PRESETS.find((p) => p.id === "family-3")!));
+    const refused = call(doc, "replan_house", { bedrooms: 5 });
+    expect(refused).toMatchObject({ ok: false, code: "outside-would-change" });
+    const said = refused.ok ? "" : refused.message;
+    expect(said).toContain("They'd only squeeze in");
+    expect(said).toMatch(/too long and narrow|only [\d.]+ m/);
+    expect(said).toMatch(/it would be [\d.]+ × [\d.]+ m outside/);
+    // Someone who would rather have small rooms than a bigger house gets them, and is told what's poor about them.
+    const tight = changed(call(doc, "replan_house", { bedrooms: 5, tightIsFine: true }));
+    expect(beds(tight.document)).toBe(5);
+    expect(sameOutside(doc, tight.document)).not.toBeNull();
+    expect(tight.summary).toContain("Not ideal:");
+    // One more fits well enough, with a bed in every bedroom.
+    const one = changed(call(doc, "replan_house", { bedrooms: 4 }));
+    expect(bedless(one.document)).toEqual([]);
+    expect(one.summary).not.toContain("Not ideal");
   });
 
   it("still changes the outside when that's what was asked for", () => {

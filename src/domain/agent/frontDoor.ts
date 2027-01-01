@@ -24,6 +24,11 @@ const BESIDE = 0.2;
 /** The narrowest a window is squeezed to make way for the door, m. */
 const MIN_WINDOW = 0.9;
 
+/** Whether this is a way in on the street side. */
+export function isFrontDoor(level: Level, door: Opening): boolean {
+  return door.kind === "door" && !door.garage && wallsFacing(level, compassSide("front", rearSideOf(level))).includes(door.wallId);
+}
+
 /** Whether the street side has a door. */
 export function hasFrontDoor(level: Level): boolean {
   const walls = wallsFacing(level, compassSide("front", rearSideOf(level)));
