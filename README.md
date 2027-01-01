@@ -258,6 +258,7 @@ docs/adr/0009-pins-and-regenerate-selection.md  Pins, laying rooms out again, ed
 docs/adr/0010-floors-and-stairs.md         Floors, stairs, two-storey 3D and two-storey generation
 docs/adr/0011-shaped-two-storey-houses.md  Two-storey houses of any shape: a stacked core with wings
 docs/adr/0040-basements-and-mansions.md    Basements, dream-home rooms, three floors and mansion-sized layouts
+docs/adr/0044-fast-3d-for-big-houses.md    How the 3D view keeps up with mansions and big plots
 ```
 
 Domain code must not import React, Konva, browser APIs or editor state. ESLint enforces this.
