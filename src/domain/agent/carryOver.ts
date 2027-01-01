@@ -2,7 +2,8 @@ import { floorsOf } from "../plan/levels";
 import type { PlanCommand } from "../commands";
 import { floorFor } from "../design/program";
 import { ELEMENT_LABEL, ELEMENT_LIMITS, WINDOW_STYLE_LABEL, inRoof } from "../exterior/catalog";
-import { extensionById, extensionParts, extensionSetback, extensionWallIds, wingsOf, type ExtensionParts } from "../exterior/extensions";
+import { raiseExtension } from "../design/extensionStoreys";
+import { extensionById, extensionParts, extensionSetback, extensionStoreys, extensionWallIds, storeysOf, wingsOf, type ExtensionParts } from "../exterior/extensions";
 import { compassSide, rearSideOf, type StreetSide } from "../exterior/facing";
 import { furnishRoom } from "../furniture/furnish";
 import { furnitureInRoom } from "../furniture/layout";
@@ -136,6 +137,22 @@ export function carryExterior(from: PlanDocument, to: PlanDocument, idPrefix: st
     doc = built.document;
     rooms.push({ from: room.id, to: built.roomId });
     kept.push(`the ${name}`);
+    // Its upper storeys go back up with it, fitted to the new floors, as high as the new house goes.
+    const old = extensionStoreys(from, x.extension.id);
+    if (old.length < 2) continue;
+    const id = Object.values(doc.levels[0].extensions ?? {}).find((e) => e.roomId === built.roomId)!.id;
+    const raised = raiseExtension(doc, id, Math.min(old.length, doc.levels.length), `${idPrefix}x${step++}-`, { height: old.at(-1)!.height });
+    if (raised.ok) {
+      doc = raised.document;
+      raised.roomIds.forEach((to, k) => rooms.push({ from: old[k + 1].extension.roomId, to }));
+      const parts = extensionStoreys(doc, id);
+      const faces = parts.slice(1).flatMap((p, k): PlanCommand[] => {
+        const wall = from.levels[k + 1].walls[old[k + 1].frontWallId];
+        return wall.finish ? [{ type: "setWallFinish", wallIds: [p.sideAId, p.frontWallId, p.sideBId], finish: wall.finish, colour: wall.finishColour ?? null }] : [];
+      });
+      run(faces);
+    }
+    if (storeysOf(doc, id) < old.length) lost.push(`the upper storey of the ${name} ${where(side)}`);
   }
 
   // Wall finishes, floor by floor and side by side.

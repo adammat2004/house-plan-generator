@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addOutside, createHouse, freshEditor, getDoc } from "./support";
+import { addOutside, createHouse, freshEditor, getDoc, openOutsideList, showAddPanel } from "./support";
 
 type Extension = { id: string; roof: { form: string } };
 const extensions = async (page: Page) => Object.values(((await getDoc(page)).levels[0] as unknown as { extensions?: Record<string, Extension> }).extensions ?? {});
@@ -57,4 +57,41 @@ test("an extension is added, resized by its handles, given its own roof, copied 
   await expect.poll(async () => (await extensions(page)).length).toBe(2);
   await page.getByTestId("extension-remove").click();
   await expect.poll(async () => (await extensions(page)).length).toBe(1);
+});
+
+test("an extension goes up a storey with a room off the floor above, and comes back down", async ({ page }) => {
+  await freshEditor(page);
+  await createHouse(page, { width: "12", depth: "9" });
+  await page.getByTestId("mode-exterior").click();
+  await expect(page.getByTestId("three-view")).toBeVisible();
+  const upstairs = async () => Object.values(((await getDoc(page)).levels[1] as unknown as { extensions?: Record<string, Extension & { base?: string }> } | undefined)?.extensions ?? {});
+
+  // No taller than the house.
+  await addOutside(page, "extension");
+  await expect(page.getByTestId("extension-storeys")).toHaveText("1");
+  await expect(page.getByTestId("extension-storey-add")).toBeDisabled();
+  const [{ id }] = await extensions(page);
+
+  await showAddPanel(page);
+  await page.getByTestId("storey-add").click();
+  await expect.poll(async () => (await getDoc(page)).levels.length).toBe(2);
+  await openOutsideList(page);
+  await page.getByTestId("outside-extension").click();
+  await page.getByTestId("extension-storey-add").click();
+  await expect(page.getByTestId("extension-storeys")).toHaveText("2");
+  await expect.poll(async () => (await upstairs()).map((x) => x.base)).toEqual([id]);
+
+  // Both storeys widen as one, and one undo takes both back.
+  const plan = await getDoc(page);
+  await page.getByTestId("extension-depth").fill("5");
+  await page.getByTestId("extension-depth").press("Enter");
+  await expect.poll(async () => JSON.stringify((await getDoc(page)).levels[1].vertices)).not.toBe(JSON.stringify(plan.levels[1].vertices));
+  // In a field, Control+Z is the field's own.
+  await page.getByTestId("extension-depth").blur();
+  await page.keyboard.press("Control+z");
+  await expect.poll(async () => JSON.stringify((await getDoc(page)).levels.map((l) => l.vertices))).toBe(JSON.stringify(plan.levels.map((l) => l.vertices)));
+
+  await page.getByTestId("extension-storey-remove").click();
+  await expect.poll(async () => (await upstairs()).length).toBe(0);
+  expect((await extensions(page)).length).toBe(1);
 });

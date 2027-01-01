@@ -1,12 +1,13 @@
 import { EXTENSION_LIMITS, SECTION_PITCH, SECTION_ROOF_FINISHES, SECTION_ROOF_FORMS, inRoof } from "../../exterior/catalog";
-import { extensionById, extensionOfWall, extensionParts, extensionSetback, extensionWallIds, wingsOf, type ExtensionParts } from "../../exterior/extensions";
-import { deriveLevelGeometry, openingHostIntervals } from "../../geometry/derive";
+import { extensionById, extensionOfWall, extensionParts, extensionSetback, extensionStoreys, extensionWallIds, wingsOf, type ExtensionParts } from "../../exterior/extensions";
+import { deriveLevelGeometry, openingHostIntervals, roomFaceIndices } from "../../geometry/derive";
 import { analyzeEnvelope } from "../../geometry/envelope";
 import { EPS, roundToPrecision } from "../../geometry/numeric";
-import { pointsEqual, roundPoint } from "../../geometry/vector";
+import { findFaceIndexContaining } from "../../geometry/faces";
+import { pointsEqual, roundPoint, type Rect } from "../../geometry/vector";
 import { axialParam, pointAtParam, pointOnAxis, wallAxis, type WallAxis } from "../../geometry/walls";
-import { DOOR_PRESET, LIMITS } from "../../plan/defaults";
-import type { ExteriorElement, Extension, Furniture, Id, Level, Opening, Point2, Room, SectionRoof, Wall } from "../../plan/types";
+import { DOOR_PRESET, LIMITS, WINDOW_PRESET } from "../../plan/defaults";
+import type { ExteriorElement, Extension, Furniture, Id, Level, Opening, Point2, PlanDocument, Room, SectionRoof, Wall, Window } from "../../plan/types";
 import { describeEntity } from "../describe";
 import type { IdSource } from "../ids";
 import { fail, removeOrphanVertices, requireFinite, requireLength } from "../ops";
@@ -24,9 +25,11 @@ type Face = "sideA" | "front" | "sideB" | "inner";
 const FACES: readonly Face[] = ["sideA", "front", "sideB", "inner"];
 type Finish = Pick<Wall, "finish" | "finishColour">;
 
-/** An extension off the house: everything needed to put it down again. */
+/** An extension (or one storey of it) off the house: everything needed to put it down again. */
 export interface LiftedExtension {
   id: Id;
+  /** For an upper storey: the extension on the ground floor it belongs to. */
+  base?: Id;
   /** Ids to give its walls and corners, so it keeps its identity; made fresh for a new one. */
   ids: { front: Id; sideA: Id; sideB: Id; inner: Id; beyond: Id } | null;
   hostWallId: Id;
@@ -93,6 +96,7 @@ export function liftExtension(level: Level, id: Id): { level: Level; lifted: Lif
 
   const lifted: LiftedExtension = {
     id,
+    ...(extension.base ? { base: extension.base } : {}),
     ids: { front: parts.frontWallId, sideA: parts.sideAId, sideB: parts.sideBId, inner: parts.innerWallId, beyond: parts.beyondWallId },
     hostWallId: host.id,
     offset: roundToPrecision(hostAxis.length - t / 2),
@@ -173,23 +177,60 @@ function shiftCovered(level: Level, extensions: Record<Id, Extension>, from: Id,
   return next;
 }
 
-/**
- * Where the sides meet the house wall, moved clear of inside walls that meet
- * it from behind: a side stands exactly opposite one, or well clear of it.
- */
-function clearEnds(level: Level, host: WallAxis, from: number, to: number, moved: LiftedExtension["moved"]): [number, number] {
-  const t = host.wall.thickness;
-  const joins: Array<{ s: number; need: number }> = [];
+/** An inside wall meeting a house wall from behind: where along it, and how far a side not opposite it stays away. */
+interface Join {
+  s: number;
+  need: number;
+}
+
+function joinsOn(level: Level, host: WallAxis): Join[] {
+  const joins: Join[] = [];
   for (const w of Object.values(level.walls)) {
     if (w.role !== "internal") continue;
     for (const id of [w.startVertexId, w.endVertexId]) {
       const p = level.vertices[id];
-      if (p && pointOnAxis(host, p)) joins.push({ s: axialParam(host, p), need: (t + w.thickness) / 2 });
+      if (p && pointOnAxis(host, p)) joins.push({ s: axialParam(host, p), need: (host.wall.thickness + w.thickness) / 2 });
     }
   }
+  return joins;
+}
+
+/** The stretch of a house wall an extension's sides can stand in, on its centreline. */
+const stretchOf = (host: WallAxis): [number, number] => [extensionSetback(host.wall.thickness), host.length - extensionSetback(host.wall.thickness)];
+
+/** What the house wall of a floor above allows the storey below it, measured along another wall on the same line. */
+export interface StoreyAbove {
+  host: WallAxis;
+  joins: Join[];
+  stretch: [number, number];
+}
+
+export function storeyAbove(level: Level, host: WallAxis, along: WallAxis): StoreyAbove {
+  const shift = axialParam(along, host.start);
+  const [lo, hi] = stretchOf(host);
+  return { host, joins: joinsOn(level, host).map((j) => ({ ...j, s: j.s + shift })), stretch: [lo + shift, hi + shift] };
+}
+
+/** How an extension, or a storey of one, goes down. */
+export interface Placing {
+  /** Whether a floor of the house stands on this one. */
+  under: boolean;
+  /** Room names already in the house. */
+  names: ReadonlySet<string>;
+  /** Its floors above, which its sides have to suit as well. */
+  above?: readonly StoreyAbove[];
+  /** Whether a storey of its own stands on it, so its walls are as high as the floor's. */
+  carries?: boolean;
+  /** For an upper storey: the sides it stands over, on the centreline of the house wall, and the stairs its way in keeps clear of. */
+  over?: { from: Point2; to: Point2; stairs: readonly Rect[] };
+}
+
+/**
+ * Where the sides meet the house wall, moved clear of inside walls that meet
+ * it from behind: a side stands exactly opposite one, or well clear of it.
+ */
+function clearEnds(joins: readonly Join[], [lo, hi]: readonly [number, number], from: number, to: number, moved: LiftedExtension["moved"]): [number, number] {
   if (!joins.length) return [from, to];
-  const lo = extensionSetback(t);
-  const hi = host.length - extensionSetback(t);
   const clear = (v: number) => v >= lo - EPS && v <= hi + EPS && joins.every((j) => Math.abs(j.s - v) <= EPS || Math.abs(j.s - v) >= j.need - EPS);
   const near = (v: number) => [v, ...joins.flatMap((j) => [j.s, j.s - j.need, j.s + j.need])];
   if (!moved) {
@@ -266,6 +307,62 @@ function freshOpenings(front: number, side: number, height: number, t: number, i
   return out;
 }
 
+/** The windows an upper storey starts with: like the house's own on that floor, one or a pair at the front and one in each side. */
+function freshWindows(level: Level, front: number, side: number, height: number, t: number, ids: IdSource): Record<Face, Omit<Opening, "wallId">[]> {
+  const out = perFace<Omit<Opening, "wallId">[]>(() => []);
+  const usual = new Map<string, { count: number; window: Window }>();
+  for (const o of Object.values(level.openings)) {
+    if (o.kind !== "window" || o.width < 0.75 || o.sillHeight < 0.3 || o.sillHeight > 1.2 || level.walls[o.wallId]?.role !== "external") continue;
+    const key = [o.height, o.sillHeight, o.style, o.shape, !!o.shutters].join();
+    const seen = usual.get(key);
+    usual.set(key, { count: (seen?.count ?? 0) + 1, window: seen?.window ?? o });
+  }
+  const like = [...usual.values()].reduce<{ count: number; window: Window } | null>((a, b) => (!a || b.count > a.count ? b : a), null)?.window;
+  const top = height - 0.15;
+  const sillHeight = roundToPrecision(Math.min(like?.sillHeight ?? WINDOW_PRESET.sillHeight, top - 0.6));
+  const tall = roundToPrecision(Math.min(like?.height ?? WINDOW_PRESET.height, top - sillHeight));
+  const row = (length: number, wide: number, pair: boolean) => {
+    const room = length - t - 0.4;
+    const n = pair && room >= 2 * wide + 0.9 ? 2 : 1;
+    const width = roundToPrecision(Math.min(wide, room));
+    if (width < 0.5) return [];
+    return Array.from({ length: n }, (_, i) => ({
+      id: ids.next("window"),
+      kind: "window" as const,
+      offset: roundToPrecision((length * (2 * i + 1)) / (2 * n) - width / 2),
+      width,
+      height: tall,
+      sillHeight,
+      ...(like?.style ? { style: like.style } : {}),
+      ...(like?.shape ? { shape: like.shape } : {}),
+      ...(like?.shutters ? { shutters: true } : {}),
+    }));
+  };
+  out.front = row(front, Math.min(like?.width ?? WINDOW_PRESET.width, 1.8), true);
+  if (side >= 2.4) for (const f of ["sideA", "sideB"] as const) out[f] = row(side, 0.9, false);
+  return out;
+}
+
+/** What an upper storey's room is for, from the room it opens off: a bedroom off the landing, a dressing room off a bedroom. */
+function nameUpstairs(level: Level, id: Id, names: ReadonlySet<string>): Level {
+  const extension = level.extensions![id];
+  const door = Object.values(level.openings).find((o) => o.wallId === extension.innerWallId && o.kind === "door");
+  const from = door && roomBehind(level, extension.innerWallId, door.offset + door.width / 2)?.type;
+  const type: Room["type"] = from === "bedroom" || from === "primary_bedroom" ? "dressing" : "bedroom";
+  return { ...level, rooms: { ...level.rooms, [extension.roomId]: { ...level.rooms[extension.roomId], type, name: upstairsName(type, names) } } };
+}
+
+/** "Bedroom 3", "Dressing room": the next of its kind in the house. */
+export function upstairsName(type: "bedroom" | "dressing" | "ensuite", names: ReadonlySet<string>): string {
+  const taken = new Set([...names].map((n) => n.toLowerCase()));
+  const base = { bedroom: "Bedroom", dressing: "Dressing room", ensuite: "Ensuite" }[type];
+  const beds = [...taken].some((n) => /bedroom/.test(n));
+  for (let n = type === "bedroom" && beds ? 2 : 1; ; n++) {
+    const name = n === 1 && type !== "bedroom" ? base : `${base} ${n}`;
+    if (!taken.has(name.toLowerCase())) return name;
+  }
+}
+
 export function normaliseSectionRoof(input: SectionRoof): SectionRoof {
   if (!input || !(SECTION_ROOF_FORMS as readonly string[]).includes(input.form)) fail("invalid-value", "An extension's roof is flat, lean-to, gabled or hipped.");
   const { form } = input;
@@ -278,8 +375,8 @@ export function normaliseSectionRoof(input: SectionRoof): SectionRoof {
   return roof;
 }
 
-/** Puts an extension down against its host wall. `under` says a floor stands on this one. */
-export function placeExtension(level: Level, x: LiftedExtension, ids: IdSource, under: boolean, names: ReadonlySet<string>): Level {
+/** Puts an extension down against its host wall. */
+export function placeExtension(level: Level, x: LiftedExtension, ids: IdSource, { under, names, above = [], carries = false, over: standsOver }: Placing): Level {
   const host = level.walls[x.hostWallId];
   if (!host) fail("not-found", "That wall no longer exists.", [x.hostWallId]);
   const env = analyzeEnvelope(level);
@@ -289,16 +386,18 @@ export function placeExtension(level: Level, x: LiftedExtension, ids: IdSource, 
   const limits = EXTENSION_LIMITS;
   let width = requireLength(x.width, "Extension width", limits.width.min, limits.width.max);
   const depth = requireLength(x.depth, "Extension depth", limits.depth.min, limits.depth.max);
-  const height = requireLength(x.height, "Extension height", limits.height.min, limits.height.max);
+  const height = carries ? level.defaultWallHeight : requireLength(x.height, "Extension height", limits.height.min, limits.height.max);
   const roof = normaliseSectionRoof(x.roof);
   const axis = wallAxis(level, host)!;
-  const lo = extensionSetback(t);
-  const longest = axis.length - 2 * lo + t;
+  const stretch = above.reduce<[number, number]>(([a, b], f) => [Math.max(a, f.stretch[0]), Math.min(b, f.stretch[1])], stretchOf(axis));
+  const [lo, hi] = stretch;
+  const longest = roundToPrecision(Math.max(0, hi - lo + t));
   if (width > longest + EPS) fail("invalid-value", longest < limits.width.min ? "That wall is too short for an extension." : `That wall has room for an extension up to ${metres(longest)} wide.`, [host.id]);
   const across = width - t;
-  let from = Math.min(Math.max(requireFinite(x.offset, "Extension position") + t / 2, lo), axis.length - lo - across);
+  let from = Math.min(Math.max(requireFinite(x.offset, "Extension position") + t / 2, lo), hi - across);
   let to = from + across;
-  [from, to] = clearEnds(level, axis, roundToPrecision(from), roundToPrecision(to), x.moved);
+  if (standsOver) [from, to] = [roundToPrecision(axialParam(axis, standsOver.from)), roundToPrecision(axialParam(axis, standsOver.to))];
+  else [from, to] = clearEnds([...joinsOn(level, axis), ...above.flatMap((f) => f.joins)], stretch, roundToPrecision(from), roundToPrecision(to), x.moved);
   width = to - from + t;
   if (width < limits.width.min - 0.05) fail("invalid-value", "There isn't room for that between the walls inside.", [host.id]);
 
@@ -362,7 +461,7 @@ export function placeExtension(level: Level, x: LiftedExtension, ids: IdSource, 
   // What's on its own walls, fitted to their new lengths.
   const lengths: Record<Face, number> = { sideA: depth, front: to - from, sideB: depth, inner: to - from };
   const wallOf: Record<Face, Id> = { sideA: wallIds.sideA, front: wallIds.front, sideB: wallIds.sideB, inner: wallIds.inner };
-  const fresh = x.laidOut ? null : freshOpenings(lengths.front, lengths.sideA, height, t, ids);
+  const fresh = x.laidOut ? null : standsOver ? freshWindows(level, lengths.front, lengths.sideA, height, t, ids) : freshOpenings(lengths.front, lengths.sideA, height, t, ids);
   for (const f of ["sideA", "front", "sideB"] as const) {
     const was = x.laidOut ? (f === "front" ? x.laidOut.width : x.laidOut.depth) : lengths[f];
     const list = x.laidOut ? x.openings[f] : (fresh![f] as Opening[]);
@@ -389,7 +488,7 @@ export function placeExtension(level: Level, x: LiftedExtension, ids: IdSource, 
     furniture[item.id] = { ...item, position: at(from + keep(s, x.laidOut?.width ?? to - from, to - from), keep(d, x.laidOut?.depth ?? depth, depth)), rotation: ((item.rotation + turned) % 360) as Furniture["rotation"] };
   }
 
-  const extension: Extension = { id: x.id, frontWallId: wallIds.front, innerWallId: wallIds.inner, roomId, roof, ...(covered.openings.length || covered.elements.length ? { covered } : {}) };
+  const extension: Extension = { id: x.id, ...(x.base ? { base: x.base } : {}), frontWallId: wallIds.front, innerWallId: wallIds.inner, roomId, roof, ...(covered.openings.length || covered.elements.length ? { covered } : {}) };
   let next: Level = {
     ...level,
     vertices,
@@ -402,13 +501,50 @@ export function placeExtension(level: Level, x: LiftedExtension, ids: IdSource, 
   };
   next = withExtensions(withElements(next, elements), { ...shiftCovered(level, level.extensions ?? {}, host.id, wallIds.beyond, -to), [x.id]: extension });
   next = removeOrphanVertices(normalizeOutline(next));
-  return joinInside(next, wallIds.inner, x.laidOut ? x.openings.inner : null, lengths.inner, ids);
+  next = joinInside(next, wallIds.inner, x.laidOut ? x.openings.inner : null, lengths.inner, ids, standsOver?.stairs);
+  return standsOver && !x.room ? nameUpstairs(next, x.id, names) : next;
 }
 
-/** The way through from the house: the doors it had, kept clear of the walls inside, or one new door in the widest clear stretch. */
-function joinInside(level: Level, innerId: Id, had: readonly Opening[] | null, length: number, ids: IdSource): Level {
+/** The room on the house's side of the wall behind an extension, at a place along it. */
+export function roomBehind(level: Level, innerWallId: Id, along: number): Room | null {
+  const geometry = deriveLevelGeometry(level);
+  const axis = geometry.axes.get(innerWallId);
+  if (!axis) return null;
+  const p = pointAtParam(axis, along);
+  const reach = axis.wall.thickness / 2 + 0.05;
+  const face = findFaceIndexContaining(geometry.faces, { x: p.x + axis.normal.x * reach, y: p.y + axis.normal.y * reach });
+  for (const [id, index] of roomFaceIndices(level)) if (index === face && face >= 0) return level.rooms[id];
+  return null;
+}
+
+/** How good a room is to come through to an upper storey from: the landing first, a bathroom last. */
+const WAY_IN: Partial<Record<Room["type"], number>> = { hall: 0, bedroom: 2, primary_bedroom: 2, office: 2, dressing: 3, storage: 4, utility: 4, bathroom: 5, ensuite: 5, wc: 5 };
+/** Space kept in front of a door to step through it, clear of stairs, m. */
+const STEP_IN = 0.8;
+
+/** The stretches of the wall behind an upper storey where a door can go, best first. */
+function waysIn(level: Level, innerId: Id, clear: ReadonlyArray<[number, number]>, stairs: readonly Rect[]): Array<[number, number]> {
+  const axis = wallAxis(level, level.walls[innerId])!;
+  const reach = axis.wall.thickness / 2 + STEP_IN;
+  const blocked = stairs.flatMap((r): Array<[number, number]> => {
+    const corners = [{ x: r.minX, y: r.minY }, { x: r.maxX, y: r.maxY }];
+    const s = corners.map((p) => axialParam(axis, p));
+    const d = corners.map((p) => (p.x - axis.start.x) * axis.normal.x + (p.y - axis.start.y) * axis.normal.y);
+    return Math.min(...d) < reach - EPS && Math.max(...d) > 0 ? [[Math.min(...s), Math.max(...s)]] : [];
+  });
+  const free = blocked.reduce<Array<[number, number]>>((all, [a, b]) => all.flatMap(([lo, hi]): Array<[number, number]> => (b <= lo || a >= hi ? [[lo, hi]] : ([[lo, a], [b, hi]] as Array<[number, number]>).filter(([p, q]) => q > p))), [...clear]);
+  const rank = ([a, b]: [number, number]) => (b - a < DOOR_PRESET.width - EPS ? 10 : 0) + (WAY_IN[roomBehind(level, innerId, (a + b) / 2)?.type ?? "other"] ?? 1);
+  return free.map((span) => ({ span, rank: rank(span) })).sort((p, q) => p.rank - q.rank || q.span[1] - q.span[0] - (p.span[1] - p.span[0])).map(({ span }) => span);
+}
+
+/**
+ * The way through from the house: the doors it had, kept clear of the walls
+ * inside, or one new door in the widest clear stretch. Upstairs (`stairs`
+ * given) it's off the landing where the landing reaches.
+ */
+function joinInside(level: Level, innerId: Id, had: readonly Opening[] | null, length: number, ids: IdSource, stairs?: readonly Rect[]): Level {
   const clear = openingHostIntervals(deriveLevelGeometry(level), innerId);
-  const widest = clear.reduce<[number, number] | null>((best, c) => (!best || c[1] - c[0] > best[1] - best[0] + EPS ? c : best), null);
+  const widest = stairs ? (waysIn(level, innerId, clear, stairs)[0] ?? null) : clear.reduce<[number, number] | null>((best, c) => (!best || c[1] - c[0] > best[1] - best[0] + EPS ? c : best), null);
   const openings = { ...level.openings };
   const list: Opening[] = had ? [...had] : [{ id: ids.next("door"), wallId: innerId, kind: "door", offset: -1, width: DOOR_PRESET.width, height: DOOR_PRESET.height, hinge: "start", swingSide: "left" }];
   const placed: Opening[] = [];
@@ -431,99 +567,46 @@ function joinInside(level: Level, innerId: Id, had: readonly Opening[] | null, l
   return { ...level, openings };
 }
 
-const roomNames = (level: Level, elsewhere: ReadonlySet<string>) => new Set([...elsewhere, ...Object.values(level.rooms).map((r) => r.name)]);
-
-export function addExtension(level: Level, input: NewExtension, ids: IdSource, under: boolean, elsewhere: ReadonlySet<string>): Level {
-  if (!input || typeof input !== "object") fail("invalid-value", "Nothing to add.");
-  let id = input.id;
-  if (id !== undefined) {
-    if (typeof id !== "string" || !id || ids.isTaken(id)) fail("invalid-value", "An entity with that id already exists.");
-    ids.reserve(id);
-  } else id = ids.next("extension");
-  const common = { id, ids: null, hostWallId: input.wallId, offset: input.offset, anchor: null, rear: false } as const;
-  if (input.copyOf !== undefined) {
-    // A second one like it: the same size, roof, facings and glazing, under ids of its own.
-    const source = liftExtension(level, input.copyOf).lifted;
-    const again = (list: Opening[]) => list.map((o) => ({ ...o, id: ids.next(o.kind) }));
-    const copy: LiftedExtension = {
-      ...source,
-      ...common,
-      finishes: { sideA: source.finishes.sideA, front: source.finishes.front, sideB: source.finishes.sideB },
-      width: input.width ?? source.width,
-      depth: input.depth ?? source.depth,
-      height: input.height ?? source.height,
-      roof: input.roof ?? source.roof,
-      room: null,
-      openings: { sideA: again(source.openings.sideA), front: again(source.openings.front), sideB: again(source.openings.sideB), inner: again(source.openings.inner) },
-      elements: perFace(() => []),
-      furniture: [],
-    };
-    return placeExtension(level, copy, ids, under, roomNames(level, elsewhere));
-  }
+/** A new extension, or the ground floor of one, as it's given: sizes default to a usual garden room. */
+export function newExtension(level: Level, input: NewExtension, id: Id): LiftedExtension {
   const height = input.height ?? Math.max(EXTENSION_LIMITS.height.min, Math.min(EXTENSION_LIMITS.height.max, level.defaultWallHeight));
   const facing: Finish | undefined = input.finish ? { finish: input.finish, ...(input.finishColour ? { finishColour: input.finishColour } : {}) } : undefined;
-  return placeExtension(
-    level,
-    {
-      ...common,
-      width: input.width ?? EXTENSION_LIMITS.width.default,
-      depth: input.depth ?? EXTENSION_LIMITS.depth.default,
-      height,
-      roof: input.roof ?? { form: "flat" },
-      room: null,
-      openings: perFace(() => []),
-      elements: perFace(() => []),
-      finishes: facing ? { sideA: facing, front: facing, sideB: facing } : {},
-      furniture: [],
-      laidOut: null,
-      dir: null,
-    },
-    ids,
-    under,
-    roomNames(level, elsewhere),
-  );
-}
-
-export function updateExtension(level: Level, id: Id, changes: ExtensionChanges, ids: IdSource, under: boolean): Level {
-  const current = extensionById(level, id);
-  if (!current) fail("not-found", "That extension no longer exists.", [id]);
-  if (!changes || typeof changes !== "object") fail("invalid-value", "Nothing to change.", [id]);
-  const roof = changes.roof === undefined ? current.extension.roof : normaliseSectionRoof(changes.roof);
-  const same = (a: number | undefined, b: number) => a === undefined || Math.abs(a - b) <= EPS;
-  const stays = (changes.wallId === undefined || changes.wallId === current.hostWallId) && same(changes.offset, current.offset) && same(changes.width, current.width) && same(changes.depth, current.depth) && same(changes.height, current.height);
-  if (stays) {
-    if (JSON.stringify(roof) === JSON.stringify(current.extension.roof)) return level;
-    return { ...level, extensions: { ...level.extensions, [id]: { ...current.extension, roof } } };
-  }
-  const { level: bare, lifted } = liftExtension(level, id);
-  const resized = !same(changes.width, current.width);
-  const next: LiftedExtension = {
-    ...lifted,
-    roof,
-    hostWallId: changes.wallId === lifted.ids!.beyond ? lifted.hostWallId : (changes.wallId ?? lifted.hostWallId),
-    offset: changes.offset ?? lifted.offset,
-    width: changes.width ?? lifted.width,
-    depth: changes.depth ?? lifted.depth,
-    height: changes.height ?? lifted.height,
-    ...(resized ? { moved: same(changes.offset, current.offset) ? "end" : "start" } : {}),
+  return {
+    id,
+    ids: null,
+    hostWallId: input.wallId,
+    offset: input.offset,
+    width: input.width ?? EXTENSION_LIMITS.width.default,
+    depth: input.depth ?? EXTENSION_LIMITS.depth.default,
+    height,
+    roof: input.roof ?? { form: "flat" },
+    room: null,
+    openings: perFace(() => []),
+    elements: perFace(() => []),
+    finishes: facing ? { sideA: facing, front: facing, sideB: facing } : {},
+    furniture: [],
+    laidOut: null,
+    dir: null,
+    anchor: null,
+    rear: false,
   };
-  // On another wall, the house wall left behind goes back to one piece, so its second half's own facing isn't carried over.
-  if (next.hostWallId !== lifted.hostWallId) next.finishes = { ...lifted.finishes, beyond: undefined };
-  return placeExtension(bare, next, ids, under, new Set());
 }
 
-export const deleteExtension = (level: Level, id: Id): Level => liftExtension(level, id).level;
-
-/** Takes every extension off, last first, so putting them back in reverse finds each wall as it was. */
-export function liftAll(level: Level): { level: Level; lifted: LiftedExtension[] } {
-  let next = level;
-  const lifted: LiftedExtension[] = [];
-  for (const id of Object.keys(level.extensions ?? {})) {
-    const off = liftExtension(next, id);
-    next = off.level;
-    lifted.unshift(off.lifted);
-  }
-  return { level: next, lifted };
+/** A second one like it: the same size, roof, facings and glazing, under ids of its own. */
+export function copyOfExtension(source: LiftedExtension, id: Id, ids: IdSource): LiftedExtension {
+  const again = (list: Opening[]) => list.map((o) => ({ ...o, id: ids.next(o.kind) }));
+  return {
+    ...source,
+    id,
+    ids: null,
+    finishes: { sideA: source.finishes.sideA, front: source.finishes.front, sideB: source.finishes.sideB },
+    room: null,
+    openings: { sideA: again(source.openings.sideA), front: again(source.openings.front), sideB: again(source.openings.sideB), inner: again(source.openings.inner) },
+    elements: perFace(() => []),
+    furniture: [],
+    anchor: null,
+    rear: false,
+  };
 }
 
 /** Lets go of the named doors, windows and features put away behind extensions; the same level when none of them are. */
@@ -540,33 +623,28 @@ export function forgetCovered(level: Level, ids: ReadonlySet<Id>): Level {
   return changed ? withExtensions(level, extensions) : level;
 }
 
-/** Puts lifted extensions back after the house changed: each where it stood, on the wall now there. */
-export function placeAll(level: Level, lifted: readonly LiftedExtension[], ids: IdSource, under: boolean): Level {
-  let next = level;
-  for (const x of lifted) {
-    const env = analyzeEnvelope(next);
-    if (!env.ok) fail("envelope-invalid", env.message, env.wallIds);
-    const own = extensionWallIds(next);
-    const t = next.walls[x.hostWallId]?.thickness ?? env.info.externalThickness;
-    const width = x.width - t;
-    let best: { wallId: Id; offset: number; away: number } | null = null;
-    for (const e of env.info.edges) {
-      if (own.has(e.wallId)) continue;
-      const axis = wallAxis(next, next.walls[e.wallId])!;
-      if (Math.abs(axis.dir.x - x.dir!.x) > 1e-6 || Math.abs(axis.dir.y - x.dir!.y) > 1e-6) continue;
-      const from = axialParam(axis, x.anchor!);
-      const gap = extensionSetback(t);
-      // How far it would have to slide to fit here, then how far the wall itself has moved.
-      if (axis.length < width + 2 * gap - EPS) continue;
-      const slide = Math.max(0, gap - from, from + width - (axis.length - gap));
-      const across = Math.abs((x.anchor!.x - axis.start.x) * axis.normal.x + (x.anchor!.y - axis.start.y) * axis.normal.y);
-      const away = slide * 10 + across - (e.wallId === x.hostWallId ? 0.5 : 0);
-      if (!best || away < best.away - EPS) best = { wallId: e.wallId, offset: from - t / 2, away };
-    }
-    if (!best) fail("move-blocked", `${x.room?.name ?? "The extension"} would no longer fit on its wall. Move or shrink it first.`, [x.id]);
-    next = placeExtension(next, { ...x, hostWallId: best.wallId, offset: best.offset }, ids, under, new Set());
+/** The wall a lifted extension goes back on after the house changed: where it stood, or the nearest that takes it. */
+export function wallFor(level: Level, x: LiftedExtension): { wallId: Id; offset: number } | null {
+  const env = analyzeEnvelope(level);
+  if (!env.ok) return fail("envelope-invalid", env.message, env.wallIds);
+  const own = extensionWallIds(level);
+  const t = level.walls[x.hostWallId]?.thickness ?? env.info.externalThickness;
+  const width = x.width - t;
+  let best: { wallId: Id; offset: number; away: number } | null = null;
+  for (const e of env.info.edges) {
+    if (own.has(e.wallId)) continue;
+    const axis = wallAxis(level, level.walls[e.wallId])!;
+    if (Math.abs(axis.dir.x - x.dir!.x) > 1e-6 || Math.abs(axis.dir.y - x.dir!.y) > 1e-6) continue;
+    const from = axialParam(axis, x.anchor!);
+    const gap = extensionSetback(t);
+    // How far it would have to slide to fit here, then how far the wall itself has moved.
+    if (axis.length < width + 2 * gap - EPS) continue;
+    const slide = Math.max(0, gap - from, from + width - (axis.length - gap));
+    const across = Math.abs((x.anchor!.x - axis.start.x) * axis.normal.x + (x.anchor!.y - axis.start.y) * axis.normal.y);
+    const away = slide * 10 + across - (e.wallId === x.hostWallId ? 0.5 : 0);
+    if (!best || away < best.away - EPS) best = { wallId: e.wallId, offset: from - t / 2, away };
   }
-  return next;
+  return best;
 }
 
 /** Commands that reshape the house's walls, made with the extensions lifted off and put back after. */
@@ -577,7 +655,8 @@ export const LIFTS_EXTENSIONS: ReadonlySet<PlanCommand["type"]> = new Set(["move
  * extension's own wall resizes the extension, and one on the far piece of a
  * wall it splits means the whole wall.
  */
-export function withoutExtensions(level: Level, command: PlanCommand, bare: Level): PlanCommand {
+export function withoutExtensions(doc: PlanDocument, index: number, command: PlanCommand, bare: Level): PlanCommand {
+  const level = doc.levels[index];
   if (command.type === "resizeFootprint") {
     // The size asked for takes in the extensions, as the size shown does.
     const [now, own] = [analyzeEnvelope(level), analyzeEnvelope(bare)];
@@ -599,14 +678,20 @@ export function withoutExtensions(level: Level, command: PlanCommand, bare: Leve
   const x = extensionOfWall(level, wall.id);
   if (x) {
     if (wall.id === x.innerWallId) fail("envelope-locked", "This wall joins the extension to the house. Move the extension, or change the doors in it.", [wall.id]);
-    const change = (changes: ExtensionChanges): PlanCommand => ({ type: "updateExtension", extensionId: x.extension.id, changes });
+    // Places and sizes are the ground floor's, whichever storey's wall is pulled.
+    const storeys = extensionStoreys(doc, x.extension.id);
+    const { offset, width, depth, extension } = storeys[0];
+    const change = (changes: ExtensionChanges): PlanCommand => ({ type: "updateExtension", extensionId: extension.id, changes });
     if (command.type === "moveOutlineEdge") {
       const length = wallAxis(level, wall)!.length;
       if ((command.from ?? 0) > EPS || (command.to ?? length) < length - EPS) fail("invalid-value", "An extension keeps to a rectangle. Drag the whole wall.", [wall.id]);
-      if (wall.id === x.frontWallId) return change({ depth: x.depth + command.outward });
-      return wall.id === x.sideAId ? change({ offset: x.offset - command.outward, width: x.width + command.outward }) : change({ width: x.width + command.outward });
+      if (wall.id === x.frontWallId) return change({ depth: depth + command.outward });
+      return wall.id === x.sideAId ? change({ offset: offset - command.outward, width: width + command.outward }) : change({ width: width + command.outward });
     }
-    if (command.type === "updateWall" && command.height !== undefined && command.thickness === undefined) return change({ height: command.height });
+    if (command.type === "updateWall" && command.height !== undefined && command.thickness === undefined) {
+      if (index < storeys.length - 1) fail("level-stack", "The extension's next storey stands on these walls, so they're as high as the floor.", [wall.id]);
+      return change({ height: command.height });
+    }
     if (command.type === "updateWall") fail("envelope-locked", "An extension's walls are as thick as the house's.", [wall.id]);
     fail("envelope-locked", `${describeEntity(level, wall.id)} is part of the extension. Resize or remove the extension instead.`, [wall.id]);
   }

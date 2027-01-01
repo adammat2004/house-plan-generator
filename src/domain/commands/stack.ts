@@ -14,6 +14,7 @@ import { basementElevation, floorAt, floorsOf, replaceLevel, stackedElevations, 
 import type { Id, Level, PlanDocument } from "../plan/types";
 import { describeEntity } from "./describe";
 import { resizeFootprint } from "./handlers/footprint";
+import { validateStoreys } from "./handlers/extensionStoreys";
 import { copyOutline } from "./handlers/levels";
 import { moveOutlineEdge } from "./handlers/outline";
 import { collectIds, type IdSource } from "./ids";
@@ -74,10 +75,7 @@ export function validateStack(doc: PlanDocument): PlanIssue[] {
     if (owner.has(id)) return [{ code: "invalid-structure", message: `The stairs and something on the ${floorWord(owner.get(id)!)} both use the id ${id}.`, entityIds: [id] }];
   }
 
-  const issues: PlanIssue[] = [];
-  doc.levels.forEach((level, i) => {
-    if (i > 0 && level.extensions) issues.push({ code: "invalid-structure", message: "Extensions stand on the ground floor.", entityIds: Object.keys(level.extensions) });
-  });
+  const issues: PlanIssue[] = validateStoreys(doc);
   if (doc.basement) {
     const { basement } = doc;
     if (basement.elements || basement.extensions || basement.grounds || basement.wingRoofs) {

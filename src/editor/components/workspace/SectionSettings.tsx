@@ -1,7 +1,7 @@
 "use client";
 
 import { EXTENSION_LIMITS, EXTERIOR_FINISH_LABEL, EXTERIOR_FINISHES, SECTION_PITCH, SECTION_ROOF_FINISHES, SECTION_ROOF_FORMS, SECTION_ROOF_LABEL, sectionRoofFinish, takesWallColour, WALL_COLOUR_LABEL, WALL_COLOURS } from "@/domain/exterior/catalog";
-import { extensionReach, type ExtensionParts, type Wing } from "@/domain/exterior/extensions";
+import { extensionReach, extensionStoreys,  type ExtensionParts, type Wing } from "@/domain/exterior/extensions";
 import { countedParts } from "@/domain/exterior/hidden";
 import { inWords } from "@/domain/words";
 import type { ExtensionChanges } from "@/domain/commands";
@@ -102,7 +102,8 @@ function RoofChoices({ roof, onChange, onTry }: { roof: SectionRoof; onChange: (
   );
 }
 
-export function ExtensionSettings({ level, x }: { level: Level; x: ExtensionParts }) {
+export function ExtensionSettings({ plan, x }: { plan: PlanDocument; x: ExtensionParts }) {
+  const level = plan.levels[0];
   const id = x.extension.id;
   const reach = extensionReach(level, x);
   const change = (changes: ExtensionChanges) => run({ type: "updateExtension", extensionId: id, changes });
@@ -113,8 +114,12 @@ export function ExtensionSettings({ level, x }: { level: Level; x: ExtensionPart
   const places = { left: reach.min, centre: (reach.min + reach.max - x.width) / 2, right: reach.max - x.width };
   const place = (Object.keys(places) as Array<keyof typeof places>).find((k) => Math.abs(places[k] - x.offset) < 0.03);
   const front = level.walls[x.frontWallId];
-  const walls = [x.sideAId, x.frontWallId, x.sideBId];
-  const behind = countedParts([...(x.extension.covered?.elements ?? []), ...(x.extension.covered?.openings ?? [])]);
+  const storeys = extensionStoreys(plan, id);
+  // Its facing goes all the way up; a command reaches one floor.
+  const face = (finish: WallFinish | null, colour?: WallColour | null) =>
+    void editor.dispatchAll(storeys.map((s) => ({ type: "setWallFinish", wallIds: [s.sideAId, s.frontWallId, s.sideBId], finish, ...(colour !== undefined ? { colour } : {}) })));
+  const behind = countedParts(storeys.flatMap(({ extension: e }) => [...(e.covered?.elements ?? []), ...(e.covered?.openings ?? [])]));
+  const tallest = plan.levels.length;
   return (
     <section className="panel-section" data-testid="extension-settings">
       <div>
@@ -127,10 +132,31 @@ export function ExtensionSettings({ level, x }: { level: Level; x: ExtensionPart
         )}
       </div>
       <div className="panel-group">
+        <h3 className="detail-heading">Storeys</h3>
+        <div className="storeys-stepper" role="group" aria-label="Storeys of this extension">
+          <button type="button" aria-label="Take a storey off the extension" disabled={storeys.length < 2} onClick={() => editor.raiseExtension(id, storeys.length - 1)} data-testid="extension-storey-remove">
+            −
+          </button>
+          <output aria-live="polite" data-testid="extension-storeys">
+            {storeys.length}
+          </output>
+          <button type="button" aria-label="Add a storey to the extension" disabled={storeys.length >= tallest} onClick={() => editor.raiseExtension(id, storeys.length + 1)} data-testid="extension-storey-add">
+            +
+          </button>
+        </div>
+        <p className="field-hint">
+          {storeys.length > 1
+            ? `${storeys.map((s, k) => plan.levels[k].rooms[s.extension.roomId]?.name).join(", with ")} above.`
+            : tallest > 1
+              ? "Add one for a room upstairs, with a way in from the landing where there's space."
+              : "It can be as tall as the house. Add a storey to the house first to build up here."}
+        </p>
+      </div>
+      <div className="panel-group">
         <h3 className="detail-heading">Size</h3>
         <SizeControl label="Width" value={x.width} min={width.min} max={widest} onTry={(v) => attempt({ width: v })} onSet={(v) => change({ width: v })} testId="extension-width" />
         <SizeControl label="Depth" value={x.depth} min={depth.min} max={depth.max} onTry={(v) => attempt({ depth: v })} onSet={(v) => change({ depth: v })} testId="extension-depth" />
-        <SizeControl label="Wall height" value={x.height} min={height.min} max={height.max} onTry={(v) => attempt({ height: v })} onSet={(v) => change({ height: v })} testId="extension-height" />
+        <SizeControl label={storeys.length > 1 ? "Top storey wall height" : "Wall height"} value={x.height} min={height.min} max={height.max} onTry={(v) => attempt({ height: v })} onSet={(v) => change({ height: v })} testId="extension-height" />
       </div>
       <div className="panel-group">
         <h3 className="detail-heading">Place on the wall</h3>
@@ -156,7 +182,7 @@ export function ExtensionSettings({ level, x }: { level: Level; x: ExtensionPart
           value={front.finish ?? HOUSE}
           testId="extension-finish"
           options={[{ value: HOUSE, label: "Same as the house" }, ...EXTERIOR_FINISHES.map((f) => ({ value: f, label: EXTERIOR_FINISH_LABEL[f] }))]}
-          onChange={(f) => run({ type: "setWallFinish", wallIds: walls, finish: f === HOUSE ? null : (f as WallFinish) })}
+          onChange={(f) => face(f === HOUSE ? null : (f as WallFinish))}
         />
         {front.finish && takesWallColour(front.finish) && (
           <SelectField
@@ -164,7 +190,7 @@ export function ExtensionSettings({ level, x }: { level: Level; x: ExtensionPart
             value={front.finishColour ?? NATURAL}
             testId="extension-colour"
             options={[{ value: NATURAL, label: "Natural" }, ...WALL_COLOURS.map((c) => ({ value: c, label: WALL_COLOUR_LABEL[c] }))]}
-            onChange={(c) => run({ type: "setWallFinish", wallIds: walls, finish: front.finish!, colour: c === NATURAL ? null : (c as WallColour) })}
+            onChange={(c) => face(front.finish!, c === NATURAL ? null : (c as WallColour))}
           />
         )}
       </div>

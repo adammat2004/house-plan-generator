@@ -1,5 +1,5 @@
 import { BALUSTRADES, ELEMENT_KINDS, ELEMENT_ROOFS, EXTERIOR_FINISHES, GARAGE_ROOFS, GROUND_KINDS, GROUND_SURFACES, inRoof, PORCH_STYLES, ROOF_FINISHES, SECTION_ROOF_FORMS, sectionRoofFinish, takesWallColour, WALL_COLOURS, WINDOW_STYLES, type GroundStyle } from "../exterior/catalog";
-import { extensionParts, houseOutline, openWingsOf } from "../exterior/extensions";
+import { extensionParts, storeysOf, houseOutline, openWingsOf } from "../exterior/extensions";
 import { groundsOf, groundStyle, groundSurface, sideOfGround } from "../exterior/grounds";
 import { ridgeAlongX, ridgeAxis } from "../exterior/facing";
 import { analyzeEnvelope, type EnvelopeSide } from "../geometry/envelope";
@@ -67,6 +67,8 @@ export interface SectionFact {
   where: HouseSide;
   roof: (typeof SECTION_ROOF_FORMS)[number];
   covering: (typeof ROOF_FINISHES)[number];
+  /** An extension's, when it has more than one. */
+  storeys?: number;
 }
 
 export interface ExteriorFacts {
@@ -157,8 +159,8 @@ export function exteriorFacts(plan: Pick<PlanDocument, "levels">, appearance: Ap
     }
   });
 
-  const section = (kind: SectionFact["kind"], facing: EnvelopeSide, roof: SectionRoof) => sections.push({ kind, where: named[facing], roof: roof.form, covering: sectionRoofFinish(roof.form, roof.finish, appearance.roof) });
-  for (const x of extensionParts(plan.levels[0])) section("extension", x.facing, x.extension.roof);
+  const section = (kind: SectionFact["kind"], facing: EnvelopeSide, roof: SectionRoof, storeys = 1) => sections.push({ kind, where: named[facing], roof: roof.form, covering: sectionRoofFinish(roof.form, roof.finish, appearance.roof), ...(storeys > 1 ? { storeys } : {}) });
+  for (const x of extensionParts(plan.levels[0])) section("extension", x.facing, x.extension.roof, storeysOf(plan, x.extension.id));
   for (const { level, wing } of openWingsOf(plan.levels)) if (level.wingRoofs?.[wing.wallId]) section("wing", wing.facing, level.wingRoofs[wing.wallId]);
 
   const garden: GardenFact[] = groundsOf(plan.levels[0]).map((g) => ({ kind: g.kind, where: named[sideOfGround(plan.levels[0], g)], ...(g.kind === "garage" ? { roof: g.roof } : {}), ...(groundSurface(g) ? { surface: groundSurface(g)! } : {}), ...(groundStyle(g) ? { style: groundStyle(g) } : {}) }));

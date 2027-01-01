@@ -178,13 +178,13 @@ function restoreWindows(level: Level, windows: readonly Opening[]): { level: Lev
   return { level: { ...level, openings }, kept };
 }
 
-/** A window for every room that should have one and got none from the floor below. */
-function addMissingWindows(doc: PlanDocument, levelId: Id, prefix: string): PlanDocument {
+/** A window for every room (or every one of `only`) that should have one and got none from the floor below. */
+export function addMissingWindows(doc: PlanDocument, levelId: Id, prefix: string, only?: ReadonlySet<Id>): PlanDocument {
   let next = doc;
   let n = 0;
   for (const room of Object.values(doc.levels.find((l) => l.id === levelId)!.rooms)) {
     const size = ROOM_RULES[room.type].window;
-    if (size === "none") continue;
+    if (size === "none" || (only && !only.has(room.id))) continue;
     const level = next.levels.find((l) => l.id === levelId)!;
     const walls = roomWalls(level, room.id).filter((w) => w.external);
     if (walls.some((w) => Object.values(level.openings).some((o) => o.kind === "window" && o.wallId === w.wallId && opensInto(level, o, room.id)))) continue;

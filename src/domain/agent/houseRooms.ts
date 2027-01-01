@@ -21,7 +21,7 @@ export const isBedroom = (type: RoomType) => type === "bedroom" || type === "pri
 export const isBathroom = (type: RoomType) => type === "bathroom" || type === "ensuite" || type === "wc";
 
 /** The rooms that stand in extensions, which go back on with them. */
-export const extensionRooms = (document: PlanDocument): ReadonlySet<Id> => new Set(extensionParts(document.levels[0]).map((x) => x.extension.roomId));
+export const extensionRooms = (document: PlanDocument): ReadonlySet<Id> => new Set(document.levels.flatMap((l) => extensionParts(l).map((x) => x.extension.roomId)));
 
 const roomsOf = (document: PlanDocument, levels = document.levels) => levels.flatMap((level) => Object.values(level.rooms).map((room) => ({ level, room })));
 

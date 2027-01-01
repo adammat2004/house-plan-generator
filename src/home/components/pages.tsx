@@ -272,7 +272,7 @@ const OUTSIDE_TOOLS: Array<[string, string]> = [
   ["Change something", "Click it on the house. Its settings show on the right, with nothing else in the way. Drag it to move it."],
   ["Look round", "The arrows beside the house turn it. Front, Back and Above go straight there. Or drag to turn it yourself. Day shows it in daylight."],
   ["Storeys", "Plus adds a floor on top with its rooms, stairs and windows. Minus takes it off."],
-  ["Extension", "Pull its handles to resize it, or drag it to another wall. It can have its own roof and walls. Whatever it hides comes back when you move or remove it."],
+  ["Extension", "Pull its handles to resize it, or drag it to another wall. It can have its own roof and walls, and as many storeys as the house. Whatever it hides comes back when you move or remove it."],
   ["Porch", "Choose plain posts, columns, a canopy, or a grand portico as tall as the house."],
   ["Windows and glass", "Windows can be square, arched or round, with five ways to divide the glass. A glass wall goes from floor to ceiling, and glass doors open a room to the garden."],
   ["In the roof", "Dormers go in a hipped or gabled roof, above a wall the roof slopes down to. Solar panels and rooflights go in any roof."],
