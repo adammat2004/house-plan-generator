@@ -1,11 +1,12 @@
 import { createStore } from "zustand/vanilla";
-import type { AgentChange, AgentFailure, AgentStreamEvent, AgentUnsupported } from "@/domain/agent/types";
+import type { AgentChange, AgentFailure, AgentStreamEvent, AgentUnsupported, InteriorRequest } from "@/domain/agent/types";
 import type { AgentContext, AgentPhoto } from "@/domain/agent/request";
 import type { Id, PlanDocument } from "@/domain/plan/types";
 import type { IdeaHouse } from "@/domain/agent/ideas";
 import { DEFAULT_APPEARANCE, type Appearance } from "@/domain/project/schema";
 import { levelOf } from "@/domain/plan/levels";
 import { generationPlot } from "@/domain/project/site";
+import { mergeInteriors } from "@/domain/interior/mergeInteriors";
 import { tracedSite } from "@/domain/site/fit";
 import { HISTORY_LIMIT } from "./history";
 import type { EditorActions, EditorStores } from "./stores";
@@ -44,6 +45,8 @@ export interface AssistantTurn {
   /** A photo sent with the request, as a data URL to show in the chat. */
   photoUrl?: string;
   error?: string;
+  /** It started designing rooms in the background, or says why it couldn't. */
+  background?: string;
 }
 
 export interface AssistantState {
@@ -76,6 +79,8 @@ export function createAssistant(
   timeoutMs = ASSISTANT_TIMEOUT_MS,
   /** The tab the user is in and what they've picked, sent with each turn. */
   contextOf?: () => AgentContext | null,
+  /** Starts designing rooms in the background, and says how that went. */
+  designRooms?: (request: InteriorRequest) => string,
 ) {
   const store = createStore<AssistantState>(() => ({ turns: [], running: false, available: "unknown", opening: null }));
   let nextTurn = 1;
@@ -212,8 +217,23 @@ export function createAssistant(
         if (final.type !== "result") return fail("The assistant's answer wasn't in the expected shape.");
         const { result } = final;
         const done = { status: "done" as const, reply: result.reply, changes: result.changes, failures: result.failures, unsupported: result.unsupported };
-        if (!result.changes.length) return patchTurn(id, () => done);
+        // Begun last, so it works from the house as this turn leaves it.
+        const startRooms = () => {
+          const said = result.background && designRooms?.(result.background);
+          if (said) patchTurn(id, () => ({ background: said }));
+        };
+        if (!result.changes.length) {
+          patchTurn(id, () => done);
+          return startRooms();
+        }
         if (present() !== source || look() !== sourceLook) {
+          // The insides of rooms nobody touched meanwhile can still go in; anything else would undo what the user did.
+          const before = present();
+          const merged = !result.appearance && !result.brief && mergeInteriors(source, result.document, before);
+          if (merged && editor.dispatchBatch(merged.commands)) {
+            patchTurn(id, () => ({ ...done, before, after: present() }));
+            return startRooms();
+          }
           return patchTurn(id, () => ({ ...done, changes: [], error: "The house changed while I was working, so I left it alone. Ask again." }));
         }
         const planChanged = JSON.stringify(result.document) !== JSON.stringify(source);
@@ -236,6 +256,7 @@ export function createAssistant(
           editor.setActiveLevel(after.levels[0].id === level.id ? null : level.id);
           editor.select({ kind: "room", id: first });
         }
+        startRooms();
       } catch (error) {
         console.error("Assistant turn failed", error);
         fail("Something went wrong reading the assistant's answer. Nothing was changed.");

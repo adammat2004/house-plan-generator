@@ -66,7 +66,7 @@ The app has no accounts, so anyone who can reach a deployed copy can spend from 
   - `2` or more: for example a CDN in front of the host's own proxy.
   - `0`: a proxy that sets `x-real-ip` instead, such as nginx with `proxy_set_header X-Real-IP $remote_addr`.
   - Without a proxy the app can't tell visitors apart reliably, so put one in front.
-- **Optionally cap each day.** `CLAUDE_DAILY_LIMIT` and `GEMINI_DAILY_LIMIT` cap the AI requests and photos answered per day (UTC). Only successful calls count. Each instance keeps its own count, so on a host that runs several, the caps slow spending down but don't bound it.
+- **Optionally cap each day.** `CLAUDE_DAILY_LIMIT` and `GEMINI_DAILY_LIMIT` cap the AI requests and photos answered per day (UTC), counted separately by each AI route; a room designed in the background is one request. Only successful calls count. Each instance keeps its own count, so on a host that runs several, the caps slow spending down but don't bound it.
 - **Allow long requests.** The routes declare `maxDuration`: 30 seconds for Claude, 60 for photos. Hosts with a shorter limit end them early.
 
 ## Using the editor
@@ -145,6 +145,8 @@ Furniture:
 - Each piece comes in several designs. It follows its room's style until you pick one, under the catalog or in the piece's own card. Rugs lie under furniture, lamps and vases stand on it and move with it, and pictures, mirrors and lights hang on walls or from the ceiling.
 - Furniture never blocks an edit. A piece that ends up in a wall, a door swing or another piece is outlined in red, and the inspector says why.
 - Structure shows furniture faded. In 3D it can be hidden with **Show furniture**.
+
+- With an Anthropic API key, **Design the inside with AI** (in Inside, or by asking the chat to design the inside) does every room, or the ones you name, in the background. You carry on with the house meanwhile; the top bar shows how far it's got and can stop it or put a room back. It's one paid request a room. See ADR 0045.
 
 Plan sense:
 

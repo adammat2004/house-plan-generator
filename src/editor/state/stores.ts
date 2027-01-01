@@ -412,6 +412,8 @@ export interface SessionState {
   outlineConfirm: { outline: Point2[] } | null;
   /** The "Furnish in style" dialog: which rooms it is for (absent: the whole house). */
   furnishDialog: { roomIds?: Id[] } | null;
+  /** The "Design the inside with AI" dialog: which rooms it is for (absent: the whole house). */
+  designInside: { roomIds?: Id[] } | null;
   panning: boolean;
   /** The drag gesture in progress, if any (drives live measurement overlays). */
   drag: DragKind | null;
@@ -517,6 +519,7 @@ export function createEditorStores(initial: PlanDocument | ProjectDocument): Edi
     outlineDraft: null,
     outlineConfirm: null,
     furnishDialog: null,
+    designInside: null,
     panning: false,
     drag: null,
     panels: { inspectorCollapsed: false, layersOpen: false, inspectorTab: null },
@@ -817,6 +820,14 @@ export function createEditorActions({ documents, session, project }: EditorStore
 
     openFurnishDialog(roomIds?: Id[]) {
       session.setState({ furnishDialog: { roomIds } });
+    },
+
+    openDesignInside(roomIds?: Id[]) {
+      session.setState({ designInside: { roomIds } });
+    },
+
+    closeDesignInside() {
+      session.setState({ designInside: null });
     },
 
     closeFurnishDialog() {

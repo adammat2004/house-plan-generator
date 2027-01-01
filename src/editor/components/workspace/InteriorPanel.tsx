@@ -4,10 +4,10 @@ import { roomBounds } from "@/domain/design/analysis";
 import { floorIndex, floorLabel, floorsOf, levelOf } from "@/domain/plan/levels";
 import type { PlanDocument } from "@/domain/plan/types";
 import { Button } from "@/components/ui/controls";
-import { SofaIcon } from "@/components/ui/icons";
+import { SofaIcon, SparkleIcon } from "@/components/ui/icons";
 import { useAreaText } from "@/components/units";
 import { roomRegion } from "@/domain/design/analysis";
-import { editor, useDocumentState, useSessionState } from "../../state/editor";
+import { editor, useAssistantState, useDocumentState, useSessionState } from "../../state/editor";
 import { RoomPhotoButton } from "../assistant/RoomPhotoButton";
 import { toolController } from "../../tools/instance";
 import { MATERIAL_LABEL } from "../inspector/RoomInspector";
@@ -32,6 +32,7 @@ export function InteriorPanel() {
   const plan = useDocumentState((s) => s.history.present);
   const readOnly = useSessionState((s) => s.readOnly);
   const areaText = useAreaText();
+  const ai = useAssistantState((s) => s.available === "yes");
   if (!shown) return null;
   return (
     <aside className="interior-panel floating" aria-label="Rooms" data-testid="interior-panel">
@@ -58,6 +59,11 @@ export function InteriorPanel() {
           </ul>
         </section>
       ))}
+      {!readOnly && ai && (
+        <Button variant="primary" className="btn-block" onClick={() => editor.openDesignInside()} data-testid="interior-design-ai">
+          <SparkleIcon width={16} height={16} /> Design the inside with AI
+        </Button>
+      )}
       {!readOnly && <RoomPhotoButton />}
       {!readOnly && (
         <Button className="btn-block" onClick={() => editor.openFurnishDialog()} data-testid="interior-furnish-style">
