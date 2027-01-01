@@ -1,4 +1,4 @@
-# 0043: The assistant offers only what works
+# 0044: The assistant offers only what works
 
 Status: accepted
 
