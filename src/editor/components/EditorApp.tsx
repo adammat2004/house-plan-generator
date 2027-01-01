@@ -10,7 +10,7 @@ import { startCovers } from "../state/covers";
 import { browserLibrary } from "@/persistence/browserLibrary";
 import { readProjectFile } from "@/persistence/jsonFile";
 import { loadPreviousRevision, loadStartupProject, type PlanStorage } from "@/persistence/planStorage";
-import { assistant, design, editor, editorStores, renders, useProjectState, useSessionState } from "../state/editor";
+import { assistant, design, editor, editorStores, interiorJobs, renders, useProjectState, useSessionState } from "../state/editor";
 import { PHOTO_ONLY_REQUEST, takeStartMessage } from "../state/startMessage";
 import { saveStatusStore, setSaveStatus } from "../state/saveStatus";
 import { stepAvailable } from "../state/steps";
@@ -21,6 +21,7 @@ import { roomBounds } from "@/domain/design/analysis";
 import { CreateHouseDialog, type CreateHouseValues } from "./CreateHouseDialog";
 import { OutlineConfirmDialog } from "./OutlineConfirmDialog";
 import { FurnishInStyleDialog } from "./furniture/FurnishInStyleDialog";
+import { DesignInsideDialog } from "./workspace/DesignInsideDialog";
 import { AiDesignerPanel } from "./designer/AiDesignerPanel";
 import { FurnishRenderButton, RenderPanel } from "./designer/RenderPanel";
 import { BriefPanel } from "./designer/BriefPanel";
@@ -165,7 +166,7 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
     let cancelled = false;
     let stop: (() => void) | null = null;
     // The editor stores outlive this component (client-side navigation), so reset the session first.
-    editorStores.session.setState({ ready: false, createDialogOpen: false, outsideChat: false, selection: null, hover: null, tool: "select", mode: "plan", workspace: "design", designView: "plan", view: "plan", viewChosen: false, show3d: false, variations: null, view3d: DEFAULT_VIEW3D });
+    editorStores.session.setState({ ready: false, createDialogOpen: false, designInside: null, outsideChat: false, selection: null, hover: null, tool: "select", mode: "plan", workspace: "design", designView: "plan", view: "plan", viewChosen: false, show3d: false, variations: null, view3d: DEFAULT_VIEW3D });
     saveStatusStore.setState({ status: { state: "idle" }, previousAvailable: false });
     if (!projectId) return;
     const store = browserLibrary().storage(projectId);
@@ -202,6 +203,8 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
       // The start choice applies once: a reload opens the project as it now is.
       if (start) window.history.replaceState(window.history.state, "", `/editor?project=${encodeURIComponent(projectId)}`);
       editorStores.session.setState({ ready: true });
+      // Rooms still to be designed from last time.
+      interiorJobs.open(projectId);
       setPhase({ kind: "ready" });
       // Arriving from a described home: make its layouts straight away.
       if (start === "generate" && roomsFirst && !hasLayouts) void generateFromRooms();
@@ -418,6 +421,7 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
       </div>
       {ready && <OutlineConfirmDialog />}
       {ready && <FurnishInStyleDialog />}
+      {ready && <DesignInsideDialog />}
       {ready && dialogOpen && (
         <CreateHouseDialog
           mode="replace"

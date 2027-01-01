@@ -176,9 +176,14 @@ export function Turn({ turn }: { turn: AssistantTurn }) {
                   {status === "moved-on" && <span className="proposal-state is-stale">The plan has changed since. Use undo to step back.</span>}
                 </div>
               </div>
-            ) : (
+            ) : turn.background ? null : (
               <p className="assistant-none" data-testid="assistant-no-changes">
                 No changes were made to your plan.
+              </p>
+            )}
+            {turn.background && (
+              <p className="ai-note" data-testid="assistant-background">
+                {turn.background}
               </p>
             )}
             {turn.error && (
