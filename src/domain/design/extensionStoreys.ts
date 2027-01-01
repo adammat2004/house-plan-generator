@@ -72,7 +72,7 @@ function nextName(doc: PlanDocument, type: RoomType, but: Id): string {
 }
 
 /** What a room off the landing is big enough to be. */
-function useFor(level: Level, roomId: Id): RoomType {
+function bestUse(level: Level, roomId: Id): RoomType {
   const b = roomBounds(level, roomId);
   const narrow = b ? Math.min(b.maxX - b.minX, b.maxY - b.minY) : 0;
   const area = areaOf(level, roomId);
@@ -93,7 +93,7 @@ function asBuilt(doc: PlanDocument, k: number, x: ExtensionParts, prefix: string
   const from = roomBefore(level, x);
   const id = x.extension.roomId;
   // A bedroom's own rooms can lead on to one more; from anywhere else it's whatever it's big enough for.
-  const use = from && (BEDROOM(from.type) || from.type === "ensuite" || from.type === "dressing") ? "dressing" : useFor(level, id);
+  const use = from && (BEDROOM(from.type) || from.type === "ensuite" || from.type === "dressing") ? "dressing" : bestUse(level, id);
   const shared = from?.type === "bathroom" || from?.type === "wc";
   const next = apply(doc, [named(doc, id, use)], prefix);
   if (!next) return null;
@@ -106,7 +106,7 @@ function movedOut(doc: PlanDocument, k: number, x: ExtensionParts, prefix: strin
   const level = doc.levels[k];
   const from = roomBefore(level, x);
   const id = x.extension.roomId;
-  if (!from || !BEDROOM(from.type) || from.locked || !ROOM_RULES[from.type] || useFor(level, id) !== "bedroom") return null;
+  if (!from || !BEDROOM(from.type) || from.locked || !ROOM_RULES[from.type] || bestUse(level, id) !== "bedroom") return null;
   const dressing: PlanCommand = { type: "updateRoom", roomId: from.id, changes: { type: "dressing", name: nextName(doc, "dressing", from.id) } };
   const held = furnitureInRoom(level, from.id).map((f) => f.id);
   const bed: PlanCommand = { type: "updateRoom", roomId: id, changes: { type: from.type, name: from.name, ...(from.wallColour ? { wallColour: from.wallColour } : {}), ...(from.floorMaterial ? { floorMaterial: from.floorMaterial } : {}) } };
@@ -209,7 +209,7 @@ function passage(doc: PlanDocument, k: number, x: ExtensionParts, room: Room, ha
   const gap = openingHostIntervals(deriveLevelGeometry(level), now.innerWallId).map(([a, b]): [number, number] => [Math.max(a, s), Math.min(b, e)]).sort((a, b) => b[1] - b[0] - (a[1] - a[0]))[0];
   if (!gap || gap[1] - gap[0] < 0.75) return null;
   const width = roundToPrecision(Math.min(DOOR_PRESET.width, gap[1] - gap[0]));
-  const use = useFor(level, x.extension.roomId);
+  const use = bestUse(level, x.extension.roomId);
   next = apply(
     next,
     [

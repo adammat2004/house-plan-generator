@@ -86,6 +86,8 @@ test("an extension goes up a storey with a room off the floor above, and comes b
   await page.getByTestId("extension-depth").fill("5");
   await page.getByTestId("extension-depth").press("Enter");
   await expect.poll(async () => JSON.stringify((await getDoc(page)).levels[1].vertices)).not.toBe(JSON.stringify(plan.levels[1].vertices));
+  // In a field, Control+Z is the field's own.
+  await page.getByTestId("extension-depth").blur();
   await page.keyboard.press("Control+z");
   await expect.poll(async () => JSON.stringify((await getDoc(page)).levels.map((l) => l.vertices))).toBe(JSON.stringify(plan.levels.map((l) => l.vertices)));
 
