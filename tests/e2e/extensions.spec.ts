@@ -60,6 +60,8 @@ test("an extension is added, resized by its handles, given its own roof, copied 
 });
 
 test("an extension goes up a storey with a room off the floor above, and comes back down", async ({ page }) => {
+  // Most of it is spent drawing 3D, which takes GitHub's machines close to two minutes.
+  test.setTimeout(240_000);
   await freshEditor(page);
   await createHouse(page, { width: "12", depth: "9" });
   await page.getByTestId("mode-exterior").click();
