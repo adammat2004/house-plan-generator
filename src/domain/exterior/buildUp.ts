@@ -34,6 +34,9 @@ const FACING: Record<WallFinish, { material: string; thickness: number; cavity: 
   charred_timber: { material: "Charred timber on battens", thickness: 0.045, cavity: true },
   metal: { material: "Standing-seam metal on battens", thickness: 0.045, cavity: true },
   concrete: { material: "Fair-faced concrete", thickness: 0.1, cavity: true },
+  half_timbered: { material: "Render between oak timbers", thickness: 0.06, cavity: true },
+  plaster_posts: { material: "Lime plaster between posts", thickness: 0.045, cavity: true },
+  logs: { material: "Log siding", thickness: 0.1, cavity: true },
 };
 
 const round = (v: number) => Math.round(v * 1000) / 1000;

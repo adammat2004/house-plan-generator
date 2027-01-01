@@ -6061,3 +6061,23 @@ button.action-row:hover:not(:disabled),
   border-top: 0;
   padding-top: 0;
 }
+
+/* The styles in their groups, on Home and in the outside panel. */
+.style-groups,
+.preset-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5, 24px);
+}
+
+.preset-groups {
+  gap: 14px;
+}
+
+.style-group-name,
+.preset-group-name {
+  margin: 0 0 var(--space-2);
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  font-weight: 600;
+}

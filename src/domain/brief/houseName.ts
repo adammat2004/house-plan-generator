@@ -3,11 +3,11 @@ import { bedroomsInWords, storeysInWords } from "./fromWords";
 /** What a house is called from how it was described: "6-bed modern farmhouse". */
 
 const STYLES =
-  "modern|contemporary|traditional|classic|minimalist|minimal|rustic|coastal|scandinavian|scandi|nordic|mediterranean|georgian|victorian|edwardian|tudor|craftsman|colonial|industrial|country|alpine|japanese|irish|english|french|spanish|tropical|luxury|cosy|cozy|compact|tiny|eco|passive|energy-efficient";
+  "modern|contemporary|neoclassical|neo-classical|prairie|mid-century|moroccan|balinese|swiss|southern|ski|traditional|classic|minimalist|minimal|rustic|coastal|scandinavian|scandi|nordic|mediterranean|georgian|victorian|edwardian|tudor|craftsman|colonial|industrial|country|alpine|japanese|irish|english|french|spanish|tropical|luxury|cosy|cozy|compact|tiny|eco|passive|energy-efficient";
 const LOOKS = `${STYLES}|small|large|big|stone|brick|red-brick|timber|wooden|log|white|black|thatched|dormer|split-level|detached|semi-detached|family|holiday|beach|lake|forest|courtyard|a-frame`;
 /** Styles written with a capital. */
-const PROPER = /^(scandinavian|nordic|mediterranean|georgian|victorian|edwardian|tudor|alpine|japanese|irish|english|french|spanish)$/;
-const KINDS = "farmhouse|bungalow|cottage|barn conversion|barndominium|barn|villa|cabin|townhouse|town house|chalet|lodge|mansion|manor|cape cod|ranch|duplex|house|home";
+const PROPER = /^(moroccan|balinese|swiss|scandinavian|nordic|mediterranean|georgian|victorian|edwardian|tudor|alpine|japanese|irish|english|french|spanish)$/;
+const KINDS = "farmhouse|bungalow|cottage|barn conversion|barndominium|barn|villa|château|chateau|cabin|townhouse|town house|chalet|lodge|mansion|manor|cape cod|ranch|duplex|house|home";
 
 /** The longest a shortened description runs. */
 const LONGEST = 40;

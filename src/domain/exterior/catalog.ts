@@ -5,7 +5,7 @@
  */
 
 /** What an outside wall is faced with. */
-export const EXTERIOR_FINISHES = ["white_render", "brick", "timber", "dark_render", "painted_brick", "stone", "weatherboard", "limestone", "charred_timber", "metal", "concrete"] as const;
+export const EXTERIOR_FINISHES = ["white_render", "brick", "timber", "dark_render", "painted_brick", "stone", "weatherboard", "limestone", "charred_timber", "metal", "concrete", "half_timbered", "plaster_posts", "logs"] as const;
 /** Curated wall colours for the painted finishes (render, painted brick, weatherboard). No free colour picker, so every house stays tasteful. */
 export const WALL_COLOURS = ["white", "cream", "butter", "sage", "sky", "slate_blue", "stone_grey", "sand", "terracotta", "red", "charcoal", "black"] as const;
 
@@ -21,6 +21,9 @@ export const EXTERIOR_FINISH_LABEL: Record<(typeof EXTERIOR_FINISHES)[number], s
   charred_timber: "Black timber",
   metal: "Dark metal",
   concrete: "Concrete",
+  half_timbered: "Half-timbered",
+  plaster_posts: "Plaster and posts",
+  logs: "Logs",
 };
 
 export const WALL_COLOUR_LABEL: Record<(typeof WALL_COLOURS)[number], string> = {
@@ -55,11 +58,11 @@ export const WINDOW_SHAPE_LABEL: Record<"square" | (typeof WINDOW_SHAPES)[number
 export const ELEMENT_KINDS = ["porch", "chimney", "dormer", "balcony", "solar", "rooflight"] as const;
 export const ELEMENT_LABEL: Record<(typeof ELEMENT_KINDS)[number], string> = { porch: "Porch", chimney: "Chimney", dormer: "Dormer", balcony: "Balcony", solar: "Solar panels", rooflight: "Rooflight" };
 
-/** How a porch is held up: slim posts, round columns, columns rising the full height of the house, or nothing but the wall. Absent means posts. */
-export const PORCH_STYLES = ["posts", "columns", "portico", "canopy"] as const;
-export const PORCH_STYLE_LABEL: Record<(typeof PORCH_STYLES)[number], string> = { posts: "Posts", columns: "Columns", portico: "Grand portico", canopy: "Canopy" };
+/** How a porch is held up: slim posts, round columns, columns rising the full height of the house, or nothing but the wall. A veranda is a timber deck under a roof sloping down from the wall. Absent means posts. */
+export const PORCH_STYLES = ["posts", "columns", "portico", "canopy", "veranda"] as const;
+export const PORCH_STYLE_LABEL: Record<(typeof PORCH_STYLES)[number], string> = { posts: "Posts", columns: "Columns", portico: "Grand portico", canopy: "Canopy", veranda: "Veranda" };
 /** The size a porch is made when it's given each style, m. */
-export const PORCH_STYLE_SIZE: Partial<Record<(typeof PORCH_STYLES)[number], { width: number; depth: number }>> = { columns: { width: 3, depth: 1.8 }, portico: { width: 6.4, depth: 2.6 }, canopy: { width: 2.4, depth: 1.2 } };
+export const PORCH_STYLE_SIZE: Partial<Record<(typeof PORCH_STYLES)[number], { width: number; depth: number }>> = { columns: { width: 3, depth: 1.8 }, portico: { width: 6.4, depth: 2.6 }, canopy: { width: 2.4, depth: 1.2 }, veranda: { width: 6, depth: 1.8 } };
 
 /** What runs round a balcony: slim metal uprights, glass, or timber rails. */
 export const BALUSTRADES = ["metal", "glass", "timber"] as const;
@@ -237,13 +240,27 @@ export const GARAGE_DOOR = { single: 2.4, double: 4.8, height: 2.1 } as const;
 export const GLAZED_DOOR = 1.3;
 
 /** The finishes whose colour can be chosen. */
-export const takesWallColour = (finish: (typeof EXTERIOR_FINISHES)[number]) => finish === "white_render" || finish === "dark_render" || finish === "painted_brick" || finish === "weatherboard";
+export const takesWallColour = (finish: (typeof EXTERIOR_FINISHES)[number]) => finish === "white_render" || finish === "dark_render" || finish === "painted_brick" || finish === "weatherboard" || finish === "half_timbered" || finish === "plaster_posts";
 
 /** What dormers and the gables of porches are faced with: light painted boards on a brick or stone house, as they're built, else the house's own facing. */
 export const lightFacing = (house: (typeof EXTERIOR_FINISHES)[number]): (typeof EXTERIOR_FINISHES)[number] => (house === "brick" || house === "stone" || house === "limestone" ? "white_render" : house);
 
 /** Which way a gabled roof's ends face: the street ("front", the ridge running front to back) or the sides (the ridge along the street). Absent: the longer way, as before. */
 export const GABLE_FACINGS = ["front", "sides"] as const;
+
+/**
+ * What a hipped roof can have instead of plain slopes up to a ridge: a
+ * mansard's steep sides with a shallow roof on top, or a small gable over the
+ * hips at each end, as on a Japanese roof.
+ */
+export const ROOF_PROFILES = ["mansard", "gablet"] as const;
+export const ROOF_PROFILE_LABEL: Record<(typeof ROOF_PROFILES)[number], string> = { mansard: "Mansard", gablet: "Hip and gable" };
+
+/** How far the roof stands out past the walls, when it isn't the usual. */
+export const EAVES = ["slim", "deep"] as const;
+/** What the outside is finished off with: stone corners, bands and a cornice, or the roof's own timbers showing under its eaves. */
+export const TRIMS = ["classical", "rafters"] as const;
+export const TRIM_LABEL: Record<(typeof TRIMS)[number], string> = { classical: "Classical stonework", rafters: "Exposed rafters" };
 
 /** What a roof is covered in. */
 export const ROOF_FINISHES = ["membrane", "zinc", "slate", "tile", "shingle", "copper", "thatch", "living"] as const;
