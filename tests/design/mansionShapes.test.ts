@@ -81,6 +81,8 @@ describe("mansions in an outline someone drew", () => {
       sound(c.document, name);
       expect(c.arrangement).toMatch(/^grand/);
       const [before, after] = [source, c.document].map((d) => analyzeEnvelope(d.levels[0]));
+      // A car can get into the garage, or the notes say it can't.
+      expect(Object.values(c.document.levels[0].openings).some((o) => o.kind === "door" && o.garage) || c.notes.join(" ").includes("no door for a car")).toBe(true);
       expect(after.ok && after.info.axisRing).toEqual(before.ok && before.info.axisRing);
     });
 
@@ -105,7 +107,7 @@ describe("mansions in an outline someone drew", () => {
   });
 
   it("leave rooms out where there isn't space, and say which", () => {
-    const [c] = drawn(R(0, 0, 22, 0, 22, 11, 10, 11, 10, 18, 0, 18), { ...mansion, basement: undefined, rooms: { ...mansion.rooms, pool: 1, cinema: 1, games_room: 1, gym: 1, spa: 1 }, storeys: 1 }).candidates;
+    const [c] = drawn(R(0, 0, 22, 0, 22, 11, 10, 11, 10, 18, 0, 18), { ...mansion, basement: undefined, storeys: 1 }).candidates;
     sound(c.document, "small");
     expect(c.notes.join(" ")).toMatch(/There wasn't space for .* in this outline\./);
   });

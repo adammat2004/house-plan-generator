@@ -274,6 +274,7 @@ function optionsIn(width: number, depth: number, prog: Programme, run: number, s
   const leastFront = storeys > 1 ? run + STAIR_PRESET.approach + 0.3 : 3.6;
   // Only what comes near the best found in this size is looked at closely.
   let best = bar - NEAR;
+  const carless = carlessIn([{ x: 0, y: 0 }, { x: width, y: 0 }, { x: width, y: depth }, { x: 0, y: depth }]);
   const smallest = Math.max(3.4, ...prog.floors.map((f) => Math.min(...f.units.map((u) => u.minDepth))));
   for (const front of [4.4, 5, 5.6, 6.2, 6.8, 7.6]) {
     if (front < leastFront || depth - front - GALLERY < smallest || front > depth * 0.58) continue;
@@ -288,7 +289,7 @@ function optionsIn(width: number, depth: number, prog: Programme, run: number, s
         floors.push(plan);
         // Every room bigger or smaller than it should be, alike, isn't in the plan's own cost.
         const scale = Math.log((width * depth) / (area(f.units) * GROSS));
-        cost += plan.cost + scale * scale * (scale < 0 ? 40 : 14);
+        cost += plan.cost + plan.rooms.filter(carless).length * CARLESS + scale * scale * (scale < 0 ? 40 : 14);
       }
       if (floors.length < prog.floors.length) continue;
       best = Math.min(best, cost / storeys);
@@ -380,7 +381,7 @@ function optionsInShape({ ring, family, key, real }: Shape, prog: Programme, run
 /** What a room in the dark costs an arrangement. */
 const DARK = 9;
 /** And a garage no car can get into. */
-const CARLESS = 4;
+const CARLESS = 7;
 /** And one that loses a good part of itself to a slanting wall. */
 const CUT = 8;
 
@@ -606,7 +607,7 @@ function layOut(request: PlanningRequest, fuller: boolean): PlanningResult {
     candidates.push({
       document,
       summary: `A ${w} × ${d} m ${option.family ? `${option.family}-shaped ` : ""}${WORDS[storeys]} mansion of about ${total} m². The front door opens into an entrance hall with ${storeys > 1 ? "the stairs in it, and " : ""}a gallery to every room.${wings}`,
-      notes: asked && option.family !== asked ? [...option.notes, `These rooms don't make a good ${asked}-shaped house on this plot, so this one is a rectangle.`] : [...fitted.notes, ...option.notes],
+      notes: asked && option.family !== asked ? [...option.notes, `These rooms don't make a good ${asked}-shaped house on this plot, so this one is a rectangle.`] : [...fitted.notes, ...option.notes, ...(shutIn(document.levels[0]) ? ["The garage doesn't reach the street side, so it has no door for a car."] : [])],
       seed: candidates.length,
       arrangement: option.id,
       variant,
@@ -631,6 +632,9 @@ function layOut(request: PlanningRequest, fuller: boolean): PlanningResult {
     issues: [],
   };
 }
+
+/** Whether there's a garage without a garage door. */
+const shutIn = (level: Level) => Object.values(level.rooms).some((r) => r.type === "garage") && !Object.values(level.openings).some((o) => o.kind === "door" && o.garage);
 
 /** The drawn house's ground floor with nothing inside, under fresh ids. */
 function bareShell(source: PlanDocument, prefix: string): PlanDocument {

@@ -3,7 +3,7 @@
 exports[`plan sense scoreboard > records how many generated plans break each rule 1`] = `
 {
   "failing": {
-    "daylight": 1,
+    "daylight": 0,
     "front_door": 0,
     "kitchen_connected": 3,
     "master_largest": 1,

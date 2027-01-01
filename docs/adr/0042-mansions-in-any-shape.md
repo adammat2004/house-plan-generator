@@ -1,4 +1,4 @@
-# 0041: Mansions in any shape
+# 0042: Mansions in any shape
 
 Status: accepted
 

@@ -43,6 +43,6 @@ leftover space to the hall.
   outside or its rooms. If it means rooms, use `floorsOf`.
 - The basement isn't part of the score, light or storey count of a house.
   `assessHouse` reports it apart, and `houseArea` adds it in.
-- Grand houses were rectangles at first. ADR 0041 gives them any shape.
+- Grand houses were rectangles at first. ADR 0042 gives them any shape.
 - There is no lift, curved stair, double-height room, second basement or ceiling
   height per room yet (TODOS.md).
