@@ -143,7 +143,7 @@ function planDrawnOrGenerated(request: PlanningRequest): PlanningResult {
   const result = env.ok && (env.info.angled || crowded) ? null : planWithGarages(request);
   if (result && (!env.ok || !request.fill)) return result;
   if (result?.candidates.length && !result.candidates.every(faulty)) return result;
-  const filled = planDrawnShape(request);
+  const filled = planGenerated(request, planDrawnShape);
   // Neither way is without fault: one made for big houses still suits this one better.
   if (grand?.candidates.length && ![...(result?.candidates ?? []), ...filled.candidates].some((c) => !faulty(c))) return grand;
   if (!result?.candidates.length) return filled.candidates.length || !result ? filled : result;

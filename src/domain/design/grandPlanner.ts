@@ -20,7 +20,7 @@ import { attachGarages } from "./attachedGarage";
 import { viewOf } from "./basement";
 import { planBand, planRows, toLayout, unitArea, type BandFrame, type BandPlan, type BandRoom, type Unit } from "./bandPlanner";
 import { shapeOf, type PlotLimits, type ShapeFamily } from "./footprint";
-import { baysFor, blocksOf, cutOff, darkIn, framesFor, withBumps } from "./grandShape";
+import { baysFor, blocksOf, carlessIn, cutOff, darkIn, framesFor, withBumps } from "./grandShape";
 import { assessHouseSense } from "./houseSense";
 import { emitLayout } from "./layoutEmitter";
 import { DRESSING_TARGET } from "./roomRules";
@@ -108,10 +108,13 @@ interface Programme {
   notes: string[];
 }
 
+/** Fewer rooms than this downstairs leave an outline of many arms with an empty one. */
+const FEW_DOWN = 9;
+
 const area = (units: readonly Unit[]) => units.reduce((s, u) => s + unitArea(u), 0);
 
-/** The brief's rooms as units, floor by floor. `apart` keeps the utility and pantry off the kitchen, which leaves it free to take a whole end of the house. */
-function programme(brief: HouseBrief, storeys: 1 | 2 | 3, apart: boolean): Programme {
+/** The brief's rooms as units, floor by floor. `apart` keeps the utility and pantry off the kitchen, which leaves it free to take a whole end of the house. `guestsDown` is the most guest suites the ground floor may take. */
+function programme(brief: HouseBrief, storeys: 1 | 2 | 3, apart: boolean, guestsDown = 1): Programme {
   const p = aboveGround(brief);
   const n = (id: RoomPick) => p[id] ?? 0;
   const notes: string[] = [];
@@ -193,13 +196,19 @@ function programme(brief: HouseBrief, storeys: 1 | 2 | 3, apart: boolean): Progr
     }
     for (const u of [...either].sort((a, b) => unitArea(b) - unitArea(a))) least(0).units.push(u);
     // Far more bedrooms than living space: a guest suite goes downstairs.
-    const guests = floors[1].units.filter((u) => u.main.type === "bedroom");
-    if (area(floors[0].units) * 1.35 < area(floors[1].units) && guests.length > 1) {
+    const moved: string[] = [];
+    while (moved.length < guestsDown) {
+      const upstairs = floors.slice(1).reduce((a, b) => (area(b.units) > area(a.units) ? b : a));
+      const from = guestsDown > 1 ? upstairs : floors[1];
+      const guests = from.units.filter((u) => u.main.type === "bedroom");
+      const few = guestsDown > 1 && floors[0].units.length < FEW_DOWN;
+      if ((area(floors[0].units) * 1.35 >= area(from.units) && !few) || guests.length < 2) break;
       const guest = guests[guests.length - 1];
-      floors[1].units.splice(floors[1].units.indexOf(guest), 1);
+      from.units.splice(from.units.indexOf(guest), 1);
       floors[0].units.push({ ...guest, rank: 0.7 });
-      notes.push(`${guest.main.name} is on the ground floor, as a guest room.`);
+      moved.push(guest.main.name);
     }
+    if (moved.length) notes.push(moved.length > 1 ? `${moved.slice(0, -1).join(", ")} and ${moved[moved.length - 1]} are on the ground floor, as guest rooms.` : `${moved[0]} is on the ground floor, as a guest room.`);
   }
   // WCs out of the corners of rooms off the hall, the first downstairs: one is added if none was asked for.
   const wcs = Math.max(storeys > 1 ? 1 : 0, n("wc"));
@@ -303,7 +312,7 @@ interface Shape {
 function shapesFor(family: ShapeFamily, floorArea: number, plot: PlotLimits | undefined, thickness: number): Shape[] {
   const out: Shape[] = [];
   const arms = family === "U" ? 2 : 1;
-  for (const main of [10.7, 12.2, 13.7]) for (const wing of family === "U" ? [6, 6.8, 9.4] : [6.4, 7.4, 9.6, 10.8]) for (const run of [5.2, 6.5, 8.5, 11]) {
+  for (const main of [9.7, 10.7, 12.2, 13.7]) for (const wing of family === "U" ? [4.8, 6, 6.8, 9.4] : [5.4, 6.4, 7.4, 9.6, 10.8]) for (const run of [4.4, 5.2, 6.5, 8.5, 11]) {
     const width = roundToPrecision(Math.round(((floorArea - arms * wing * run) / main) * 2) / 2);
     const depth = main + run;
     const beside = width - arms * wing;
@@ -323,6 +332,7 @@ function optionsInShape({ ring, family, key, real }: Shape, prog: Programme, run
   const out: Option[] = [];
   const box = boundsOf(ring);
   const dark = darkIn(ring);
+  const carless = carlessIn(ring);
   const cut = real && cutOff(real);
   const house = polygonArea({ outer: ring, holes: [] });
   const scales = prog.floors.reduce((sum, f) => {
@@ -349,7 +359,7 @@ function optionsInShape({ ring, family, key, real }: Shape, prog: Programme, run
             const made = planRows({ ...frame, dark }, f.units, Math.min(least?.cost ?? Infinity, (best + NEAR) * storeys - cost));
             if (!made) continue;
             const plan = withBumps(made, blocks.bumps);
-            const total = plan.cost + plan.rooms.filter(dark).length * DARK + (cut ? cut(plan) * CUT : 0);
+            const total = plan.cost + plan.rooms.filter(dark).length * DARK + plan.rooms.filter(carless).length * CARLESS + (cut ? cut(plan) * CUT : 0);
             if (total < Math.min(least?.cost ?? Infinity, (best + NEAR) * storeys - cost)) least = { ...plan, cost: total };
           }
           if (!least) break;
@@ -369,6 +379,8 @@ function optionsInShape({ ring, family, key, real }: Shape, prog: Programme, run
 
 /** What a room in the dark costs an arrangement. */
 const DARK = 9;
+/** And a garage no car can get into. */
+const CARLESS = 4;
 /** And one that loses a good part of itself to a slanting wall. */
 const CUT = 8;
 
@@ -432,14 +444,17 @@ const SPAREABLE: readonly RoomPick[] = ["wine_cellar", "spa", "playroom", "pantr
 const ROOMY = 1.4;
 const TIGHT = 0.8;
 
+/** The most guest suites downstairs in an outline with more arms than its living rooms fill. */
+const GUESTS_DOWN = 4;
+
 /** The brief with rooms added or left out until they suit a house of this size, and notes that say which; null when it's far too small for them. */
-function fitRooms(brief: HouseBrief, floor: number, storeys: 1 | 2 | 3, below: readonly string[]): { brief: HouseBrief; notes: string[] } | null {
+function fitRooms(brief: HouseBrief, floor: number, storeys: 1 | 2 | 3, below: readonly string[], fuller: boolean): { brief: HouseBrief; notes: string[] } | null {
   const rooms: RoomPicks = { ...picksOf(brief) };
   const added: RoomPick[] = [];
   const gone: RoomPick[] = [];
   const n = (id: RoomPick) => rooms[id] ?? 0;
-  for (let step = 0; step < 20; step++) {
-    const space = programme({ ...brief, rooms, targetArea: undefined }, storeys, false).floors.map((f) => floor / (area(f.units) * GROSS || 1));
+  for (let step = 0; step < 40; step++) {
+    const space = programme({ ...brief, rooms, targetArea: undefined }, storeys, false, fuller ? GUESTS_DOWN : 1).floors.map((f) => floor / (area(f.units) * GROSS || 1));
     const [most, least] = [Math.max(...space), Math.min(...space)];
     const overall = space.length / space.reduce((s, r) => s + 1 / r, 0);
     if (overall < TIGHT || (least < TIGHT * 0.9 && !added.length)) {
@@ -450,9 +465,18 @@ function fitRooms(brief: HouseBrief, floor: number, storeys: 1 | 2 | 3, below: r
       continue;
     }
     if (most <= ROOMY) break;
-    const up = space.indexOf(most) > 0;
     const open = n("open_plan") > 0;
-    const add = (up ? SPARE_UP : SPARE).find((id, i, list) => !gone.includes(id) && n(id) < ROOM_PICK_SPECS[id].max && added.filter((a) => a === id).length < list.slice(0, i + 1).filter((a) => a === id).length && !(id === "dining_room" && (open || n("kitchen_dining"))) && !(id !== "double_bedroom" && id !== "office" && id !== "living_room" && n(id)) && !(id === "pantry" && !(open || n("kitchen") || n("kitchen_dining"))) && !below.includes(id));
+    const suits = (id: RoomPick, i: number, list: readonly RoomPick[]) => {
+      if (gone.includes(id) || below.includes(id) || n(id) >= ROOM_PICK_SPECS[id].max) return false;
+      // A room listed twice can be added twice.
+      if (added.filter((a) => a === id).length >= list.slice(0, i + 1).filter((a) => a === id).length) return false;
+      if (id === "dining_room" && (open || n("kitchen_dining"))) return false;
+      if (id === "pantry" && !(open || n("kitchen") || n("kitchen_dining"))) return false;
+      return id === "double_bedroom" || id === "office" || id === "living_room" || !n(id);
+    };
+    // The emptiest floor; in a fuller house, the next where there's nothing left to put on it.
+    const empty = (fuller ? space : space.map((s) => (s === most ? s : 0))).map((s, i) => ({ s, i })).filter(({ s }) => s > ROOMY).sort((a, b) => b.s - a.s);
+    const add = empty.map(({ i }) => (i ? SPARE_UP : SPARE).find(suits)).find(Boolean);
     if (!add) break;
     rooms[add] = n(add) + 1;
     added.push(add);
@@ -490,6 +514,17 @@ function outlineShapes(info: EnvelopeInfo, level: Level): Shape[] {
 
 /** Mansion layouts for the request, best first: in the outline someone drew, or sized from the rooms. */
 export function planGrandLayouts(request: PlanningRequest): PlanningResult {
+  const sound = (r: PlanningResult) => r.candidates.some((c) => !hardCount(assessHouseSense(c.document).findings));
+  const first = layOut(request, false);
+  const level = request.source.levels[0];
+  const env = level && analyzeEnvelope(level);
+  if (sound(first) || !request.fill || !env?.ok || env.info.isRectangle) return first;
+  // An outline of many arms needs more rooms on every floor than its size alone says.
+  const second = layOut(request, true);
+  return sound(second) || !first.candidates.length ? second : first;
+}
+
+function layOut(request: PlanningRequest, fuller: boolean): PlanningResult {
   const intent = request.intent as Extract<PlanningRequest["intent"], { action: "generate_layouts" }>;
   const none = (message: string): PlanningResult => ({ candidates: [], issues: [{ code: "does-not-fit", message, ...(intent.footprint === "auto" ? {} : { tooSmall: true }) }] });
   const source = request.source.levels[0];
@@ -498,7 +533,7 @@ export function planGrandLayouts(request: PlanningRequest): PlanningResult {
   if (!auto && !env.ok) return none("These rooms don't fit this house.");
   const storeys = (intent.brief.storeys ?? 1) as 1 | 2 | 3;
   // A house someone drew is as big as it is: rooms are added or left out until they suit it.
-  const fitted = request.fill && env.ok && !auto ? fitRooms(intent.brief, polygonArea({ outer: env.info.axisRing, holes: [] }), storeys, request.basement ?? []) : { brief: intent.brief, notes: [] };
+  const fitted = request.fill && env.ok && !auto ? fitRooms(intent.brief, polygonArea({ outer: env.info.axisRing, holes: [] }), storeys, request.basement ?? [], fuller) : { brief: intent.brief, notes: [] };
   if (!fitted) return none("These rooms don't fit this house.");
   const { brief } = fitted;
   const thickness = env.ok ? env.info.externalThickness : DEFAULT_HOUSE.externalThickness;
@@ -513,7 +548,7 @@ export function planGrandLayouts(request: PlanningRequest): PlanningResult {
   const families: readonly ShapeFamily[] = !auto ? [] : asked ? [asked] : brief.houseShape === "any" ? ["L", "T", "U"] : [];
   const drawn = !auto && env.ok && !env.info.isRectangle ? outlineShapes(env.info, source) : [];
   for (const apart of [false, true]) {
-    const prog = programme(brief, storeys, apart);
+    const prog = programme(brief, storeys, apart, fuller ? GUESTS_DOWN : 1);
     if (prog.floors.some((f) => f.units.length < 2)) continue;
     const areas = prog.floors.map((f) => area(f.units) * GROSS);
     const floorArea = (areas.reduce((a, b) => a + b, 0) / storeys) * 0.5 + Math.max(...areas) * 0.5;
@@ -540,9 +575,11 @@ export function planGrandLayouts(request: PlanningRequest): PlanningResult {
   const taken = new Map<string, number>();
   const done = new Set<Option>();
   let tries = 0;
+  /** How many have no serious fault: only those are offered, so there should be enough of them. */
+  let clean = 0;
   // One of each size, and more only where sizes run out.
-  for (const [most, option] of [auto ? 1 : drawn.length ? wanted : 3, 2].flatMap((m) => options.map((o) => [m, o] as const))) {
-    if (candidates.length >= (most === 2 ? intent.count : wanted) || tries >= (drawn.length > 1 ? 48 : 24)) break;
+  for (const [pass, most, option] of [auto ? 1 : drawn.length ? wanted : 3, 2, ...(auto ? [wanted] : [])].flatMap((m, k) => options.map((o) => [k, m, o] as const))) {
+    if ((candidates.length >= (pass ? intent.count : wanted) && clean >= intent.count) || tries >= (drawn.length > 1 ? 48 : 24)) break;
     const size = option.key ?? `${option.width}x${option.depth}`;
     const variant = `${option.id}@${size}`;
     if ((taken.get(size) ?? 0) >= most || done.has(option) || excluded.has(variant) || excluded.has(option.id)) continue;
@@ -563,6 +600,7 @@ export function planGrandLayouts(request: PlanningRequest): PlanningResult {
     const document = build(shell, option, storeys, prefix, risers, brief.preferences.includes("maximize_natural_light"));
     if (!document || repeats(document, candidates.map((c) => c.document))) continue;
     taken.set(size, (taken.get(size) ?? 0) + 1);
+    if (!hardCount(assessHouseSense(document).findings)) clean++;
     const total = Math.round((option.ring ? polygonArea({ outer: option.ring, holes: [] }) : option.width * option.depth) * storeys);
     const wings = option.ring ? " Each wing has its own hall off the gallery." : "";
     candidates.push({

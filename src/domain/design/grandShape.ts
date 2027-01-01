@@ -1,3 +1,4 @@
+import { GARAGE_DOOR } from "../exterior/catalog";
 import { EPS, roundToPrecision } from "../geometry/numeric";
 import { outlineEdges, type EnvelopeSide } from "../geometry/outline";
 import { pointInRing, polygonArea, type Ring } from "../geometry/polygons";
@@ -28,6 +29,8 @@ import type { LabeledRoom } from "./wingLayout";
 /** The least outside wall a room needs for its window, and a room with a big one, m. */
 const LIT = 1.8;
 const LIT_LARGE = 2.9;
+/** Street front a garage needs for its door, with something either side, m. */
+const CAR = GARAGE_DOOR.single + 0.5;
 
 type Axis = "x" | "y";
 
@@ -366,13 +369,23 @@ export function cutOff(real: Ring): (plan: BandPlan) => number {
   return (plan) => plan.rooms.filter((r) => inside(r.rects) < ((r.target ?? 0) < 12 ? 0.85 : 0.62)).length + plan.hall.filter((h) => inside([h]) < 0.9).length * 2;
 }
 
-/** Whether a room people spend time in reaches no outside wall of this outline. */
-export function darkIn(ring: Ring): (room: LabeledRoom) => boolean {
+/** How much of a side of a rectangle is outside wall of this outline. */
+function reachIn(ring: Ring): (q: Rect, side: EnvelopeSide) => number {
   const edges = outlineEdges(ring);
-  /** How much of a side is outside wall. */
-  const reach = (q: Rect, side: EnvelopeSide) => {
+  return (q, side) => {
     const [face, across] = [side === "north" || side === "east" ? hi(q, AXIS[side]) : lo(q, AXIS[side]), other(AXIS[side])];
     return edges.filter((e) => e.facing === side && Math.abs(e.line - face) < EPS).reduce((sum, e) => sum + Math.max(0, Math.min(hi(q, across), e.max) - Math.max(lo(q, across), e.min)), 0);
   };
+}
+
+/** Whether a garage has no place on the street front for its door. */
+export function carlessIn(ring: Ring): (room: LabeledRoom) => boolean {
+  const reach = reachIn(ring);
+  return (r) => r.type === "garage" && !r.rects.some((q) => reach(q, "south") >= CAR);
+}
+
+/** Whether a room people spend time in reaches no outside wall of this outline. */
+export function darkIn(ring: Ring): (room: LabeledRoom) => boolean {
+  const reach = reachIn(ring);
   return (r) => ROOM_RULES[r.type].habitable && !r.rects.some((q) => (["north", "south", "east", "west"] as const).some((side) => reach(q, side) >= (ROOM_RULES[r.type].window === "large" ? LIT_LARGE : LIT)));
 }
