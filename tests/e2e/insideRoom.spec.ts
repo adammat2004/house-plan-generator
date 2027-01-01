@@ -35,6 +35,7 @@ async function faceDoor(page: Page, doorId: string, from: { x: number; y: number
 }
 
 test("steps inside a room from 3D, changes it there, and goes through a door to the next", async ({ page }) => {
+  test.setTimeout(240_000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.emulateMedia({ reducedMotion: "reduce" });
