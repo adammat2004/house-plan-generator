@@ -15,6 +15,14 @@ import { lightSample, type Emitter, type Glow, type Surfaces } from "./roomLight
 /** Enough samples to show, and to call finished. */
 export const SHOWN_FROM = 16;
 export const FULL = 112;
+/** By when it has wholly taken over from what was on show. */
+const TAKEN_OVER = 76;
+
+/** How much of the exposure shows after so many samples: little of it while it's still unsteady, so it doesn't shimmer. */
+export function easeIn(count: number): number {
+  const t = Math.max(0, Math.min(1, (count - SHOWN_FROM + 2) / (TAKEN_OVER - SHOWN_FROM + 2)));
+  return t * t * (3 - 2 * t);
+}
 
 /** What lights the room being exposed. */
 export interface ExposureLight {
@@ -95,6 +103,11 @@ export class Exposure {
     );
   }
 
+  /** The samples so far, and what makes their sum a picture. */
+  get gathered() {
+    return { picture: this.sum.texture, share: 1 / Math.max(this.count, 1) };
+  }
+
   get done() {
     return this.count >= FULL;
   }
@@ -171,7 +184,7 @@ export class Exposure {
       const { uniforms } = this.show.material as THREE.ShaderMaterial;
       uniforms.share.value = 1 / this.count;
       uniforms.before.value = this.before;
-      uniforms.blend.value = fade && this.before ? Math.min(1, (this.count - SHOWN_FROM + 2) / 24) : 1;
+      uniforms.blend.value = fade && this.before ? easeIn(this.count) : 1;
       this.show.render(renderer);
     }
     renderer.autoClear = clear.auto;

@@ -26,6 +26,13 @@ The 3D view could already stand you in a room, but the way in was a camera setti
 
 `three/insideRoom.ts` works out what's under the pointer, moves the real model as it's dragged and tells the document only when it's let go. The scene is rebuilt once per change, not once per pointer move.
 
+### Steady light (added 2027-01-02)
+
+- While the view moves a room is drawn in quick light; held still, its real light is gathered over about a second. The two differed by more than half a stop, so each pause, click or turn flashed.
+- Each finished gathering now measures the difference (`three/meter.ts`) and the moving view is drawn that much dimmer or brighter. Rooms not seen yet start from a usual value.
+- A click or a new colour keeps the settled picture until the new light is ready, and changes that have nothing to do with the picture no longer start it again. Dragging still shows at once.
+- A resized view is drawn again straight away, as its canvas is blank until then.
+
 ## Consequences
 
 - The 3D settings panel starts closed in Inside. View settings still opens it.

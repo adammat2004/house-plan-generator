@@ -109,6 +109,8 @@ export class InsideRoom {
   private readonly hint = document.createElement("div");
   private spot: { pose: FurniturePose; clear: boolean } | null = null;
   private hovering = 0;
+  /** How the outline was last drawn. */
+  private outlined = "";
 
   constructor(
     private readonly host: Host,
@@ -452,6 +454,9 @@ export class InsideRoom {
     if (shown) box.expandByScalar(0.02);
     (this.outline.material as THREE.LineBasicMaterial).color.set(this.drag && !this.drag.clear ? BAD : OK);
     this.outline.visible = shown;
+    const looks = shown ? [...box.min.toArray(), ...box.max.toArray(), this.drag?.clear].join() : "";
+    if (looks === this.outlined) return;
+    this.outlined = looks;
     this.host.redraw();
   }
 

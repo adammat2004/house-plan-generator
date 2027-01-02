@@ -4,8 +4,9 @@ import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
-import { Exposure, FULL, type ExposureLight } from "./exposure";
+import { Exposure, FULL, SHOWN_FROM, type ExposureLight } from "./exposure";
 import type { RoomInterior } from "./interiorModel";
+import { Meter } from "./meter";
 import { Mirrors } from "./mirrors";
 import { RoomReflections } from "./roomReflections";
 import { brightness, emittersOf, type Vec } from "./roomLight";
@@ -35,6 +36,13 @@ const EXPOSED = { fill: 0.08, env: 0.16, exposure: 1.3, usual: 0.45, lampsByDay:
 /** The same, while the view moves: the room's own light in place of the sky's. */
 const LIVE_FILL = 0.35;
 
+/**
+ * The view while it moves is drawn as brightly as the long exposure it settles
+ * into: each finished one says by how much they differ. Until there's one of
+ * the room, what rooms mostly differ by in that light.
+ */
+const USUAL_MATCH: Record<Lighting, number> = { morning: 0.62, midday: 0.62, evening: 0.6, night: 0.57 };
+
 let areaLightsReady = false;
 
 export class InteriorLook {
@@ -49,6 +57,10 @@ export class InteriorLook {
   private light: ExposureLight | null = null;
   /** What the long exposure's brightness is turned up or down by, for the room. */
   private metered = 1;
+  private readonly meter: Meter;
+  /** How much brighter than they come out the rooms seen so far are drawn while the view moves. */
+  private readonly matches = new Map<string, number>();
+  private matched = { key: "", usual: 1 };
   readonly group = new THREE.Group();
 
   constructor(private readonly renderer: THREE.WebGLRenderer) {
@@ -62,6 +74,7 @@ export class InteriorLook {
       this.group.add(light);
     }
     this.exposure = new Exposure(renderer);
+    this.meter = new Meter(renderer);
     this.mirrors = new Mirrors(renderer);
     this.reflections = new RoomReflections(renderer);
     this.group.add(this.lamp, this.exposure.group);
@@ -100,6 +113,7 @@ export class InteriorLook {
     this.lamp.color.set(state.lighting === "night" || state.lighting === "evening" ? "#ffdfba" : "#fff5e8");
     this.exposure.restart();
     this.room = room;
+    this.matched = { key: `${room?.roomId}/${state.lighting}/${state.sky}`, usual: USUAL_MATCH[state.lighting] };
     this.reflections.forget();
     if (room) {
       const { minX, maxX, minY, maxY } = room.bounds;
@@ -139,14 +153,47 @@ export class InteriorLook {
         this.mirrors.draw(scene, camera);
         c.composer.render();
       };
-      if (this.room) this.reflections.within(scene, this.room, 1, LIVE_FILL, draw);
-      else draw();
+      if (!this.room) {
+        draw();
+        return true;
+      }
+      const exposure = this.renderer.toneMappingExposure;
+      this.reflections.ready(scene, this.room);
+      this.renderer.toneMappingExposure *= this.match;
+      try {
+        this.reflections.within(scene, this.room, 1, LIVE_FILL, draw);
+      } finally {
+        this.renderer.toneMappingExposure = exposure;
+      }
       return true;
     } catch (error) {
       console.warn("Room shading isn't available, so rooms are drawn without it.", error);
       this.failed = true;
       return false;
     }
+  }
+
+  private get match() {
+    return this.matches.get(this.matched.key) ?? this.matched.usual;
+  }
+
+  /** Compares the finished exposure with the same view as drawn while moving, which goes nowhere near the canvas. */
+  private compare(scene: THREE.Scene, camera: THREE.PerspectiveCamera, room: RoomInterior) {
+    const { composer } = this.passes(scene, camera);
+    composer.renderToScreen = false;
+    try {
+      this.reflections.within(scene, room, 1, LIVE_FILL, () => {
+        this.mirrors.draw(scene, camera);
+        composer.render();
+      });
+    } finally {
+      composer.renderToScreen = true;
+      this.renderer.setRenderTarget(null);
+    }
+    const { picture, share } = this.exposure.gathered;
+    // The last pass only develops the picture: what it was given is what the exposure is measured against.
+    const stops = this.meter.read(picture, share * this.metered) - this.meter.read(composer.writeBuffer.texture);
+    this.matches.set(this.matched.key, Math.max(0.4, Math.min(2.5, 2 ** stops)));
   }
 
   /** The passes a frame is drawn with, made on first use and kept to the canvas's size. */
@@ -185,6 +232,11 @@ export class InteriorLook {
 
   get gathered() {
     return this.exposure.count;
+  }
+
+  /** Whether there are enough of them for it to be on show. */
+  get shown() {
+    return this.exposure.count >= SHOWN_FROM;
   }
 
   /** The view has changed: whatever has been gathered is of the old one. */
@@ -227,6 +279,7 @@ export class InteriorLook {
       lamps.forEach((l, i) => (l.intensity = was.lamps[i]));
       sun.shadow.autoUpdate = was.auto;
       this.renderer.toneMappingExposure = was.exposure;
+      if (this.exposure.done && !this.failed) this.compare(scene, camera, light.room);
     }
   }
 
@@ -237,6 +290,7 @@ export class InteriorLook {
     this.composer?.composer.dispose();
     this.composer = null;
     this.exposure.dispose();
+    this.meter.dispose();
     this.mirrors.clear();
     this.reflections.dispose();
     this.lamp.dispose();
