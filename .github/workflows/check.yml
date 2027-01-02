@@ -1,8 +1,17 @@
 name: check
 
+# A pull request's commits are checked once, merged with main, and not again as
+# pushes to their branch. Main is checked after each merge.
 on:
   push:
+    branches: [main]
   pull_request:
+
+# A newer commit on a pull request stops the checks of the one before. Every
+# commit on main is checked to the end.
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
 
 jobs:
   check:
