@@ -1,5 +1,6 @@
 import { bayBoxes } from "./bayWindow";
 import { roomAtPoint } from "@/domain/design/analysis";
+import { isSanitary } from "@/domain/interior/fittings";
 import { itemRoomStyles } from "@/domain/interior/itemStyles";
 import { deriveLevelGeometry, deriveRoomRegions, roomFaceIndices } from "@/domain/geometry/derive";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
@@ -7,7 +8,7 @@ import { difference, rectToPolygon, type PolygonWithHoles, type Ring } from "@/d
 import type { Rect } from "@/domain/geometry/vector";
 import { pointAtParam, type WallAxis } from "@/domain/geometry/walls";
 import { extensionParts, extensionWallIds, houseOutline, type ExtensionParts } from "@/domain/exterior/extensions";
-import type { FloorMaterial, FloorTone, Furniture, GardenThing, Id, Level, Point2, RoomType, RoomPaint, SectionRoofForm, WallColour, WallFinish, Window, WindowShape, WindowStyle } from "@/domain/plan/types";
+import type { FloorMaterial, FloorTone, Furniture, GardenThing, Id, Level, Point2, RoomType, RoomFittings, RoomPaint, SectionRoofForm, WallColour, WallFinish, Window, WindowShape, WindowStyle } from "@/domain/plan/types";
 import type { Eaves, InteriorStyle, RoofFinish, RoofProfile } from "@/domain/project/schema";
 import { elementGeometry } from "./exteriorElements";
 import type { Site } from "@/domain/project/site";
@@ -197,6 +198,8 @@ export interface FurniturePlacement {
   z: number;
   /** The style of the room it stands in, when the room has its own. */
   style?: InteriorStyle;
+  /** For a bath, a basin and the like: the metal chosen for the room's taps. */
+  metal?: RoomFittings["metal"];
   /** In a cutaway, nothing rises more than this above its floor. */
   cap: number;
   /** What else is on the floor, and how high the ceiling is: for a piece that stands on another or hangs. */
@@ -303,6 +306,7 @@ function build(level: Level, options: HouseModelOptions): HouseModel {
     const all = Object.values(level.furniture);
     for (const item of all) {
       const style = ownStyles.get(item.id);
+      const metal = isSanitary(item.kind) ? level.rooms[roomAtPoint(level, item.position) ?? ""]?.fittings?.metal : undefined;
       // Lights hang from a ceiling the cut takes away.
       if (options.cutaway && mountOf(item.kind) === "ceiling") continue;
       const ceiling = level.defaultWallHeight;
@@ -311,7 +315,7 @@ function build(level: Level, options: HouseModelOptions): HouseModel {
       // Only the edge and handrails of a pool let into the floor are above it.
       const own = pools.includes(item) ? [...furnitureBoxes(item, cap).filter((b) => b.tone !== "pool"), ...basin(item)] : furnitureBoxes(item, cap, foot);
       boxes.push(...own.map((b) => (style ? { ...b, style } : b)));
-      furniture.push({ item, z: 0, cap, ...(mountOf(item.kind) === "floor" ? {} : { among: all, ceiling }), ...(style ? { style } : {}) });
+      furniture.push({ item, z: 0, cap, ...(mountOf(item.kind) === "floor" ? {} : { among: all, ceiling }), ...(style ? { style } : {}), ...(metal ? { metal } : {}) });
     }
   }
 

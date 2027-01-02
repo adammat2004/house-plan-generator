@@ -220,6 +220,8 @@ export interface Placement {
   width: number;
   depth: number;
   height: number;
+  /** The design picked for it, for things set out together that shouldn't all be alike. */
+  design?: string;
 }
 
 /** Whether a piece stands or hangs in front of a window. */

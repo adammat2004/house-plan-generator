@@ -12,6 +12,7 @@ import { editorStores, useDocumentState, useProjectState, useSessionState } from
 import { chatFolded, insideOf } from "../../state/stores";
 import { RoomPhotoButton } from "../assistant/RoomPhotoButton";
 import { PiecePicker } from "../furniture/FurnitureCatalog";
+import { FittingsPicker } from "../inspector/FittingsPicker";
 import { InspectorCard } from "../inspector/InspectorCard";
 import { run, Section } from "../inspector/frame";
 import { PaintAndFloor, RoomFurniture, RoomTypeIcon } from "../inspector/RoomInspector";
@@ -75,6 +76,7 @@ function Dressing({ roomId, level }: { roomId: string; level: NonNullable<Return
           <Section>
             <RoomStyle roomId={roomId} />
             <PaintAndFloor roomId={roomId} room={room} />
+            <FittingsPicker level={level} roomId={roomId} />
             {!room.locked && <RoomPhotoButton roomName={room.name} />}
           </Section>
         ) : choosing ? (

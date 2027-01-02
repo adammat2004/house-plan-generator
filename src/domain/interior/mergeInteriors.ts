@@ -7,7 +7,7 @@ import { interiorCommands, interiorKey, roomInterior } from "./roomDesign";
 /** Fields are taken out rather than blanked: setting one moves it to the end, and order counts when comparing as text. */
 function withoutFinishes(room: Room): Partial<Room> {
   const rest: Partial<Room> = { ...room };
-  for (const field of ["wallColour", "floorMaterial", "floorTone", "interiorStyle"] as const) delete rest[field];
+  for (const field of ["wallColour", "floorMaterial", "floorTone", "interiorStyle", "fittings"] as const) delete rest[field];
   return rest;
 }
 

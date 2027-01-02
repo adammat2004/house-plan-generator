@@ -1,6 +1,6 @@
 import type { Furniture, FurnitureKind, Point2, RoomInteriorStyle, RoomType } from "../plan/types";
 import { FURNITURE_CATALOG, mountOf } from "./catalog";
-import { footprintIn } from "./designs";
+import { designsFor, footprintIn, sizeIn, type FurnitureDesign } from "./designs";
 import { furnitureRect, rectOverlapArea, toPlan } from "./geometry";
 import { best, fits, occupy, wallSpots, type Placement, type RoomContext, type SizeOverride } from "./layout";
 import { supportOf } from "./mounts";
@@ -21,23 +21,40 @@ const GOES_WITH: Partial<Record<FurnitureKind, FurnitureKind[]>> = {
   rug: ["coffee_table", ...BEDS, ...SOFAS, ...DINING],
   pendant_light: DINING,
   wall_art: [...SOFAS, ...BEDS, "sideboard", "console_table", "desk", ...DINING],
-  mirror: ["basin", "console_table", "chest_of_drawers", "sideboard"],
+  mirror: ["double_basin", "basin", "console_table", "chest_of_drawers", "sideboard"],
   wall_light: ["basin", ...BEDS, ...SOFAS],
   wall_shelf: ["desk", "kitchen_run", ...SOFAS],
   wall_clock: ["kitchen_run", ...DINING, "desk"],
   table_lamp: ["bedside_table", "side_table", "sideboard", "console_table", "desk", "chest_of_drawers", "cabinet"],
   vase: [...DINING, "coffee_table", "console_table", "sideboard", "chest_of_drawers", "kitchen_island", "side_table"],
   books: ["coffee_table", "desk", "sideboard", "console_table", "side_table", "chest_of_drawers", "bedside_table"],
-  ornament: ["sideboard", "console_table", "coffee_table", "chest_of_drawers", "side_table", "desk", "kitchen_island"],
+  ornament: ["sideboard", "console_table", "coffee_table", "chest_of_drawers", "side_table", "desk", "kitchen_island", "double_basin", "basin"],
+  kitchenware: ["kitchen_run", "worktop", "kitchen_island"],
+  towel_rail: ["toilet", "basin", "double_basin", "bath", "shower"],
+  bathroom_cabinet: ["basin", "double_basin"],
   tabletop_plant: ["desk", "kitchen_island", "kitchen_run", "worktop", "sideboard", "chest_of_drawers", "coffee_table", "console_table", "basin"],
 };
+
+/** Along the back of a worktop from its ends, missing the sink and the hob. */
+function alongUnits(on: Furniture): Point2[] {
+  const [w, y] = [on.width, on.depth * 0.18];
+  const whole = on.kind === "kitchen_run";
+  const sink = w >= 1.8 ? -w * 0.2 : 0;
+  const taken: Array<[number, number]> = !whole ? [] : [[sink - 0.3, sink + 0.3], ...(w >= 1.8 ? [[w * 0.22 - 0.32, w * 0.22 + 0.32] as [number, number]] : [])];
+  const half = 0.16;
+  const out: Point2[] = [];
+  for (let x = w / 2 - half - 0.04; x >= -w / 2 + half; x -= 0.05) if (!taken.some(([a, b]) => x + half > a && x - half < b) && !out.some((p) => Math.abs(p.x - x) < 0.36)) out.push({ x, y });
+  // One end, then the other, so what's put there is spread along it.
+  return out.flatMap((p, i) => (i < out.length / 2 ? [p, ...(out.length - 1 - i > i ? [out[out.length - 1 - i]] : [])] : []));
+}
 
 /** Places on top of a piece, in its own frame, clear of what's already modelled there (a hob, a screen, a tap). */
 function places(on: Furniture): Point2[] {
   const [w, d] = [on.width, on.depth];
   if (on.kind === "desk") return [{ x: -w * 0.38, y: d / 2 - 0.18 }, { x: w * 0.38, y: d / 2 - 0.18 }, { x: w * 0.38, y: d / 2 - 0.45 }];
-  if (on.kind === "kitchen_run" || on.kind === "worktop") return [{ x: w * 0.46, y: d * 0.25 }, { x: -w * 0.46, y: d * 0.25 }];
+  if (on.kind === "kitchen_run" || on.kind === "worktop") return alongUnits(on);
   if (on.kind === "basin") return [{ x: w * 0.38, y: d * 0.25 }];
+  if (on.kind === "double_basin") return [{ x: 0, y: d * 0.1 }, { x: w * 0.44, y: d * 0.2 }];
   if (DINING.includes(on.kind)) return [{ x: 0, y: 0 }, { x: 0.35, y: 0 }];
   return w < 0.7 ? [{ x: 0, y: 0 }] : [{ x: w * 0.34, y: 0 }, { x: -w * 0.34, y: 0 }, { x: 0, y: 0 }];
 }
@@ -117,13 +134,13 @@ const LIVING: FurnitureKind[] = ["rug", "side_table", "floor_lamp", "wall_art", 
 /** What dresses a room of each type, in the order it's found a place. */
 const DRESSING: Partial<Record<RoomType, FurnitureKind[]>> = {
   living: [...LIVING, "pendant_light", "table_lamp"],
-  kitchen_dining: ["pendant_light", "vase", "tabletop_plant"],
-  kitchen: ["pendant_light", "tabletop_plant"],
+  kitchen_dining: ["pendant_light", "vase", "kitchenware", "kitchenware", "kitchenware", "tabletop_plant"],
+  kitchen: ["pendant_light", "kitchenware", "kitchenware", "kitchenware", "tabletop_plant"],
   dining: ["rug", "pendant_light", "vase", "wall_art", "table_lamp"],
   bedroom: ["rug", "pendant_light", "table_lamp", "table_lamp", "wall_art", "books"],
   primary_bedroom: ["rug", "pendant_light", "table_lamp", "table_lamp", "wall_art", "mirror", "vase"],
-  bathroom: ["mirror", "tabletop_plant"],
-  ensuite: ["mirror"],
+  bathroom: ["mirror", "towel_rail", "tabletop_plant"],
+  ensuite: ["mirror", "towel_rail"],
   wc: ["mirror"],
   office: ["rug", "pendant_light", "table_lamp", "wall_art", "books"],
   library: ["rug", "floor_lamp", "pendant_light", "table_lamp", "books"],
@@ -151,19 +168,26 @@ function atSeat(ctx: RoomContext, standing: readonly Furniture[], kind: Furnitur
   return null;
 }
 
+/** What's set out along a worktop, first to last: of each sort, the one that goes with the style. */
+const WARES = ["kettle", "boards", "utensils", "toaster", "jars"];
+const ware = (style: RoomInteriorStyle, n: number): FurnitureDesign | null => designsFor("kitchenware").find((d) => d.id.startsWith(`${WARES[n % WARES.length]}-`) && d.styles.includes(style)) ?? null;
+
 /** Lamps, rugs, pictures and the like for a room laid out already, sized as the style's own designs are. */
 export function dressing(ctx: RoomContext, standing: readonly Furniture[], type: RoomType, style: RoomInteriorStyle): Placement[] {
   const seated = standing.some((f) => SOFAS.includes(f.kind));
   const wanted = [...(type === "kitchen_dining" && seated ? LIVING.filter((k) => k !== "vase") : []), ...(DRESSING[type] ?? []), ...(seated ? (EXTRAS[style] ?? []) : [])];
   const out: Placement[] = [];
   const all = [...standing];
+  let wares = 0;
   for (const kind of wanted) {
-    const size = footprintIn(kind, style);
+    const design = kind === "kitchenware" ? ware(style, wares++) : null;
+    const size = design ? sizeIn(kind, design) : footprintIn(kind, style);
     const spot = mountOf(kind) !== "floor" ? mountedSpot(ctx, all, kind, size) : BY_SEAT.has(kind) ? atSeat(ctx, all, kind, size) : spotFor(ctx, all, kind, { size });
     if (!spot) continue;
     occupy(ctx, spot);
-    out.push(spot);
-    all.push({ id: `${kind}${out.length}`, ...spot });
+    const placed = design ? { ...spot, design: design.id } : spot;
+    out.push(placed);
+    all.push({ id: `${kind}${out.length}`, ...placed });
   }
   return out;
 }

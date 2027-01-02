@@ -25,6 +25,7 @@ How to choose:
 - The house should feel like one place. Keep the same style and floor material through living rooms, halls and bedrooms, and let colour change gently from room to room. Rooms that open onto each other should go together. Bathrooms, ensuites, WCs and utility rooms take tile, stone or vinyl floors, never carpet or wood boards.
 - Small or dark rooms take pale paint. A strong colour (forest, clay) suits a room with good light, or a small room meant to feel snug.
 - looks: give a design or colour only where it adds something; most pieces follow the style by themselves. Use design ids exactly as listed for that kind.
+- fittings: in a kitchen or bathroom, pick the few that make the look (the cupboard doors, splashback or wall tiles, and the metal of the taps), and leave the rest to the style. Keep one metal through the house.
 - extras: at most six, chosen for the room's size. Few or none under 8 m2. Don't add what "usual" has enough of. Prefer pieces listed in designs.
 - leaveOut: only what gets in the way of what was asked.
 - note: one short, friendly sentence on the room's look. Plain words, no ids, no markdown, and nothing about positions.`;

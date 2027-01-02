@@ -9,7 +9,7 @@ import { BALUSTRADES, DRIVEWAY_SURFACES, ELEMENT_LIMITS, ELEMENT_ROOFS, PORCH_ST
  * geometric validity is checked by the command layer.
  */
 
-export const CURRENT_SCHEMA_VERSION = 16 as const;
+export const CURRENT_SCHEMA_VERSION = 17 as const;
 
 const idSchema = z.string().min(1).max(200);
 const lengthSchema = z.number().positive();
@@ -123,6 +123,35 @@ export const PAINT_COLOURS = ["chalk", "linen", "stone", "sage", "sky", "blush",
 /** How light a wood floor is; absent means the finish's usual oak. */
 export const FLOOR_TONES = ["pale", "grey", "dark"] as const;
 
+/** How the cupboard doors of a kitchen are made. */
+export const DOOR_STYLES = ["slab", "shaker", "panelled", "reeded", "slatted"] as const;
+export const HANDLE_STYLES = ["bar", "rail", "knob", "cup", "none"] as const;
+/** What handles, taps and shower fittings are made of. */
+export const FITTING_METALS = ["steel", "chrome", "brass", "copper", "black"] as const;
+/** What's on the wall over the units. */
+export const WALL_UNIT_STYLES = ["doors", "glass", "shelves", "none"] as const;
+export const SINK_STYLES = ["steel", "double", "belfast", "black"] as const;
+export const TAP_STYLES = ["arc", "square", "bridge", "spring"] as const;
+/** Tiles for a bathroom's walls or behind a worktop (drawn in src/editor/rendering/three/tileTextures.ts). */
+export const WALL_TILES = ["white_square", "white_metro", "black_metro", "green_zellige", "blue_zellige", "cream_zellige", "pink_zellige", "hexagon", "herringbone", "mosaic", "marble", "travertine", "grey_stone", "terrazzo"] as const;
+/** Behind a worktop: tiles, a sheet of something, or only the painted wall. */
+export const SPLASHBACKS = [...WALL_TILES, "worktop", "glass", "steel", "none"] as const;
+/** How far up a bathroom's walls the tiles go; round a shower they always reach the ceiling. With `shower_only` the rest of the room is painted but for the wall by a bath. */
+export const TILE_HEIGHTS = ["shower_only", "half", "full"] as const;
+
+/** A room's fitted parts; anything absent is what the room's style has (src/domain/interior/fittings.ts). */
+export const roomFittingsSchema = z.object({
+  doors: z.enum(DOOR_STYLES).optional(),
+  handles: z.enum(HANDLE_STYLES).optional(),
+  metal: z.enum(FITTING_METALS).optional(),
+  wallUnits: z.enum(WALL_UNIT_STYLES).optional(),
+  splashback: z.enum(SPLASHBACKS).optional(),
+  sink: z.enum(SINK_STYLES).optional(),
+  tap: z.enum(TAP_STYLES).optional(),
+  tiles: z.enum(WALL_TILES).optional(),
+  tileHeight: z.enum(TILE_HEIGHTS).optional(),
+});
+
 export const roomSchema = z.object({
   id: idSchema,
   name: z.string().trim().min(1).max(80),
@@ -140,6 +169,8 @@ export const roomSchema = z.object({
   wallColour: z.enum(PAINT_COLOURS).optional(),
   /** This room's own interior style; absent means the project's. */
   interiorStyle: z.enum(INTERIOR_STYLES).optional(),
+  /** Kitchens and bathrooms: cupboard doors, handles, sink, taps and tiles. */
+  fittings: roomFittingsSchema.optional(),
   externalWall: z.enum(EXTERNAL_WALL_PREFERENCES).optional(),
   /** Pinned: edits and proposals that would change its shape, doors or windows are refused. */
   locked: z.boolean().optional(),
@@ -232,6 +263,9 @@ export const FURNITURE_KINDS = [
   "books",
   "ornament",
   "tabletop_plant",
+  "kitchenware",
+  "towel_rail",
+  "bathroom_cabinet",
 ] as const;
 
 /** Colours a piece can take in place of its style's (shades in src/domain/interior/furnitureColours.ts). */

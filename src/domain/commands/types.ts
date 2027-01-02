@@ -1,5 +1,5 @@
 import type { GroundStyle, POOL_SURROUNDS } from "../exterior/catalog";
-import type { Circulation, Door, NewElement, NewGround, WallColour, WallFinish, WindowShape, WindowStyle, PorchStyle, ExternalWallPreference, FloorMaterial, FloorTone, Furniture, FurnitureColour, GroundSurface, Id, Opening, PlanDocument, Point2, RoomInteriorStyle, SectionRoof, RoomType, Staircase, RoomPaint, Window, WorktopMaterial } from "../plan/types";
+import type { Circulation, Door, NewElement, NewGround, WallColour, WallFinish, WindowShape, WindowStyle, PorchStyle, ExternalWallPreference, FloorMaterial, FloorTone, Furniture, FurnitureColour, GroundSurface, Id, Opening, PlanDocument, Point2, RoomFittings, RoomInteriorStyle, SectionRoof, RoomType, Staircase, RoomPaint, Window, WorktopMaterial } from "../plan/types";
 import type { EnvelopeSide } from "../geometry/outline";
 
 export type IssueCode =
@@ -122,6 +122,8 @@ export interface NewExtension {
 
 export type ExtensionChanges = Partial<Pick<NewExtension, "wallId" | "offset" | "width" | "depth" | "height" | "storeys" | "roof">>;
 
+export type RoomFittingChanges = { [K in keyof RoomFittings]?: RoomFittings[K] | null };
+
 /** Room metadata edits. `null` clears an optional program field. */
 export interface RoomChanges {
   name?: string;
@@ -136,6 +138,8 @@ export interface RoomChanges {
   wallColour?: RoomPaint | null;
   /** The room's own interior style; `null` goes back to the project's. */
   interiorStyle?: RoomInteriorStyle | null;
+  /** Only the parts given change; `null` for one, or for all of them, goes back to the style's. */
+  fittings?: RoomFittingChanges | null;
   externalWall?: ExternalWallPreference | null;
   /** Pins the room; `false` or `null` unpins it. */
   locked?: boolean | null;

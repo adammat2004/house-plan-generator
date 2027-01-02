@@ -47,6 +47,7 @@ import { FurnitureArt } from "../furniture/FurnitureArt";
 import { AiOptions, QuickActions } from "./RoomOptions";
 import { pickFurniture } from "../shell/tools";
 import { InspectorFrame, MoreSettings, run, Section } from "./frame";
+import { FittingsPicker } from "./FittingsPicker";
 import { SwatchDots } from "./SwatchDots";
 import { enterRoom } from "../workspace/inside";
 
@@ -184,7 +185,7 @@ function DesignTab({ level, roomId, focusKey }: { level: Level; roomId: string; 
       <AiOptions level={level} roomId={roomId} picked={picked} onPick={setPicked} />
       <RoomActions level={level} roomId={roomId} />
       <RegenerateArea level={level} roomId={roomId} />
-      <StyleAndFinishes roomId={roomId} room={room} />
+      <StyleAndFinishes level={level} roomId={roomId} room={room} />
       <Section title="This room">
         <div className="field-row">
           <SelectField label="Used as" value={room.type} options={ROOM_TYPE_OPTIONS} testId="room-type" onChange={setType} />
@@ -331,7 +332,7 @@ export function RoomFurniture({ level, roomId, onAdd }: { level: Level; roomId: 
 }
 
 /** How the room looks: the house's interior style, this room's own style, its walls and its floor. */
-function StyleAndFinishes({ roomId, room }: { roomId: string; room: Room }) {
+function StyleAndFinishes({ level, roomId, room }: { level: Level; roomId: string; room: Room }) {
   const houseStyle = useProjectState((s) => s.appearance?.interiorStyle) ?? DEFAULT_INTERIOR_STYLE;
   return (
     <Section title="Style and finishes">
@@ -351,6 +352,7 @@ function StyleAndFinishes({ roomId, room }: { roomId: string; room: Room }) {
         onChange={(v: string) => run({ type: "updateRoom", roomId, changes: { interiorStyle: v === NOT_SET ? null : (v as InteriorStyle) } })}
       />
       <PaintAndFloor roomId={roomId} room={room} />
+      <FittingsPicker level={level} roomId={roomId} />
     </Section>
   );
 }

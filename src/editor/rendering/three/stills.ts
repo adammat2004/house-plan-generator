@@ -116,7 +116,7 @@ function prepare(plan: PlanDocument, appearance: Appearance, mode: StillView["ki
   let rooms: RoomInterior[] = [];
   if (interior) {
     // Ceilings on every floor, trims, rugs, curtains and lamps, as in the live view.
-    rooms = buildInteriors(plan);
+    rooms = buildInteriors(plan, null, appearance.interiorStyle);
     const ceilings = model.ceilings ?? model.slabs.map((rect) => ({ rect, z: model.wallHeight }));
     group.add(buildInteriorScene(rooms, ceilings, { style: appearance.interiorStyle, furnished: true, detail: textures.detail }, textures).group);
     clearGlass(group, true);

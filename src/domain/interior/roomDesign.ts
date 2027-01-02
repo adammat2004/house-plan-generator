@@ -11,7 +11,8 @@ import { designChanges } from "../furniture/swap";
 import { levelKeepOut } from "../geometry/stairs";
 import { floorIndex, floorsOf, levelOf, storeyName } from "../plan/levels";
 import { FLOOR_MATERIALS, FLOOR_TONES, FURNITURE_COLOURS, FURNITURE_KINDS, INTERIOR_STYLES, PAINT_COLOURS, WORKTOP_MATERIALS } from "../plan/schema";
-import type { Furniture, FurnitureKind, Id, Level, PlanDocument, Room, RoomType } from "../plan/types";
+import type { Furniture, FurnitureKind, Id, Level, PlanDocument, Room, RoomFittings, RoomType } from "../plan/types";
+import { FITTING_CHOICES, fittingPickSchema, fittingsFrom, wholeFittings } from "./fittings";
 import { takesFloorTone } from "./furnitureColours";
 
 /**
@@ -35,6 +36,7 @@ export const roomDesignSchema = z.object({
     material: z.enum(FLOOR_MATERIALS).describe("timber is herringbone; boards is straight wood boards."),
     tone: z.enum(FLOOR_TONES).nullable().describe("Only for timber, boards and vinyl; null for ordinary oak."),
   }),
+  fittings: z.array(fittingPickSchema).describe(`Only for kitchens, bathrooms and rooms with kitchen units: the fitted parts that should be other than what the style has; empty for any other room. metal is the taps and handles, wallUnits what hangs over the worktop, tiles and tileHeight a bathroom's walls. ${FITTING_CHOICES}.`),
   looks: z.array(z.object(look)).describe("How the pieces the room gets anyway should look. Only those worth changing."),
   extras: z.array(z.object({ ...look, count: z.number().describe("1 to 4.") })).describe("Pieces to add to the usual ones, most important first; at most six."),
   leaveOut: z.array(z.enum(FURNITURE_KINDS)).describe("Usual pieces the room is better without."),
@@ -121,6 +123,7 @@ export interface RoomInterior {
   floorMaterial: Room["floorMaterial"] | null;
   floorTone: Room["floorTone"] | null;
   interiorStyle: Room["interiorStyle"] | null;
+  fittings: RoomFittings | null;
   furniture: Furniture[];
 }
 
@@ -134,6 +137,7 @@ export function roomInterior(document: PlanDocument, roomId: Id): RoomInterior |
     floorMaterial: room.floorMaterial ?? null,
     floorTone: room.floorTone ?? null,
     interiorStyle: room.interiorStyle ?? null,
+    fittings: room.fittings ?? null,
     furniture: furnitureInRoom(level, roomId).sort((a, b) => (a.id < b.id ? -1 : 1)),
   };
 }
@@ -148,6 +152,7 @@ export const interiorKey = (interior: RoomInterior | null): string =>
         interior.floorTone,
         interior.interiorStyle,
         interior.furniture.map((f) => [f.id, f.kind, f.position.x, f.position.y, f.rotation, f.width, f.depth, f.height, f.design ?? null, f.colour ?? null, f.top ?? null, f.elevation ?? null]),
+        ...(interior.fittings ? [interior.fittings] : []),
       ])
     : "";
 
@@ -155,9 +160,9 @@ export const interiorKey = (interior: RoomInterior | null): string =>
 export function interiorCommands(document: PlanDocument, roomId: Id, interior: Omit<RoomInterior, "type">): PlanCommand[] | null {
   const level = levelOf(document, roomId);
   if (!level?.rooms[roomId]) return null;
-  const { wallColour, floorMaterial, floorTone, interiorStyle, furniture } = interior;
+  const { wallColour, floorMaterial, floorTone, interiorStyle, fittings, furniture } = interior;
   return [
-    { type: "updateRoom", roomId, changes: { wallColour: wallColour ?? null, floorMaterial: floorMaterial ?? null, floorTone: floorTone ?? null, interiorStyle: interiorStyle ?? null } },
+    { type: "updateRoom", roomId, changes: { wallColour: wallColour ?? null, floorMaterial: floorMaterial ?? null, floorTone: floorTone ?? null, interiorStyle: interiorStyle ?? null, fittings: wholeFittings(fittings) } },
     { type: "replaceFurniture", levelId: level.id, remove: furnitureInRoom(level, roomId).map((f) => f.id), add: furniture },
   ];
 }
@@ -212,7 +217,7 @@ export function roomDesignCommands(document: PlanDocument, roomId: Id, design: R
   return {
     ok: true,
     noSpace,
-    commands: interiorCommands(document, roomId, { wallColour: design.walls, floorMaterial: design.floor.material, floorTone: tone, interiorStyle: design.style, furniture: standing })!,
+    commands: interiorCommands(document, roomId, { wallColour: design.walls, floorMaterial: design.floor.material, floorTone: tone, interiorStyle: design.style, fittings: design.fittings?.length ? fittingsFrom(design.fittings) : null, furniture: standing })!,
   };
 }
 
@@ -239,5 +244,5 @@ function withLook(item: Furniture, asked: { design: string | null; colour: RoomD
 /** A design in a line, for keeping the next rooms in step with it. */
 export function designInShort(name: string, d: RoomDesign): string {
   const pieces = [...d.looks, ...d.extras].slice(0, 6).map((p) => `${p.kind}${p.design ? ` ${p.design}` : ""}${p.colour ? ` ${p.colour}` : ""}${p.worktop ? ` ${p.worktop} top` : ""}`);
-  return `${name}: ${d.style}, ${d.walls} walls, ${d.floor.tone ? `${d.floor.tone} ` : ""}${d.floor.material} floor${pieces.length ? `; ${pieces.join(", ")}` : ""}`.slice(0, 600);
+  return `${name}: ${d.style}, ${d.walls} walls, ${d.floor.tone ? `${d.floor.tone} ` : ""}${d.floor.material} floor${d.fittings?.length ? `, ${d.fittings.map((f) => `${f.choice} ${f.part}`).join(", ")}` : ""}${pieces.length ? `; ${pieces.join(", ")}` : ""}`.slice(0, 600);
 }

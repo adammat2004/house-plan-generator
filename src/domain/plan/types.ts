@@ -17,6 +17,7 @@ import type {
   openingSchema,
   planDocumentSchema,
   point2Schema,
+  roomFittingsSchema,
   roomSchema,
   staircaseSchema,
   wallSchema,
@@ -44,6 +45,7 @@ export type Window = z.infer<typeof windowSchema>;
 export type Opening = z.infer<typeof openingSchema>;
 export type OpeningKind = Opening["kind"];
 export type Room = z.infer<typeof roomSchema>;
+export type RoomFittings = z.infer<typeof roomFittingsSchema>;
 export type RoomType = (typeof ROOM_TYPES)[number];
 export type FloorMaterial = (typeof FLOOR_MATERIALS)[number];
 export type RoomPaint = (typeof PAINT_COLOURS)[number];

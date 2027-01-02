@@ -155,6 +155,10 @@ function pieces(item: Furniture): Piece[] {
       return [[-x, x, -y, y, 0, h, "wood"], [-x + 0.03, x - 0.03, -y - 0.002, -y + 0.004, 0.03, h - 0.03, "glass"]];
     case "wall_art":
       return [[-x, x, -y, y, 0, h, "wood"], [-x + 0.03, x - 0.03, -y - 0.002, -y + 0.004, 0.03, h - 0.03, "linen"]];
+    case "bathroom_cabinet":
+      return [[-x, x, -y, y, 0, h, "white"]];
+    case "towel_rail":
+      return [[-x, -x + 0.02, y - 0.05, y, 0, h, "steel"], [x - 0.02, x, y - 0.05, y, 0, h, "steel"], [-x + 0.03, x - 0.03, -y, y - 0.02, h * 0.3, h * 0.8, "linen"]];
     case "wall_shelf":
       return [[-x, x, -y, y, 0, 0.03, "wood"]];
     case "tabletop_plant":
@@ -166,6 +170,7 @@ function pieces(item: Furniture): Piece[] {
       return [[-x, x, -y, y, 0, h, "fabric"]];
     case "books":
     case "ornament":
+    case "kitchenware":
     case "vase":
     case "wall_light":
     case "wall_clock":
