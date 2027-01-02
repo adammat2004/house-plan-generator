@@ -1262,6 +1262,9 @@ const DAYLIGHT: Record<Lighting, { look: SkyLook; fill: number; sun: string; sun
     fill: 1.5, sun: "#b4c3dc", sunPower: 0.7, haze: [40, 360], exposure: 1.35,
   },
 };
+/** How bright each room's lamp is after dark. */
+export const ROOM_LAMP = 7;
+
 /** Under cloud everything is lit from the whole sky, softly. */
 const covered = (look: SkyLook, night: boolean): SkyLook =>
   night ? { ...look, cloud: 1, cloudColour: "#1b2130", glow: 0 } : { ...look, away: undefined, zenith: "#a9b4be", horizon: "#d5d9db", cloud: 1, cloudColour: "#cfd4d8", glow: 0.12, sun: "#ffffff" };
@@ -1318,7 +1321,7 @@ export function applyLighting(target: LightTarget, model: HouseModel | null, sta
   if ((state.lighting === "night" || (state.lighting === "evening" && textures.detail)) && model) {
     for (const floor of model.floors) {
       if (floor.area < 3) continue;
-      const lamp = new THREE.PointLight("#ffcf8a", textures.detail ? (state.lighting === "evening" ? 13 : 7) : 4, 7, 1.6);
+      const lamp = new THREE.PointLight("#ffcf8a", textures.detail ? (state.lighting === "evening" ? ROOM_LAMP * 1.9 : ROOM_LAMP) : 4, 7, 1.6);
       lamp.position.set(floor.label.x, (floor.z ?? 0) + 2.1, -floor.label.y);
       target.nightLights.add(lamp);
     }

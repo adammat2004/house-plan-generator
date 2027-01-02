@@ -7,7 +7,7 @@ import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLigh
 import { Exposure, FULL, type ExposureLight } from "./exposure";
 import type { RoomInterior } from "./interiorModel";
 import { brightness, emittersOf, type Vec } from "./roomLight";
-import type { Lighting, LightTarget, Sky } from "./sceneBuilder";
+import { ROOM_LAMP, type Lighting, type LightTarget, type Sky } from "./sceneBuilder";
 
 /**
  * How the house is lit and drawn from inside a room: daylight pours in from
@@ -23,7 +23,7 @@ const WINDOW_LIGHTS = 3;
 const DAY: Record<Lighting, { window: string; power: number; fill: number; bounce: string; env: number; lamp: number; exposure: number }> = {
   morning: { window: "#fff0dc", power: 6.5, fill: 1.5, bounce: "#d9cbb8", env: 0.35, lamp: 1.4, exposure: 1.2 },
   midday: { window: "#fffaf0", power: 7, fill: 1.4, bounce: "#dbd2c4", env: 0.35, lamp: 1, exposure: 1.12 },
-  evening: { window: "#ffd9b5", power: 4.5, fill: 1, bounce: "#cdb7a0", env: 0.3, lamp: 3.4, exposure: 1.2 },
+  evening: { window: "#ffd9b5", power: 4.5, fill: 1, bounce: "#cdb7a0", env: 0.39, lamp: 3.4, exposure: 1.2 },
   night: { window: "#8ea6d6", power: 0.25, fill: 0.3, bounce: "#b09a80", env: 0.3, lamp: 5, exposure: 1.1 },
 };
 
@@ -67,6 +67,8 @@ export class InteriorLook {
     target.hemi.groundColor.set(day.bounce);
     target.hemi.intensity = day.fill * (overcast ? 0.9 : 1);
     target.scene.environmentIntensity *= day.env;
+    // At dusk they're turned up to show from the garden; in the room itself that would be too bright.
+    for (const o of target.nightLights.children) if (o instanceof THREE.PointLight) o.intensity = Math.min(o.intensity, ROOM_LAMP);
     // Outdoors a little sun leaks into the shade to keep it legible; indoors that would light every wall.
     target.sun.shadow.intensity = 1;
     target.renderer.toneMappingExposure = day.exposure;
