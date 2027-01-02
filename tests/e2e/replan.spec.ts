@@ -80,6 +80,7 @@ test("the chat lays the house out again, keeps the outside, and one undo takes i
     };
   };
   await ask(page, "add a porch");
+  await page.getByTestId("assistant-accept").click();
   const before = await house();
   expect(before).toMatchObject({ floors: 1, porches: 1 });
 
@@ -94,6 +95,7 @@ test("the chat lays the house out again, keeps the outside, and one undo takes i
 test("adding a bedroom leaves the outside of the house as it was", async ({ page }) => {
   await openGeneratedHouse(page);
   await ask(page, "add a porch");
+  await page.getByTestId("assistant-accept").click();
   const before = (await getDoc(page)) as unknown as PlanDocument;
   await ask(page, "add another bedroom");
   await expect(page.getByTestId("assistant-changes").last()).toContainText("4 bedrooms");
@@ -109,6 +111,7 @@ test("opening the kitchen up to the living room leaves a kitchen that works", as
   const plan = async () => (await getDoc(page)) as unknown as PlanDocument;
   const before = await plan();
   await ask(page, "make the floor plan more open plan");
+  await page.getByTestId("assistant-accept").click();
   const after = await plan();
   const [ground] = after.levels;
   expect(Object.keys(ground.rooms)).toHaveLength(Object.keys(before.levels[0].rooms).length - 1);

@@ -190,10 +190,12 @@ function AssistantChat({ mode, reach }: { mode: Mode; reach: Reach }) {
 
 function AssistantComposer({ mode, reach }: { mode: Mode; reach: Reach }) {
   const running = useAssistantState((s) => s.running);
+  const pending = useDocumentState(() => assistant.hasPending());
   return (
     <Composer
       mode={mode}
       reach={reach}
+      hold={pending ? "Accept or discard the changes first" : undefined}
       busy={running}
       label="Ask the assistant"
       testIds={{ input: "assistant-input", send: "assistant-send" }}
@@ -368,6 +370,7 @@ function TalkingAbout() {
 function Composer({
   mode,
   reach,
+  hold,
   busy,
   label,
   testIds,
@@ -376,6 +379,7 @@ function Composer({
 }: {
   mode: Mode;
   reach: Reach;
+  hold?: string;
   busy: boolean;
   label: string;
   testIds: { input: string; send: string };
@@ -387,7 +391,7 @@ function Composer({
   const [photo, setPhoto] = useState<AgentPhoto | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
-  const disabled = reach === "none";
+  const disabled = reach === "none" || !!hold;
   const send = () => {
     const words = text.trim() || (photo ? PHOTO_REQUEST[mode] : "");
     if (!words || busy || disabled) return;
@@ -431,7 +435,7 @@ function Composer({
         )}
         <textarea
           aria-label={label}
-          placeholder={disabled ? "Press Create to ask for changes" : reach === "opens" ? "Ask for a change to the plan" : PLACEHOLDER[mode]}
+          placeholder={hold ?? (disabled ? "Press Create to ask for changes" : reach === "opens" ? "Ask for a change to the plan" : PLACEHOLDER[mode])}
           rows={mode === "exterior" ? 1 : 2}
           value={text}
           maxLength={1000}
