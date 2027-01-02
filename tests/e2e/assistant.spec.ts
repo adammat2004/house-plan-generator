@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { freshHome, getDoc, openRoomPicker, openOutsideList } from "./support";
+import { freshHome, getDoc, getProject, openRoomPicker, openOutsideList } from "./support";
 
 /**
  * The assistant in Refine, with its server route mocked: the plan it sends is
@@ -130,13 +130,18 @@ test("the chat is beside the house on every step, and asking from another step o
   await expect.poll(() => asked).toBe(1);
 });
 
-test("before there are layouts, the chat says to generate them first", async ({ page }) => {
+test("before there are layouts, the chat has ideas for the rooms, and picking one changes them", async ({ page }) => {
   await page.route("**/api/design/agent", (route) => route.fulfill({ json: { available: true } }));
   await freshHome(page);
   await page.getByTestId("start-rooms").click();
   await expect(page.getByTestId("chat-column")).toBeVisible();
-  await expect(page.getByTestId("assistant-step-note")).toContainText("Generate layouts first");
+  await expect(page.getByTestId("assistant-step-note")).toContainText("pressed Create");
   await expect(page.getByTestId("assistant-input")).toBeDisabled();
+  await page.getByTestId("taste-skip").click();
+  await page.getByTestId("taste-skip").click();
+  await page.getByRole("button", { name: /Add a home office/ }).click();
+  expect((await getProject(page)).brief.requiredSpaces).toContain("office");
+  await expect(page.getByRole("button", { name: /Add a home office/ })).toHaveCount(0);
 });
 
 test("Exterior: pick a wall, add a porch, and the assistant hears about the wall", async ({ page }) => {
@@ -152,7 +157,7 @@ test("Exterior: pick a wall, add a porch, and the assistant hears about the wall
   });
   await openRefine(page);
   await page.getByTestId("mode-exterior").click();
-  await expect(page.getByTestId("exterior-panel")).toBeVisible();
+  await expect(page.getByTestId("add-outside")).toBeVisible();
   await expect(page.getByTestId("three-pane")).toBeVisible();
   // The tools and Plan's steps belong to Plan.
   await expect(page.getByTestId("plan-bar")).toHaveCount(0);
@@ -183,4 +188,77 @@ test("Exterior: pick a wall, add a porch, and the assistant hears about the wall
   await page.getByTestId("mode-plan").click();
   await expect(page.getByTestId("step-refine")).toHaveAttribute("aria-current", "step");
   await expect(page.getByTestId("tool-wall")).toBeVisible();
+});
+
+test("the chat opens with ideas for this house, in the place you're in, and sends the one you pick", async ({ page }) => {
+  const asked: Array<{ text: string; context: { tab: string } }> = [];
+  await page.route("**/api/design/agent", async (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ json: { available: true } });
+    const body = route.request().postDataJSON();
+    asked.push(body);
+    return route.fulfill({
+      contentType: "application/x-ndjson",
+      body: ndjson([{ type: "result", result: { reply: "Noted.", document: body.document, changes: [], failures: [], unsupported: [], stopped: "done", iterations: 1 } }]),
+    });
+  });
+  await openRefine(page);
+  const ideas = page.getByTestId("idea");
+  // Two quick questions first; both can be skipped, and the ideas are there meanwhile.
+  await expect(ideas).toHaveCount(2);
+  await page.getByTestId("taste-skip").click();
+  await page.getByTestId("taste-skip").click();
+  await expect(page.getByTestId("taste-card")).toHaveCount(0);
+  await expect(ideas).toHaveCount(4);
+  const first = await ideas.first().innerText();
+  await page.getByTestId("more-ideas").click();
+  await expect(ideas.first()).not.toHaveText(first);
+
+  // Inside, they're about the room that's picked.
+  await page.getByTestId("mode-interior").click();
+  await page.getByTestId("interior-room").first().click();
+  await expect(page.getByTestId("assistant-log")).toContainText("Ideas for ");
+  await expect(ideas).toHaveCount(4);
+
+  // Outside, they show as soon as the message box is clicked.
+  await page.getByTestId("mode-exterior").click();
+  await expect(page.getByTestId("chat-column")).toHaveCount(0);
+  await page.getByTestId("assistant-input").click();
+  await page.getByRole("button", { name: /Add a porch over the front door/ }).click();
+  await expect(page.getByTestId("assistant-reply")).toHaveText("Noted.");
+  expect(asked).toHaveLength(1);
+  expect(asked[0].text).toContain("porch");
+  expect(asked[0].context.tab).toBe("exterior");
+  // What's left follows the reply, without the one just asked for.
+  await expect(page.getByTestId("chat-ideas")).toContainText("What next?");
+  await expect(page.getByTestId("chat-ideas")).not.toContainText("porch");
+
+  // From Finish, an idea for the outside is done there.
+  await page.getByTestId("mode-finish").click();
+  await page.getByRole("button", { name: /Face the front in stone/ }).click();
+  await expect(page.getByTestId("three-pane")).toBeVisible();
+  await expect.poll(() => asked.at(-1)?.context.tab).toBe("exterior");
+});
+
+test("the chat asks what you like, and the rooms and ideas follow", async ({ page }) => {
+  await page.route("**/api/design/agent", (route) => route.fulfill({ json: { available: true } }));
+  await freshHome(page);
+  await page.getByTestId("start-rooms").click();
+  await page.getByTestId("style-industrial").click();
+  await page.getByTestId("space-open").click();
+  await expect(page.getByTestId("taste-said")).toContainText("Industrial · Open plan");
+  const project = await getProject(page);
+  expect(project.appearance).toMatchObject({ interiorStyle: "industrial" });
+  expect(project.brief.preferences).toContain("open_plan");
+  expect((project.brief as unknown as { rooms: Record<string, number> }).rooms.open_plan).toBe(1);
+
+  await page.getByTestId("generate-layouts").click();
+  await page.getByTestId(/^open-concept-/).click();
+  await page.getByTestId("mode-interior").click();
+  await expect(page.getByTestId("idea").filter({ hasText: "Suits the industrial look you like" }).first()).toBeVisible();
+
+  // Changing your mind goes through both again.
+  await page.getByTestId("style-change").click();
+  await page.getByTestId("style-coastal").click();
+  await page.getByTestId("space-separate").click();
+  await expect(page.getByTestId("taste-said")).toContainText("Coastal · Separate rooms");
 });

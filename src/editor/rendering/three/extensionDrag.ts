@@ -24,8 +24,8 @@ export interface Handled extends Boxed {
 }
 type Boxed = Pick<ExtensionParts, "facing" | "rect" | "width" | "depth" | "height">;
 
-/** An extension as the handles see it. */
-export const handledExtension = (x: ExtensionParts): Handled => ({ kind: "extension", id: x.extension.id, noun: "extension", facing: x.facing, rect: x.rect, width: x.width, depth: x.depth, height: x.height });
+/** An extension as the handles see it; `top` is how high its walls go, for one of several storeys. */
+export const handledExtension = (x: ExtensionParts, top = x.height): Handled => ({ kind: "extension", id: x.extension.id, noun: "extension", facing: x.facing, rect: x.rect, width: x.width, depth: x.depth, height: top });
 
 /** How far a drag has gone: along the house to the right, out from it, and up. */
 export interface Travel {
@@ -52,7 +52,7 @@ export function extensionPoint(x: Boxed, s: number, d: number): Point2 {
 const within = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), Math.max(lo, hi));
 const step = (v: number) => roundToPrecision(Math.round(v / STEP) * STEP);
 
-/** The size and place a handle dragged this far asks for, in 5 cm steps, within what an extension and its wall allow. */
+/** The size and place (height being its top storey's) a handle dragged this far asks for, in 5 cm steps, within what an extension and its wall allow. */
 export function resized(level: Level, x: ExtensionParts, grip: Grip, travel: Travel): ExtensionChanges {
   const { width, depth, height } = EXTENSION_LIMITS;
   const reach = extensionReach(level, x);

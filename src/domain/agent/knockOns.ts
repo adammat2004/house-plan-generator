@@ -4,7 +4,7 @@ import { roomBounds, roomConnections, roomAtPoint } from "../design/analysis";
 import { GLAZED_DOOR } from "../exterior/catalog";
 import { furnitureChanges, furnitureText, roomsNow, settle, type FurnitureChange, type SettleOptions } from "../furniture/settle";
 import { levelStairs } from "../geometry/stairs";
-import { storeyName } from "../plan/levels";
+import { floorsOf, isBasement, storeyName } from "../plan/levels";
 import type { FurnitureKind, Id, Level, PlanDocument, RoomType } from "../plan/types";
 import { darkRooms } from "./garage";
 import type { AgentTool } from "./types";
@@ -25,7 +25,7 @@ const BEDS: ReadonlySet<FurnitureKind> = new Set(["bed_king", "bed_double", "bed
 /** The narrowest each kind of room works at, m. */
 const NARROWEST: Partial<Record<RoomType, number>> = { living: 2.4, kitchen: 1.8, kitchen_dining: 2.4, dining: 2.1, bedroom: 1.9, primary_bedroom: 2.4, bathroom: 1.4, ensuite: 1.1, wc: 0.8, hall: 0.8, office: 1.6 };
 /** Rooms it's usual to reach through a bedroom. */
-const PRIVATE_ACCESS: ReadonlySet<RoomType> = new Set(["ensuite", "storage"]);
+const PRIVATE_ACCESS: ReadonlySet<RoomType> = new Set(["ensuite", "storage", "dressing", "pantry", "wine_cellar"]);
 const nobodyPasses = (t: RoomType) => t === "bedroom" || t === "primary_bedroom" || PRIVATE_ROOMS.has(t);
 
 /** Rooms that can be walked to from the ways onto a floor, not passing through those `closed`. */
@@ -33,7 +33,7 @@ function reached(document: PlanDocument, level: Level, closed: (id: Id) => boole
   const doors = new Map(Object.keys(level.rooms).map((id) => [id, roomConnections(level, id).filter((c) => c.kind === "door" && !c.garage)]));
   const queue = [...doors].filter(([, list]) => list.some((c) => c.target.kind !== "room")).map(([id]) => id);
   for (const { plan, role } of levelStairs(document, level.id)) {
-    for (const r of role === "start" ? [] : [plan.arrival]) {
+    for (const r of role === "start" ? (isBasement(document, level.id) ? [plan.departure] : []) : [plan.arrival]) {
       const id = roomAtPoint(level, { x: (r.minX + r.maxX) / 2, y: (r.minY + r.maxY) / 2 });
       if (id) queue.push(id);
     }
@@ -99,12 +99,13 @@ function doorFaults(document: PlanDocument): Map<string, string> {
 export function layoutFaults(document: PlanDocument): Map<string, string> {
   const out = doorFaults(document);
   const types = new Set<RoomType>();
-  for (const level of document.levels) {
+  for (const level of floorsOf(document)) {
+    const below = isBasement(document, level.id);
     const rooms = Object.values(level.rooms);
     const all = reached(document, level, () => false);
     const properly = reached(document, level, (id) => nobodyPasses(level.rooms[id].type));
-    const dark = darkRooms(level);
-    const outside = cutOff(level);
+    const dark = below ? new Set<Id>() : darkRooms(level);
+    const outside = below ? new Set<Id>() : cutOff(level);
     for (const room of rooms) {
       types.add(room.type);
       // A garage does without a door into the house: its own is the way in.
@@ -133,7 +134,7 @@ export function layoutFaults(document: PlanDocument): Map<string, string> {
 /** The rooms a change leaves without something they can't do without. */
 function lostEssentials(changes: readonly FurnitureChange[], after: PlanDocument): string[] {
   return changes.flatMap((c) => {
-    const level = after.levels.find((l) => l.rooms[c.roomId]);
+    const level = floorsOf(after).find((l) => l.rooms[c.roomId]);
     if (!level) return [];
     const has = (test: (k: FurnitureKind) => boolean) => Object.values(level.furniture).some((f) => test(f.kind) && roomAtPoint(level, f.position) === c.roomId);
     const kind = c.removed.find((k) => ESSENTIAL[k] && !has((other) => (BEDS.has(k) ? BEDS.has(other) : other === k)));
@@ -154,8 +155,8 @@ const TOLD = 2;
 /** Rooms that became part of others, when an edit joined more than the two either side of a wall: easy to miss, as one long wall can divide several. */
 function joinedText(before: PlanDocument, after: PlanDocument): string {
   const out: string[] = [];
-  for (const old of before.levels) {
-    const level = after.levels.find((l) => l.id === old.id);
+  for (const old of floorsOf(before)) {
+    const level = floorsOf(after).find((l) => l.id === old.id);
     if (!level || level.rooms === old.rooms) continue;
     const into = new Map<Id, string[]>();
     for (const [from, to] of roomsNow(old, level)) if (!level.rooms[from]) into.set(to, [...(into.get(to) ?? []), old.rooms[from].name]);
@@ -174,8 +175,8 @@ export function tidyByHand(before: PlanDocument, after: PlanDocument, idPrefix: 
   const document = settle(before, after, idPrefix, { byHand: true });
   const moved = furnitureText(furnitureChanges(after, document));
   const known = layoutFaults(before);
-  const settled = new Set(before.levels.flatMap((l) => Object.values(l.rooms).filter((r) => r.type !== "unspecified").map((r) => r.id)));
-  const rooms = new Set(document.levels.flatMap((l) => Object.keys(l.rooms)));
+  const settled = new Set(floorsOf(before).flatMap((l) => Object.values(l.rooms).filter((r) => r.type !== "unspecified").map((r) => r.id)));
+  const rooms = new Set(floorsOf(document).flatMap((l) => Object.keys(l.rooms)));
   const wrong = [...layoutFaults(document)].filter(([key]) => {
     const about = key.slice(0, key.lastIndexOf(":"));
     return !known.has(key) && (!rooms.has(about) || settled.has(about));

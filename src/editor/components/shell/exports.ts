@@ -1,5 +1,5 @@
 import { downloadProject, downloadUrl, projectFileName } from "@/persistence/jsonFile";
-import { assessHouse } from "@/domain/design/analysis";
+import { assessHouse, houseArea } from "@/domain/design/analysis";
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
 import { exportPlanLook } from "../../rendering/konva/exportStage";
 import { composePresentation, presentationLayout } from "../../rendering/presentation";
@@ -116,7 +116,7 @@ export async function exportPresentationPng() {
   const page = composePresentation(image, {
     title: p.plans.length > 1 && planName ? `${p.name}: ${planName}` : p.name,
     subtitle: [
-      `${Math.round(house.totalArea)} m²`,
+      `${Math.round(houseArea(house))} m²`,
       `${house.bedrooms} bed`,
       `${house.bathrooms} bath`,
       ...(plan.levels.length > 1 ? [editor.activeLevel().name] : []),

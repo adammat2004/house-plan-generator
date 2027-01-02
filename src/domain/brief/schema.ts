@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { cleanPicks, pickedBathrooms, pickedBedrooms, pickedSpaces, reconcilePicks, ROOM_PICKS, type RoomPick, type RoomPicks } from "./rooms";
+import { cleanPicks, pickedBathrooms, pickedBedrooms, pickedSpaces, reconcilePicks, ROOM_PICKS, type BriefPreset, type RoomPick, type RoomPicks } from "./rooms";
 
 /**
  * The user's structured design brief. Free text supplements these fields;
@@ -22,7 +22,7 @@ export const PREFERENCE_IDS = [
   "accessible_layout",
 ] as const;
 
-export const BRIEF_LIMITS = { maxBedrooms: 8, maxBathrooms: 6, maxInstructions: 2000, minTargetArea: 30, maxTargetArea: 600 } as const;
+export const BRIEF_LIMITS = { maxBedrooms: 12, maxBathrooms: 14, maxInstructions: 2000, minTargetArea: 30, maxTargetArea: 1500 } as const;
 
 /** Room groups whose approximate size the brief can set. */
 export const SIZED_ROOMS = ["living", "kitchen", "bedrooms"] as const;
@@ -37,7 +37,7 @@ export const HOUSE_SHAPES = ["any", "rectangle", "L", "T", "U"] as const;
  * box. Keyed `pick#n`, the nth room of that pick. A hint, never a rule.
  */
 export const placementSchema = z.object({ u: z.number().min(0).max(1), v: z.number().min(0).max(1) });
-const PLACEMENT_KEY = new RegExp(`^(${ROOM_PICKS.join("|")})#([1-8])$`);
+const PLACEMENT_KEY = new RegExp(`^(${ROOM_PICKS.join("|")})#([1-9]|1[0-2])$`);
 export type Placement = z.infer<typeof placementSchema>;
 export type PlacementKey = `${RoomPick}#${number}`;
 
@@ -58,14 +58,16 @@ export const houseBriefSchema = z.object({
   roomSizes: z.partialRecord(z.enum(SIZED_ROOMS), z.enum(ROOM_SIZES)).optional(),
   additionalInstructions: z.string().max(BRIEF_LIMITS.maxInstructions),
   /** Optional: rooms picked one by one; when present, the counts and spaces above follow from them. */
-  rooms: z.partialRecord(z.enum(ROOM_PICKS), z.number().int().min(0).max(8)).optional(),
+  rooms: z.partialRecord(z.enum(ROOM_PICKS), z.number().int().min(0).max(12)).optional(),
   /**
    * Optional: the shape of house wanted when its size comes from the rooms.
    * Absent means a rectangle, as before shapes existed; "any" lets the planner choose.
    */
   houseShape: z.enum(HOUSE_SHAPES).optional(),
-  /** Optional: 2 puts the bedrooms upstairs. Absent means one storey, as before storeys existed. */
-  storeys: z.union([z.literal(1), z.literal(2)]).optional(),
+  /** Optional: floors above ground; from 2, the bedrooms are upstairs. Absent means one storey, as before storeys existed. */
+  storeys: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
+  /** Optional: a basement under the house, holding the pool, gym and other leisure rooms asked for (or the usual ones). */
+  basement: z.boolean().optional(),
   /** Optional: the whole house's floor area in m² across all storeys. The planner sizes rooms toward it as far as it reasonably can. */
   targetArea: z.number().min(BRIEF_LIMITS.minTargetArea).max(BRIEF_LIMITS.maxTargetArea).optional(),
   /** Optional: rooms placed on the house before generating (only with picked rooms). */
@@ -89,8 +91,8 @@ export function houseShapeStep(shape: HouseShape): string {
 }
 
 /** How a change of storeys is described to the user. */
-export const storeysStep = (storeys: 1 | 2): string =>
-  storeys === 2 ? "The brief now asks for a two-storey house, with the bedrooms upstairs" : "The brief now asks for a single-storey house";
+export const storeysStep = (storeys: 1 | 2 | 3): string =>
+  storeys === 3 ? "The brief now asks for a three-storey house, with the bedrooms upstairs" : storeys === 2 ? "The brief now asks for a two-storey house, with the bedrooms upstairs" : "The brief now asks for a single-storey house";
 
 /** Multiplier applied to a group's target areas. */
 export const ROOM_SIZE_FACTOR: Record<RoomSize, number> = { compact: 0.85, standard: 1, generous: 1.2 };
@@ -139,7 +141,7 @@ export const PREFERENCE_LABEL: Record<PreferenceId, string> = {
  * sizes left out, so equal briefs compare and serialise identically.
  */
 export function normaliseBrief(brief: HouseBrief): HouseBrief {
-  const { roomSizes, rooms, houseShape, storeys, placements, ...parsed } = houseBriefSchema.parse(brief);
+  const { roomSizes, rooms, houseShape, storeys, basement, placements, ...parsed } = houseBriefSchema.parse(brief);
   const sizes = SIZED_ROOMS.filter((g) => roomSizes?.[g] && roomSizes[g] !== "standard").map((g) => [g, roomSizes![g]] as const);
   const base = {
     ...parsed,
@@ -149,7 +151,8 @@ export function normaliseBrief(brief: HouseBrief): HouseBrief {
     // A rectangle is what no preference means.
     ...(houseShape && houseShape !== "rectangle" ? { houseShape } : {}),
     // So is one storey.
-    ...(storeys === 2 ? { storeys } : {}),
+    ...(storeys && storeys > 1 ? { storeys } : {}),
+    ...(basement ? { basement } : {}),
   };
   // Placements name picked rooms, so a brief without picks has none.
   if (!rooms) return base;
@@ -182,4 +185,9 @@ export function withPicks(brief: HouseBrief, picks: RoomPicks): HouseBrief {
     requiredSpaces: BRIEF_SPACES.filter((s) => spaces.includes(s)),
     rooms,
   };
+}
+
+/** The brief a preset starts, its floors and basement included. */
+export function presetBrief(preset: Pick<BriefPreset, "picks" | "storeys" | "basement">, base: HouseBrief = DEFAULT_BRIEF): HouseBrief {
+  return { ...withPicks(base, preset.picks), ...(preset.storeys ? { storeys: preset.storeys } : {}), ...(preset.basement ? { basement: true } : {}) };
 }

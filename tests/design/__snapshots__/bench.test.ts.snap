@@ -794,6 +794,48 @@ exports[`generation benchmark > family-4 two storeys 1`] = `
 }
 `;
 
+exports[`generation benchmark > mansion 1`] = `
+{
+  "bedroomsOnLiving": 0,
+  "candidates": 3,
+  "circulationShare": {
+    "max": 0.17,
+    "mean": 0.16,
+  },
+  "entries": {
+    "hall": 3,
+  },
+  "failing": {
+    "room_shape": 1,
+  },
+  "furnitureMissing": 6,
+  "hallByKind": {
+    "corridor": 0,
+    "entry": 0.07,
+    "hub": 0,
+    "landing": 0.09,
+  },
+  "hallPerDoor": 4.34,
+  "hallShare": {
+    "max": 0.17,
+    "mean": 0.16,
+  },
+  "ideas": 2,
+  "meanDepth": 2,
+  "meanGraphDistance": 0.11,
+  "meanScore": 41.7,
+  "meanSpatialDistance": 0.34,
+  "minGlazing": 0.08,
+  "name": "mansion",
+  "pairs": {
+    "distinct": 0,
+    "identical": 0,
+    "sameIdea": 3,
+  },
+  "privacyGradient": 0,
+}
+`;
+
 exports[`generation benchmark > starter 1`] = `
 {
   "bedroomsOnLiving": 2,

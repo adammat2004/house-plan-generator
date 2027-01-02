@@ -1,10 +1,12 @@
 import { createStore } from "zustand/vanilla";
-import type { AgentChange, AgentFailure, AgentStreamEvent, AgentUnsupported } from "@/domain/agent/types";
+import type { AgentChange, AgentFailure, AgentStreamEvent, AgentUnsupported, InteriorRequest } from "@/domain/agent/types";
 import type { AgentContext, AgentPhoto } from "@/domain/agent/request";
 import type { Id, PlanDocument } from "@/domain/plan/types";
-import type { Appearance } from "@/domain/project/schema";
+import type { IdeaHouse } from "@/domain/agent/ideas";
+import { DEFAULT_APPEARANCE, type Appearance } from "@/domain/project/schema";
 import { levelOf } from "@/domain/plan/levels";
 import { generationPlot } from "@/domain/project/site";
+import { mergeInteriors } from "@/domain/interior/mergeInteriors";
 import { tracedSite } from "@/domain/site/fit";
 import { HISTORY_LIMIT } from "./history";
 import type { EditorActions, EditorStores } from "./stores";
@@ -43,6 +45,8 @@ export interface AssistantTurn {
   /** A photo sent with the request, as a data URL to show in the chat. */
   photoUrl?: string;
   error?: string;
+  /** It started designing rooms in the background, or says why it couldn't. */
+  background?: string;
 }
 
 export interface AssistantState {
@@ -75,6 +79,8 @@ export function createAssistant(
   timeoutMs = ASSISTANT_TIMEOUT_MS,
   /** The tab the user is in and what they've picked, sent with each turn. */
   contextOf?: () => AgentContext | null,
+  /** Starts designing rooms in the background, and says how that went. */
+  designRooms?: (request: InteriorRequest) => string,
 ) {
   const store = createStore<AssistantState>(() => ({ turns: [], running: false, available: "unknown", opening: null }));
   let nextTurn = 1;
@@ -92,6 +98,12 @@ export function createAssistant(
     const plot = generationPlot({ site, sizing });
     const fit = auto ? tracedSite(site)?.fit : undefined;
     return { footprint: auto ? ("auto" as const) : ("source" as const), ...(plot ? { plot } : {}), ...(fit ? { fit } : {}) };
+  };
+
+  /** The plot's size and gaps, never the traced boundary: that says where the user lives. */
+  const plotNow = () => {
+    const site = stores.project.getState().site;
+    return site ? { setbacks: site.setbacks, ...(site.plot ? { plot: site.plot } : {}), ...(site.place ? { place: site.place } : {}) } : null;
   };
 
   /** What became of a turn's change, when the house doesn't have it: the user undid it, or it was never applied. */
@@ -142,6 +154,13 @@ export function createAssistant(
       }
     },
 
+    /** Everything about a plan that the assistant's tools work from, as a turn would send it. */
+    houseOf(document: PlanDocument): Omit<IdeaHouse, "focus"> {
+      const { appearance, brief } = stores.project.getState();
+      const site = plotNow();
+      return { document, brief, appearance: appearance ?? DEFAULT_APPEARANCE, sizing: sizingNow(), ...(site ? { site } : {}) };
+    },
+
     /** Sends one request to the assistant and applies what it changes as one undo step. */
     async ask(text: string, options: { photo?: AgentPhoto; marked?: AgentContext["marked"] } = {}): Promise<void> {
       const { photo, marked } = options;
@@ -167,9 +186,7 @@ export function createAssistant(
         const selected = session.selection?.kind === "room" ? session.selection.id : null;
         const base = contextOf?.() ?? undefined;
         const context = base && marked ? { ...base, marked } : base;
-        // Only the plot's size and gaps, never the traced boundary: that says where the user lives.
-        const site = stores.project.getState().site;
-        const plot = site ? { setbacks: site.setbacks, ...(site.plot ? { plot: site.plot } : {}) } : null;
+        const plot = plotNow();
         let response: Response;
         try {
           response = await fetch(endpoint, {
@@ -200,15 +217,30 @@ export function createAssistant(
         if (final.type !== "result") return fail("The assistant's answer wasn't in the expected shape.");
         const { result } = final;
         const done = { status: "done" as const, reply: result.reply, changes: result.changes, failures: result.failures, unsupported: result.unsupported };
-        if (!result.changes.length) return patchTurn(id, () => done);
+        // Begun last, so it works from the house as this turn leaves it.
+        const startRooms = () => {
+          const said = result.background && designRooms?.(result.background);
+          if (said) patchTurn(id, () => ({ background: said }));
+        };
+        if (!result.changes.length) {
+          patchTurn(id, () => done);
+          return startRooms();
+        }
         if (present() !== source || look() !== sourceLook) {
+          // The insides of rooms nobody touched meanwhile can still go in; anything else would undo what the user did.
+          const before = present();
+          const merged = !result.appearance && !result.brief && mergeInteriors(source, result.document, before);
+          if (merged && editor.dispatchBatch(merged.commands)) {
+            patchTurn(id, () => ({ ...done, before, after: present() }));
+            return startRooms();
+          }
           return patchTurn(id, () => ({ ...done, changes: [], error: "The house changed while I was working, so I left it alone. Ask again." }));
         }
         const planChanged = JSON.stringify(result.document) !== JSON.stringify(source);
         if (planChanged) {
           const applied = editor.replaceDesign(result.document, result.brief);
           if (!applied.ok) return patchTurn(id, () => ({ ...done, changes: [], error: applied.issues[0]?.message ?? "That change couldn't be applied." }));
-        }
+        } else if (result.brief) editor.setBrief(result.brief);
         const lookPatch: Partial<AssistantTurn> = {};
         if (result.appearance) {
           const lookBefore = look();
@@ -224,6 +256,7 @@ export function createAssistant(
           editor.setActiveLevel(after.levels[0].id === level.id ? null : level.id);
           editor.select({ kind: "room", id: first });
         }
+        startRooms();
       } catch (error) {
         console.error("Assistant turn failed", error);
         fail("Something went wrong reading the assistant's answer. Nothing was changed.");

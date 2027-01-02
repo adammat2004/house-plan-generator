@@ -2,12 +2,13 @@ import { roomAtPoint, roomRegion } from "../design/analysis";
 import { deriveLevelGeometry } from "../geometry/derive";
 import { EPS, roundToPrecision } from "../geometry/numeric";
 import { asAxisRect, pointInPolygon, type MultiPolygon } from "../geometry/polygons";
-import type { Rect } from "../geometry/vector";
+import { rectFromPoints, type Rect } from "../geometry/vector";
 import { NO_KEEP_OUT, type KeepOut } from "../geometry/stairs";
 import { pointAtParam } from "../geometry/walls";
 import type { Furniture, FurnitureKind, FurnitureRotation, Id, Level, Point2 } from "../plan/types";
-import { FURNITURE_CATALOG, type FurnitureSpec } from "./catalog";
+import { FURNITURE_CATALOG, mountOf, takesRoom, type FurnitureSpec } from "./catalog";
 import { clearanceRect, furnitureRect, rectOverlapArea, rotationFacing } from "./geometry";
+import { heights } from "./mounts";
 
 /**
  * What placing furniture in a room needs to know: its floor, the wall faces
@@ -48,6 +49,8 @@ export interface RoomContext {
   /** Footprints already taken, and the space kept free in front of them. */
   bodies: Rect[];
   fronts: Rect[];
+  /** What stands against or hangs on the walls, with the heights it fills: a picture goes over a sofa, not over another picture. */
+  solids: Array<{ rect: Rect; z: [number, number] }>;
 }
 
 const PASSAGE = 0.8;
@@ -80,7 +83,20 @@ export function roomContext(level: Level, roomId: Id, ignore: ReadonlySet<Id> = 
   const doorSpans: Array<{ horizontal: boolean; line: number; lo: number; hi: number }> = [];
   for (const opening of Object.values(level.openings)) {
     const axis = geometry.axes.get(opening.wallId);
-    if (!axis || (axis.orientation !== "horizontal" && axis.orientation !== "vertical")) continue;
+    if (!axis || axis.orientation === "degenerate") continue;
+    if (axis.orientation === "oblique") {
+      // The box round the clear floor either side of a door or window in a wall at an angle.
+      const box = (side: 1 | -1, reach: number): Rect => {
+        const corners = [opening.offset, opening.offset + opening.width].flatMap((s) => [axis.wall.thickness / 2, axis.wall.thickness / 2 + reach].map((d) => {
+          const p = pointAtParam(axis, s);
+          return { x: p.x + axis.normal.x * d * side, y: p.y + axis.normal.y * d * side };
+        }));
+        return rectFromPoints(corners);
+      };
+      if (opening.kind === "door") doorZones.push(box(1, PASSAGE), box(-1, PASSAGE));
+      else windows.push({ rect: box(1, WINDOW_REACH), sill: opening.sillHeight }, { rect: box(-1, WINDOW_REACH), sill: opening.sillHeight });
+      continue;
+    }
     const horizontal = axis.orientation === "horizontal";
     const a = pointAtParam(axis, opening.offset);
     const b = pointAtParam(axis, opening.offset + opening.width);
@@ -133,8 +149,11 @@ export function roomContext(level: Level, roomId: Id, ignore: ReadonlySet<Id> = 
 
   const bodies: Rect[] = [];
   const fronts: Rect[] = [];
+  const solids: RoomContext["solids"] = [];
   for (const item of furnitureInRoom(level, roomId)) {
     if (ignore.has(item.id)) continue;
+    if (takesRoom(item.kind) || mountOf(item.kind) === "wall") solids.push({ rect: furnitureRect(item), z: heights(item) });
+    if (!takesRoom(item.kind)) continue;
     bodies.push(furnitureRect(item));
     const front = clearanceRect(item, Math.min(FURNITURE_CATALOG[item.kind].clearance, 0.6));
     if (front) fronts.push(front);
@@ -144,13 +163,12 @@ export function roomContext(level: Level, roomId: Id, ignore: ReadonlySet<Id> = 
   bodies.push(...keepOut.bodies.filter(near));
   doorZones.push(...keepOut.zones.filter(near));
 
-  return { roomId, clear, rect, bounds, area: region.clearArea, edges, doorZones, windows, bodies, fronts };
+  return { roomId, clear, rect, bounds, area: region.clearArea, edges, doorZones, windows, bodies, fronts, solids };
 }
 
 /**
- * Whether a rectangle lies on the room's floor. Room outlines are
- * orthogonal, so it does when its corners are on the floor and no edge of
- * the outline passes through it.
+ * Whether a rectangle lies on the room's floor: its corners are on the
+ * floor and no edge of the outline passes through it.
  */
 export function rectInRoom(ctx: RoomContext, r: Rect): boolean {
   if (r.maxX - r.minX <= EPS || r.maxY - r.minY <= EPS) return false;
@@ -171,13 +189,26 @@ export function rectInRoom(ctx: RoomContext, r: Rect): boolean {
       for (let i = 0; i < ring.length; i++) {
         const p = ring[i];
         const q = ring[(i + 1) % ring.length];
-        if (Math.abs(p.y - q.y) < EPS) {
+        if (Math.abs(p.y - q.y) >= EPS && Math.abs(p.x - q.x) >= EPS) {
+          if (crossesRect(p, q, inner)) return false;
+        } else if (Math.abs(p.y - q.y) < EPS) {
           if (p.y > inner.minY && p.y < inner.maxY && Math.min(Math.max(p.x, q.x), inner.maxX) - Math.max(Math.min(p.x, q.x), inner.minX) > 0) return false;
         } else if (p.x > inner.minX && p.x < inner.maxX && Math.min(Math.max(p.y, q.y), inner.maxY) - Math.max(Math.min(p.y, q.y), inner.minY) > 0) return false;
       }
     }
   }
   return true;
+}
+
+/** Whether any of the segment lies inside the rectangle (clipped to each side in turn). */
+function crossesRect(p: Point2, q: Point2, r: Rect): boolean {
+  let [t0, t1] = [0, 1];
+  for (const [from, d, lo, hi] of [[p.x, q.x - p.x, r.minX, r.maxX], [p.y, q.y - p.y, r.minY, r.maxY]]) {
+    const [a, b] = [(lo - from) / d, (hi - from) / d];
+    t0 = Math.max(t0, Math.min(a, b));
+    t1 = Math.min(t1, Math.max(a, b));
+  }
+  return t1 > t0;
 }
 
 const overlaps = (r: Rect, list: Rect[], allowance = 1e-4) => list.some((o) => rectOverlapArea(r, o) > allowance);
@@ -191,12 +222,26 @@ export interface Placement {
   height: number;
 }
 
+/** Whether a piece stands or hangs in front of a window. */
+export function coversWindow(ctx: RoomContext, p: Pick<Placement, "kind" | "height">, body: Rect, allowance = 1e-4): boolean {
+  const mount = mountOf(p.kind);
+  if (mount !== "floor" && mount !== "wall") return false;
+  return ctx.windows.some((w) => heights(p)[1] > w.sill + 0.05 && rectOverlapArea(body, w.rect) > allowance);
+}
+
 /** Whether an item can stand here: on the floor, clear of doors, other items and (if tall) windows, with room to use it. */
 export function fits(ctx: RoomContext, p: Placement, clearance = FURNITURE_CATALOG[p.kind].clearance): boolean {
   const body = furnitureRect(p);
   if (!rectInRoom(ctx, body)) return false;
+  const mount = mountOf(p.kind);
+  if (mount === "wall") {
+    const [z0, z1] = heights(p);
+    if (overlaps(body, ctx.doorZones) || coversWindow(ctx, p, body)) return false;
+    return !ctx.solids.some((s) => s.z[0] < z1 && s.z[1] > z0 && rectOverlapArea(body, s.rect) > 1e-4);
+  }
+  if (mount !== "floor") return true;
   if (overlaps(body, ctx.bodies) || overlaps(body, ctx.fronts) || overlaps(body, ctx.doorZones)) return false;
-  if (ctx.windows.some((w) => p.height > w.sill + 0.05 && rectOverlapArea(body, w.rect) > 1e-4)) return false;
+  if (coversWindow(ctx, p, body)) return false;
   const spec = FURNITURE_CATALOG[p.kind];
   if (spec.placement === "free" && clearance > 0) {
     // Room to walk all the way round: inside the room and clear of other pieces.
@@ -209,6 +254,8 @@ export function fits(ctx: RoomContext, p: Placement, clearance = FURNITURE_CATAL
 
 /** Records a placed item so later ones keep clear of it. */
 export function occupy(ctx: RoomContext, p: Placement) {
+  if (takesRoom(p.kind) || mountOf(p.kind) === "wall") ctx.solids.push({ rect: furnitureRect(p), z: heights(p) });
+  if (!takesRoom(p.kind)) return;
   ctx.bodies.push(furnitureRect(p));
   const front = clearanceRect(p, Math.min(FURNITURE_CATALOG[p.kind].clearance, 0.6));
   if (front) ctx.fronts.push(front);
@@ -225,6 +272,7 @@ export interface WallSpot extends Placement {
 export interface SizeOverride {
   width?: number;
   depth?: number;
+  height?: number;
 }
 
 /** Every spot along the room's wall faces where an item fits with its back to the wall. */
@@ -246,7 +294,7 @@ export function wallSpots(ctx: RoomContext, kind: FurnitureKind, size: SizeOverr
     for (const a of along) {
       const at = roundToPrecision(Math.min(Math.max(a, lo), hi));
       const position = edge.horizontal ? { x: at, y: roundToPrecision(across) } : { x: roundToPrecision(across), y: at };
-      const placement = { kind, position, rotation, width, depth, height: spec.height };
+      const placement = { kind, position, rotation, width, depth, height: size.height ?? spec.height };
       if (!fits(ctx, placement)) continue;
       spots.push({ ...placement, edge, offCentre: Math.abs(at - mid), flush: Math.abs(at - lo) < 0.01 || Math.abs(at - hi) < 0.01 });
     }
@@ -264,7 +312,7 @@ export function freeSpots(ctx: RoomContext, kind: FurnitureKind, rotations: Furn
   for (const rotation of rotations) {
     for (let x = b.minX + step / 2; x <= b.maxX; x += step) {
       for (let y = b.minY + step / 2; y <= b.maxY; y += step) {
-        const placement = { kind, position: { x: roundToPrecision(x), y: roundToPrecision(y) }, rotation, width, depth, height: spec.height };
+        const placement = { kind, position: { x: roundToPrecision(x), y: roundToPrecision(y) }, rotation, width, depth, height: size.height ?? spec.height };
         if (fits(ctx, placement)) out.push(placement);
       }
     }

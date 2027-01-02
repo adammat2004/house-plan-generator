@@ -46,6 +46,22 @@ describe("describe your home → brief", () => {
     expect(request[0].messages[0].content).toContain("about 200 m²");
   });
 
+  it("gives six bedrooms two floors when the number isn't said, and keeps a number that is", async () => {
+    const read = async (over: Partial<PromptReply>) => {
+      const result = await interpretBrief("six bedrooms, each with its own bathroom", claudeAnswering(reply({ bedrooms: 6, bathrooms: 7, ensuites: 6, targetArea: null, ...over })).client);
+      if (!result.ok) throw new Error(result.message);
+      return result;
+    };
+    const unsaid = await read({ storeys: null });
+    expect(unsaid.brief.storeys).toBe(2);
+    expect(unsaid.notes.join(" ")).toContain("You didn't say how many floors");
+    expect((await read({ storeys: 1 })).brief.storeys).toBeUndefined();
+    expect((await read({ storeys: 3 })).brief.storeys).toBe(3);
+    const family = await read({ bedrooms: 4, bathrooms: 2, ensuites: 1, storeys: null });
+    expect(family.brief.storeys).toBeUndefined();
+    expect(family.notes.join(" ")).not.toContain("floors");
+  });
+
   it("keeps a double garage double, and a single one single", async () => {
     const picks = async (garageCars: number | null) => {
       const result = await interpretBrief("a house with a garage", claudeAnswering(reply({ spaces: ["garage"], garageCars })).client);
@@ -61,15 +77,15 @@ describe("describe your home → brief", () => {
   });
 
   it("clamps counts, rejects a silly area and reports what the brief can't hold", async () => {
-    const { client } = claudeAnswering(reply({ bedrooms: 12, targetArea: 5000, storeys: 3, unclear: ["a swimming pool"] }));
+    const { client } = claudeAnswering(reply({ bedrooms: 20, targetArea: 5000, storeys: 5, unclear: ["a swimming pool"] }));
     const result = await interpretBrief("a mansion with a pool", client);
     if (!result.ok) throw new Error(result.message);
-    expect(result.brief.bedrooms).toBe(8);
+    expect(result.brief.bedrooms).toBe(12);
     expect(result.brief.targetArea).toBeUndefined();
-    expect(result.brief.storeys).toBe(2);
+    expect(result.brief.storeys).toBe(3);
     expect(result.notes.join("\n")).toMatch(/swimming pool/);
     expect(result.notes.join("\n")).toMatch(/5000 m²/);
-    expect(result.notes.join("\n")).toMatch(/Three or more storeys/);
+    expect(result.notes.join("\n")).toMatch(/More than three storeys/);
   });
 
   it("says plainly when the target area can't be met", async () => {

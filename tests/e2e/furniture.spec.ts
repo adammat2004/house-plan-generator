@@ -71,6 +71,7 @@ test.describe("Furniture", () => {
     await expect(page.getByTestId("three-view").locator("canvas")).toBeVisible();
     const shown = () => page.evaluate(() => (window.__floorPlanEditor!.getSession() as { view3d: { display: { furniture: boolean } } }).view3d.display.furniture);
     expect(await shown()).toBe(true);
+    await page.getByTestId("open-3d-panel").click();
     await page.getByTestId("present-tab-show").click();
     await page.getByTestId("display-furniture").click();
     expect(await shown()).toBe(false);
@@ -81,6 +82,45 @@ test.describe("Furniture", () => {
     await page.reload();
     await expect(page.getByTestId("plan-canvas")).toBeVisible();
     expect(await furniture(page)).toHaveLength(count);
+    expect(errors).toEqual([]);
+  });
+
+  test("picks a design to place, swaps it, and stands a lamp on a table that then moves with it", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await createHouse(page);
+    const design = async (id = 0) => (Object.values(level(await getDoc(page)).furniture)[id] as { design?: string }).design;
+    await page.keyboard.press("1");
+    await page.keyboard.press("u");
+    const catalog = page.getByTestId("furniture-catalog");
+    await catalog.getByTestId("catalog-living").click();
+    await catalog.getByTestId("catalog-item-side_table").click();
+    await catalog.getByTestId("design-side-table-brass").click();
+    await page.screenshot({ path: "test-results/visual/furniture-designs.png" });
+    await clickAt(page, { x: 4, y: 5 });
+    expect(await design()).toBe("side-table-brass");
+    const inspector = page.getByTestId("inspector");
+    await inspector.getByTestId("design-side-table-drum").click();
+    expect(await design()).toBe("side-table-drum");
+    await page.screenshot({ path: "test-results/visual/furniture-inspector.png" });
+    await inspector.getByTestId("design-usual").click();
+    expect(await design()).toBeUndefined();
+
+    const table = (await furniture(page))[0];
+    await page.keyboard.press("u");
+    await catalog.getByTestId("catalog-lighting").click();
+    await catalog.getByTestId("catalog-item-table_lamp").click();
+    await clickAt(page, table.position);
+    expect(await furniture(page)).toHaveLength(2);
+    await page.getByTestId("tool-select").click();
+    await page.keyboard.press("Escape");
+    // By the table's edge, clear of the lamp.
+    const edge = { x: table.position.x - table.width / 2 + 0.03, y: table.position.y };
+    await drag(page, edge, { x: edge.x + 1, y: edge.y + 1 });
+    const [moved, lamp] = await furniture(page);
+    expect(moved.position.x).toBeGreaterThan(table.position.x + 0.5);
+    expect(lamp.position.x).toBeCloseTo(moved.position.x, 1);
+    expect(lamp.position.y).toBeCloseTo(moved.position.y, 1);
     expect(errors).toEqual([]);
   });
 
@@ -111,6 +151,7 @@ test.describe("Furniture", () => {
     await page.screenshot({ path: "test-results/visual/furniture-concept-plan.png" });
     await page.keyboard.press("Shift+Digit2");
     await expect(page.getByTestId("three-view").locator("canvas")).toBeVisible();
+    await page.getByTestId("open-3d-panel").click();
     await page.getByTestId("present-tab-show").click();
     // Pieces in the asset library are drawn from their 3D models, cut off in the cutaway like the walls.
     const stats = await page.evaluate(() => window.__floorPlanEditor!.furniture3d());

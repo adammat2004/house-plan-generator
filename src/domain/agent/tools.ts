@@ -2,6 +2,7 @@ import { z } from "zod";
 import { applyCommand, validateDocument, type PlanCommand } from "../commands";
 import { compareRoom, neighbourAcross, roomAtPoint, roomBounds, roomConnections, roomRegion, roomResizeCommand, roomWalls, type RoomWall } from "../design/analysis";
 import { addFilledFloor, filledText, fillTopFloor, isBareFloor, type FilledFloor } from "../design/fillFloor";
+import { addFilledBasement, BASEMENT_ROOM_NAME, BASEMENT_ROOMS, basementText } from "../design/basement";
 import { movedStairsText, moveStairsToHall } from "../design/moveStairs";
 import { ROOM_GOAL_LABEL, ROOM_GOALS, SUPPORTED_ROOM_GOALS, type RoomGoal } from "../design/intent";
 import { planRoomChange } from "../design/roomPlanner";
@@ -12,14 +13,16 @@ import { roundToPrecision } from "../geometry/numeric";
 import { levelKeepOut } from "../geometry/stairs";
 import { axialParam, pointAtParam } from "../geometry/walls";
 import { DEFAULT_HOUSE, DOOR_PRESET, WINDOW_PRESET } from "../plan/defaults";
-import { levelIndex, levelOf, levelView, spliceLevel, storeyName } from "../plan/levels";
+import { floorsOf, isBasement, levelById, levelIndex, levelOf, levelView, spliceLevel, storeyName } from "../plan/levels";
 import { isGeneratedRoomName, suggestRoomName } from "../plan/rooms";
+import { WINDOW_SHAPES } from "../exterior/catalog";
 import { ROOM_TYPES } from "../plan/schema";
 import type { Id, Level, Opening, PlanDocument, Point2, Room, RoomType } from "../plan/types";
 import type { HouseBrief } from "../brief/schema";
 import { briefForChange, picksOfHouse } from "./houseRooms";
+import { isFrontDoor } from "./frontDoor";
 import { layoutFaults, withKnockOns } from "./knockOns";
-import { sectionBetween } from "./sharedWall";
+import { roomsBeside, sectionBetween } from "./sharedWall";
 import type { AgentTool, ToolContext, ToolOutcome } from "./types";
 import { PRIVATE_ROOMS, PRIVATE_WINDOW } from "./windowRooms";
 
@@ -137,6 +140,43 @@ function placeDoor(document: PlanDocument, level: Level, id: Id, wallId: Id, fro
   return best!.door;
 }
 
+type Giving = "nothing" | "windows" | "doors";
+
+/**
+ * Where a window goes on a wall when what's there may give way: the openings
+ * it takes the place of, and the door put back at the end of it. A front door
+ * or a garage door never gives way, and nor does a door with nowhere to go.
+ */
+function placeInstead(level: Level, wall: RoomWall, width: number, giving: Giving): { offset: number; removed: Opening[]; moved?: Opening } | null {
+  const axis = deriveLevelGeometry(level).axes.get(wall.wallId);
+  if (!axis) return null;
+  const at = (c: number): Point2 => (axis.orientation === "horizontal" ? { x: c, y: axis.line } : { x: axis.line, y: c });
+  const [lo, hi] = [axialParam(axis, at(wall.from)), axialParam(axis, at(wall.to))].sort((p, q) => p - q);
+  const here = Object.values(level.openings).filter((o) => o.wallId === wall.wallId && o.offset + o.width > lo && o.offset < hi);
+  const windows = giving === "nothing" ? [] : here.filter((o) => o.kind === "window");
+  const doors = giving === "doors" ? here.filter((o) => o.kind === "door" && !o.garage && !isFrontDoor(level, o)) : [];
+  // Two doors to keep along with the glass is more than this works out.
+  if (giving === "doors" && doors.length !== 1) return null;
+  const without = (gone: Opening[], more: Opening[] = []): Level => ({ ...level, openings: Object.fromEntries([...Object.values(level.openings).filter((o) => !gone.includes(o)), ...more].map((o) => [o.id, o])) });
+  const clear = (offset: number) => windows.filter((o) => o.offset < offset + width + 0.05 && o.offset + o.width > offset - 0.05);
+  const [door] = doors;
+  if (!door) {
+    const spot = placeOpening(without(windows), wall.wallId, wall.from, wall.to, width, null);
+    return spot && { offset: spot.offset, removed: clear(spot.offset) };
+  }
+  const ends = [lo, hi - door.width].map((o) => o + (o === lo ? 0.1 : -0.1)).sort((p, q) => Math.abs(p - door.offset) - Math.abs(q - door.offset));
+  for (const end of ends) {
+    const moved: Opening = { ...door, offset: roundToPrecision(end) };
+    const bare = without([...windows, door]);
+    if (!freeStretches(bare, wall.wallId, moved.offset - 0.06, moved.offset + door.width + 0.06, door.width).length) continue;
+    const spot = placeOpening(without([...windows, door], [moved]), wall.wallId, wall.from, wall.to, width, null);
+    if (!spot) continue;
+    const inDoor = windows.filter((o) => o.offset < moved.offset + door.width + 0.05 && o.offset + o.width > moved.offset - 0.05);
+    return { offset: spot.offset, removed: [...new Set([door, ...clear(spot.offset), ...inDoor])], moved };
+  }
+  return null;
+}
+
 /** The stretch of `wall` that has room `otherId` on its far side. */
 function sharedStretch(level: Level, wall: RoomWall, otherId: Id): [number, number] | null {
   let lo = Infinity;
@@ -177,7 +217,7 @@ const setRoomType = tool({
     if (isFailure(found)) return found;
     if (type === found.room.type && !name) return fail("no-change", `${found.room.name} is already ${aType(type)}.`);
     // An office still called "Bedroom 2" reads as a mistake. Names are unique over the whole house.
-    const everyRoom = { ...found.level, rooms: Object.assign({}, ...document.levels.map((l) => l.rooms)) } as Level;
+    const everyRoom = { ...found.level, rooms: Object.assign({}, ...floorsOf(document).map((l) => l.rooms)) } as Level;
     const called = name ?? (type !== found.room.type && isGeneratedRoomName(found.room.name, found.room.type) ? suggestRoomName(everyRoom, roomId, type) : found.room.name);
     const result = runAll(document, [{ type: "updateRoom", roomId, changes: { type, name: called } }], idPrefix);
     if (failed(result)) return result;
@@ -223,7 +263,7 @@ function resized(document: PlanDocument, roomId: Id, command: PlanCommand, size:
     const { code, message } = result as Extract<ToolOutcome, { ok: false }>;
     return code.startsWith("opening-") ? fail(code, `At ${size.toFixed(2)} m there'd be no wall left for a door or window beside the one that moves.`) : fail(code, message);
   }
-  const now = result.document.levels[levelIndex(result.document, was.id)];
+  const now = levelById(result.document, was.id)!;
   if (Object.keys(was.rooms).some((id) => !now.rooms[id]) || Object.keys(now.rooms).length !== Object.keys(was.rooms).length) return fail("too-far", `${size.toFixed(2)} m would take the wall past the rooms next door, swallowing one or leaving a gap.`);
   return result;
 }
@@ -302,15 +342,16 @@ const improveRoom = tool({
     if (isFailure(found)) return found;
     const { level, room } = found;
     const upstairs = levelIndex(document, level.id) > 0;
+    if (isBasement(document, level.id) && (goal === "increase_garden_connection" || goal === "more_natural_light")) return fail("unsupported", "A basement has no outside walls above ground for doors or windows.");
     if (upstairs && goal === "increase_garden_connection") return fail("unsupported", "Rooms upstairs can't open onto the garden.");
-    const result = planRoomChange({ intent: { action: "redesign_room", roomId, goals: [goal] }, source: document.levels.length === 1 ? document : levelView(document, level.id), brief, idPrefix });
+    const result = planRoomChange({ intent: { action: "redesign_room", roomId, goals: [goal] }, source: floorsOf(document).length === 1 ? document : levelView(document, level.id), brief, idPrefix });
     const candidates = result.candidates
-      .map((c) => ({ ...c, document: document.levels.length === 1 ? c.document : spliceLevel(document, level.id, c.document) }))
+      .map((c) => ({ ...c, document: floorsOf(document).length === 1 ? c.document : spliceLevel(document, level.id, c.document) }))
       .filter((c) => validateDocument(c.document).length === 0);
     const best = candidates[0];
     if (!best) {
       const reason = result.issues[0]?.message ?? (result.candidates.length ? "Those changes would run into the stairs or the floors around them." : `I couldn't find a way to do that for ${lower(room.name)}.`);
-      return fail("no-option", reason);
+      return fail("no-option", goal === "make_larger" ? `${reason} ${couldJoin(document, roomId)}` : reason);
     }
     const changedIds = best.changedRoomIds?.length ? best.changedRoomIds : [roomId];
     const after = levelOf(best.document, roomId) ?? level;
@@ -425,7 +466,7 @@ function partitionOff({ document, idPrefix }: ToolContext, { fromRoomId, corner,
     idPrefix,
   );
   if (failed(built)) return built;
-  const nextLevel = built.document.levels[levelIndex(built.document, level.id)];
+  const nextLevel = levelById(built.document, level.id)!;
   const newId = roomAtPoint(nextLevel, { x: cornerX + sx * (a / 2), y: cornerY + sy * (b / 2) });
   // A point in what's left of the room: past the new one the way there's more of it.
   const [pastX, pastY] = [width - a - PARTITION, depth - b - PARTITION];
@@ -434,7 +475,7 @@ function partitionOff({ document, idPrefix }: ToolContext, { fromRoomId, corner,
   const geometry = deriveLevelGeometry(nextLevel);
   const partitions = [...geometry.axes.values()].filter((axis) => axis.wallId.startsWith(`${tag}a`) || axis.wallId.startsWith(`${tag}b`));
   const hostSeed = nextLevel.rooms[hostId]?.seed ?? null;
-  const everyRoom = { ...nextLevel, rooms: Object.assign({}, ...built.document.levels.map((l) => l.rooms)) } as Level;
+  const everyRoom = { ...nextLevel, rooms: Object.assign({}, ...floorsOf(built.document).map((l) => l.rooms)) } as Level;
   const finalName = name ?? suggestRoomName(everyRoom, newId, type);
   // The door goes where it leaves space for what the room is for: a WC with its door in the middle has none for a toilet.
   const typed: Level = { ...nextLevel, rooms: { ...nextLevel.rooms, [newId]: { ...nextLevel.rooms[newId], type } } };
@@ -460,7 +501,7 @@ function partitionOff({ document, idPrefix }: ToolContext, { fromRoomId, corner,
   if (hostId !== fromRoomId) commands.push({ type: "updateRoom", roomId: hostId, changes: { name: room.name, type: room.type }, levelId: level.id });
   const finished = runAll(built.document, commands, idPrefix);
   if (failed(finished)) return finished;
-  const after = finished.document.levels[levelIndex(finished.document, level.id)];
+  const after = levelById(finished.document, level.id)!;
   return {
     ok: true,
     kind: "change",
@@ -473,14 +514,17 @@ function partitionOff({ document, idPrefix }: ToolContext, { fromRoomId, corner,
 
 const addWindow = tool({
   name: "add_window",
-  description: "Add a window to an outside wall of a room, centred in the widest free stretch of that side. Fails if the side isn't an outside wall or has no free stretch. A bathroom, ensuite or WC gets a small, high window; for bigger windows on a side of the house use resize_windows.",
+  description: "Add a window to an outside wall of a room, centred in the widest free stretch of that side. Fails if the side isn't an outside wall or has no free stretch. A bathroom, ensuite or WC gets a small, high window; for bigger windows on a side of the house use resize_windows. glassWall makes it a wall of glass from floor to ceiling, for a living space. With replace it takes the place of the windows and doors standing in its way; a door it displaces is put back at the end of the glass, and the front door and garage doors always stay.",
   input: z.object({
     roomId: roomIdSchema,
     side: sideSchema,
-    widthM: z.number().min(0.4).max(3).optional(),
+    widthM: z.number().min(0.4).max(8).optional().describe("Up to 3, or 8 for a glass wall."),
+    glassWall: z.boolean().optional(),
+    shape: z.enum(WINDOW_SHAPES).optional().describe("An arched or a round window; square when left out."),
+    replace: z.boolean().optional().describe("True to take out the windows and doors in its way, as when the user wants the whole side in glass."),
     bathroomAskedFor: z.boolean().optional().describe("True only when the user asked for a large window in this bathroom by name."),
   }),
-  run({ document, idPrefix }, { roomId, side, widthM, bathroomAskedFor }) {
+  run({ document, idPrefix }, { roomId, side, widthM, glassWall, shape, replace, bathroomAskedFor }) {
     const found = roomOf(document, roomId);
     if (isFailure(found)) return found;
     const { level, room } = found;
@@ -488,16 +532,41 @@ const addWindow = tool({
     if (small && widthM !== undefined && widthM > PRIVATE_WINDOW.max) return fail("private-room", `${room.name} is a ${room.type === "wc" ? "WC" : "bathroom"}, so its windows stay small (up to ${m(PRIVATE_WINDOW.max)} m). Put the large window in a living space, kitchen or bedroom.`);
     const outside = roomWalls(level, roomId).filter((w) => w.side === side && w.external);
     if (!outside.length) return fail("no-outside-wall", `The ${side} side of ${lower(room.name)} isn't an outside wall, so it can't have a window.`);
-    const width = widthM ?? (small ? PRIVATE_WINDOW.width : WINDOW_PRESET.width);
-    const { height, sillHeight } = small ? PRIVATE_WINDOW : WINDOW_PRESET;
-    for (const wall of outside.sort((p, q) => q.to - q.from - (p.to - p.from))) {
-      const spot = placeOpening(level, wall.wallId, wall.from, wall.to, width, null);
-      if (!spot) continue;
-      const result = runAll(document, [{ type: "addOpening", opening: { id: `${idPrefix}win`, wallId: wall.wallId, kind: "window", offset: spot.offset, width, height, sillHeight } }], idPrefix);
-      if (failed(result)) return result;
-      return { ok: true, kind: "change", document: result.document, summary: `Added a ${m(width)} m window to the ${side} wall of ${lower(room.name)}.`, roomIds: [roomId] };
+    if (glassWall && small) return fail("private-room", `${room.name} needs its privacy, so not a wall of glass. Put it in a living space.`);
+    if (!glassWall && widthM !== undefined && widthM > 3) return fail("invalid", "A window is up to 3 m wide; for more, make it a glassWall.");
+    const widest = Math.max(...outside.map((w) => w.to - w.from));
+    // A glass wall fills what it's given, up to its usual width.
+    const width = widthM ?? (small ? PRIVATE_WINDOW.width : glassWall ? Math.min(4.6, Math.max(1.8, Math.floor((widest - 0.4) * 10) / 10)) : shape === "round" ? 0.9 : WINDOW_PRESET.width);
+    const { height, sillHeight } = glassWall ? { height: Math.min(2.3, level.defaultWallHeight - 0.05), sillHeight: 0.02 } : shape === "round" ? { height: width, sillHeight: Math.max(0.3, 2.1 - width) } : small ? PRIVATE_WINDOW : WINDOW_PRESET;
+    const what = glassWall ? "wall of glass" : `${shape ? `${shape} ` : ""}window`;
+    outside.sort((p, q) => q.to - q.from - (p.to - p.from));
+    // As the wall stands first, then without the windows in the way, then with a door moved along too.
+    for (const giving of replace ? (["nothing", "windows", "doors"] as const) : (["nothing"] as const)) {
+      for (const wall of outside) {
+        const place = placeInstead(level, wall, width, giving);
+        if (!place) continue;
+        const { removed, moved, offset } = place;
+        const commands: PlanCommand[] = [
+          ...removed.map((o): PlanCommand => ({ type: "deleteOpening", openingId: o.id })),
+          { type: "addOpening", opening: { id: `${idPrefix}win`, wallId: wall.wallId, kind: "window", offset, width, height, sillHeight, ...(glassWall ? { style: "panes" as const } : {}), ...(shape && !glassWall ? { shape } : {}) } },
+          ...(moved ? [{ type: "addOpening", opening: moved } as PlanCommand] : []),
+        ];
+        const result = runAll(document, commands, idPrefix);
+        if (failed(result)) return result;
+        const windows = removed.filter((o) => o.kind === "window").length;
+        const gave = [...(windows ? [`took out ${windows === 1 ? "the window" : `${windows} windows`} in its way`] : []), ...(moved ? [`moved the ${m(moved.width)} m door to the end of it`] : [])];
+        return { ok: true, kind: "change", document: result.document, summary: `Added a ${m(width)} m ${what} to the ${side} wall of ${lower(room.name)}${gave.length ? `, and ${gave.join(" and ")}` : ""}.`, roomIds: [roomId] };
+      }
     }
-    return fail("no-space", `There's no free stretch on the ${side} wall of ${lower(room.name)} wide enough for a ${m(width)} m window.`);
+    // Say what would go in, so the next try isn't a guess.
+    const fits = (giving: Giving) => Array.from({ length: 77 }, (_, i) => (80 - i) / 10).find((w) => w < width && outside.some((wall) => placeInstead(level, wall, w, giving)));
+    const asIs = fits("nothing");
+    const most = fits("doors");
+    const ways = [
+      ...(asIs ? [`${m(asIs)} m is the widest that fits beside what's there.`] : []),
+      ...(!replace && outside.some((wall) => placeInstead(level, wall, width, "doors")) ? ["With replace it fits, taking the place of the doors and windows in its way."] : most && most !== asIs ? [`${m(most)} m fits with replace, taking the place of the doors and windows in its way.`] : []),
+    ];
+    return fail("no-space", [`There's no free stretch on the ${side} wall of ${lower(room.name)} wide enough for a ${m(width)} m ${what}.`, ...ways].join(" "));
   },
 });
 
@@ -509,13 +578,14 @@ const OPENING_WIDTH = 1.8;
 const addDoor = tool({
   name: "add_door",
   description: "Add a door from a room into a neighbouring room (toRoomId), or out of the house through one of its outside walls (side). Give exactly one of toRoomId or side. Between two rooms, anything wider than a door leaf (about 1 m), or `open`, makes an opening with no door in it, for connecting living spaces; say it's an opening, not a door. There are no double or sliding doors inside.",
-  input: z.object({ roomId: roomIdSchema, toRoomId: roomIdSchema.optional(), side: sideSchema.optional(), widthM: z.number().min(0.6).max(2.4).optional(), open: z.boolean().optional().describe("True for an opening with no door in it, between two rooms.") }),
+  input: z.object({ roomId: roomIdSchema, toRoomId: roomIdSchema.optional(), side: sideSchema.optional(), widthM: z.number().min(0.6).max(4.5).optional().describe("Up to 2.4 between rooms; to the outside, over 1.3 is glass doors, and up to 4.5 for a run of them."), open: z.boolean().optional().describe("True for an opening with no door in it, between two rooms.") }),
   run({ document, idPrefix }, { roomId, toRoomId, side, widthM, open: asked }) {
     if ((toRoomId === undefined) === (side === undefined)) return fail("invalid", "Give exactly one of toRoomId or side.");
     const found = roomOf(document, roomId);
     if (isFailure(found)) return found;
     const { level, room } = found;
     if (side !== undefined && levelIndex(document, level.id) > 0) return fail("upstairs", `${room.name} is upstairs, so a door there would open onto a drop. add_balcony with its roomId makes a balcony with doors onto it.`);
+    if (toRoomId !== undefined && widthM !== undefined && widthM > 2.4) return fail("invalid", "Between two rooms the widest is 2.4 m. merge_rooms makes them one.");
     if (side !== undefined && asked) return fail("invalid", "An opening to the outside needs a door in it.");
     const width = widthM ?? (asked ? OPENING_WIDTH : DOOR_PRESET.width);
     const open = toRoomId !== undefined && (!!asked || width > WIDEST_LEAF);
@@ -585,6 +655,35 @@ function joinedUse(level: Level, a: Room, b: Room): { name: string; type: RoomTy
   return { name: name.slice(0, 80), type };
 }
 
+/** The rooms next to this one that it can really be joined with. */
+function joinable(document: PlanDocument, roomId: Id): Room[] {
+  const level = levelOfRoom(document, roomId);
+  return roomsBeside(level, roomId)
+    .map((id) => level.rooms[id])
+    .filter((r) => r.type !== "hall" && !PRIVATE_ROOMS.has(r.type) && joinRooms(document, level, level.rooms[roomId], r, "try").ok);
+}
+
+const inWords = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names.at(-1)}` : names[0]);
+
+/** What to say after a room couldn't grow: the rooms it could be joined with instead, or that there are none. */
+function couldJoin(document: PlanDocument, roomId: Id): string {
+  const names = joinable(document, roomId).map((r) => lower(r.name));
+  return names.length ? `It could be joined with ${inWords(names)} instead (merge_rooms), and with no other room.` : "It can't be joined with a room beside it either, so don't offer to knock through.";
+}
+
+/** The plan with the wall between two rooms gone. */
+function joinRooms(document: PlanDocument, level: Level, a: Room, b: Room, idPrefix: string): { ok: true; document: PlanDocument; roomId: Id } | Extract<ToolOutcome, { ok: false }> {
+  const no = (code: string, message: string) => ({ ok: false as const, code, message });
+  const sections = sectionBetween(level, a.id, b.id);
+  if (!sections.length) return no("not-adjacent", `${a.name} and ${b.name} aren't separated by an inside wall.`);
+  const result = runAll(document, sections, idPrefix);
+  if (!result.ok || !("document" in result)) return result as Extract<ToolOutcome, { ok: false }>;
+  const after = levelById(result.document, level.id)!;
+  if (Object.keys(after.rooms).length !== Object.keys(level.rooms).length - 1) return no("wall-shared", "Taking that wall out would open up more than those two rooms, as other walls end on it.");
+  const survivor = Object.values(after.rooms).find((r) => r.id === a.id || r.id === b.id);
+  return survivor ? { ok: true, document: result.document, roomId: survivor.id } : no("no-room", "Taking that wall out didn't leave one room.");
+}
+
 const mergeRooms = tool({
   name: "merge_rooms",
   description:
@@ -596,14 +695,10 @@ const mergeRooms = tool({
     const b = roomOf(document, roomB);
     if (isFailure(b)) return b;
     if (a.level.id !== b.level.id || roomA === roomB) return fail("invalid", "Pick two different rooms on the same floor.");
-    const sections = sectionBetween(a.level, roomA, roomB);
-    if (!sections.length) return fail("not-adjacent", `${a.room.name} and ${b.room.name} aren't separated by an inside wall.`);
-    const result = runAll(document, sections, idPrefix);
-    if (failed(result)) return result;
-    const after = result.document.levels[levelIndex(result.document, a.level.id)];
-    if (Object.keys(after.rooms).length !== Object.keys(a.level.rooms).length - 1) return fail("wall-shared", "Taking that wall out would open up more than those two rooms, as other walls end on it.");
-    const survivor = Object.values(after.rooms).find((r) => r.id === roomA || r.id === roomB);
-    if (!survivor) return fail("no-room", "Taking that wall out didn't leave one room.");
+    const result = joinRooms(document, a.level, a.room, b.room, idPrefix);
+    if (!result.ok) return fail(result.code, `${result.message} ${a.room.name}: ${couldJoin(document, roomA).replace(/^It /, "it ")}`);
+    const after = levelById(result.document, a.level.id)!;
+    const survivor = after.rooms[result.roomId];
     const use = joinedUse(a.level, a.room, b.room);
     const joined = runAll(result.document, [{ type: "updateRoom", roomId: survivor.id, changes: use }], `${idPrefix}u`);
     if (failed(joined)) return joined;
@@ -655,20 +750,49 @@ const moveStairsTool = tool({
     const moved = moveStairsToHall(document, idPrefix);
     if (!moved.ok) return fail("does-not-fit", moved.reason);
     const top = moved.document.levels[moved.document.levels.length - 1];
-    return { ok: true, kind: "change", document: moved.document, brief: briefForChange(brief, picksOfHouse(moved.document).picks, { storeys: 2 }), summary: movedStairsText(moved, lower(top.name)), roomIds: moved.relaid ? Object.keys(top.rooms) : [] };
+    return { ok: true, kind: "change", document: moved.document, brief: briefForChange(brief, picksOfHouse(moved.document).picks, { storeys: storeysOf(moved.document) }), summary: movedStairsText(moved, lower(top.name)), roomIds: moved.relaid ? Object.keys(top.rooms) : [] };
+  },
+});
+
+const storeysOf = (document: PlanDocument) => Math.min(3, document.levels.length) as 1 | 2 | 3;
+
+const addBasementTool = tool({
+  name: "add_basement",
+  description:
+    "Dig a basement under the house with stairs down to it from the hall, laid out and furnished with the rooms asked for: an indoor swimming pool, a gym, a cinema, a games room with a bar, a spa, a wine cellar, a library, a playroom. The basement runs on under the garden when the rooms need more floor than the house covers, and spare floor gets another room or two. The rooms above stay, except that one beside the hall may give up a corner for new stairs. Leave `rooms` out for a usual set. A house has one basement; its rooms change with the room tools afterwards. The result says which rooms were made and what changed above: pass both on.",
+  input: z.object({ rooms: z.array(z.enum(BASEMENT_ROOMS)).max(8).optional().describe("Rooms it should have. bathroom is a shower room; storage a plant room.") }),
+  run({ document, brief, idPrefix }, { rooms }) {
+    if (document.basement) return fail("invalid", "The house already has a basement. Change its rooms with the room tools, or take it off with remove_basement and add it again.");
+    const added = addFilledBasement(document, idPrefix, rooms?.length ? { rooms } : {});
+    if (!added.ok) return fail(added.issues[0]?.code ?? "invalid", added.issues.map((issue) => issue.message).join(" "));
+    const missing = added.missing.length ? ` There was no space for ${added.missing.map((r) => lower(BASEMENT_ROOM_NAME[r])).join(", ")}.` : "";
+    return { ok: true, kind: "change", document: added.document, brief: briefForChange(brief, picksOfHouse(added.document).picks, { storeys: storeysOf(added.document), basement: true }), summary: `Added a basement. ${basementText(added)}${missing}`, roomIds: Object.keys(added.document.basement?.rooms ?? {}) };
+  },
+});
+
+const removeBasementTool = tool({
+  name: "remove_basement",
+  description: "Take the basement off the house, with every room in it. Stairs that only led down go too.",
+  input: z.object({}),
+  run({ document, brief, idPrefix }) {
+    if (!document.basement) return fail("not-found", "The house has no basement.");
+    const names = Object.values(document.basement.rooms).filter((r) => r.type !== "hall" && r.type !== "unspecified").map((r) => lower(r.name));
+    const result = runAll(document, [{ type: "removeLevel", levelId: document.basement.id }], idPrefix);
+    if (failed(result)) return result;
+    return { ok: true, kind: "change", document: result.document, brief: briefForChange(brief, picksOfHouse(result.document).picks, { storeys: storeysOf(result.document), basement: false }), summary: `Took out the basement${names.length ? `, with its ${names.join(", ")}` : ""}.`, roomIds: [] };
   },
 });
 
 /** What a floor was given, with the bedroom count when someone asked for one. */
 function floorOutcome(floor: FilledFloor, did: string, brief: HouseBrief, asked?: number): ToolOutcome {
-  const level = floor.document.levels[levelIndex(floor.document, floor.levelId)];
+  const level = levelById(floor.document, floor.levelId)!;
   const name = lower(level.name);
   if (!floor.filled) return { ok: true, kind: "change", document: floor.document, summary: `Added an empty ${name}: there's no space for stairs up to it with rooms round them, so it has no rooms or stairs yet.`, roomIds: [] };
   const bedroomsOf = (l: Level) => Object.values(l.rooms).filter((r) => r.type === "bedroom" || r.type === "primary_bedroom").length;
   const made = bedroomsOf(level);
   const total = floor.document.levels.reduce((sum, l) => sum + bedroomsOf(l), 0);
   const short = asked && made !== asked ? ` ${asked} bedroom${asked === 1 ? " was" : "s were"} asked for on it, but ${made} is what fits its shape.` : "";
-  return { ok: true, kind: "change", document: floor.document, brief: briefForChange(brief, picksOfHouse(floor.document).picks, { storeys: 2 }), summary: `${did} the ${name}: ${filledText(floor)}${short} The house now has ${total} bedroom${total === 1 ? "" : "s"}.`, roomIds: Object.keys(level.rooms) };
+  return { ok: true, kind: "change", document: floor.document, brief: briefForChange(brief, picksOfHouse(floor.document).picks, { storeys: storeysOf(floor.document) }), summary: `${did} the ${name}: ${filledText(floor)}${short} The house now has ${total} bedroom${total === 1 ? "" : "s"}.`, roomIds: Object.keys(level.rooms) };
 }
 
 const reportUnsupported = tool({
@@ -696,6 +820,6 @@ export const builtinTools: AgentTool[] = [
   withKnockOns(swapRooms, { furnitureFrom: tradePlaces }),
   ...[resizeRoom, improveRoom, addRoom, addWindow, addDoor, removeOpening].map((t) => withKnockOns(t)),
   withKnockOns(mergeRooms, { allowLoss: true }),
-  addFloor, fillFloor, moveStairsTool, reportUnsupported];
+  addFloor, fillFloor, addBasementTool, removeBasementTool, moveStairsTool, reportUnsupported];
 
 export type { ToolContext };

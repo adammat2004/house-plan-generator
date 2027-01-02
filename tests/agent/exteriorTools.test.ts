@@ -47,6 +47,26 @@ describe("exterior tools", () => {
     expect(Object.keys(level(gone.document).openings).sort()).toEqual(["door", "w1", "w2"]);
   });
 
+  it("builds an extension of two storeys, and takes one from one storey to two and back", () => {
+    expect(call(house(), "add_extension", { side: "north", roof: "gabled", storeys: 2 })).toMatchObject({ ok: false, message: expect.stringContaining("add_floor") });
+    const tall = apply(house(), { type: "addLevel" });
+    const made = changed(tall, "add_extension", { side: "north", widthM: 5, depthM: 4, roof: "gabled", finish: "stone", storeys: 2 });
+    expect(made.summary).toContain("5.0 × 4.0 m, two-storey extension on the north side");
+    expect(made.summary).toContain("On the first floor:");
+    expect(made.roomIds).toHaveLength(2);
+    const [x] = exteriorSummary(made.document.levels[0], made.document).extensions!;
+    expect(x).toMatchObject({ storeys: 2, widthM: 5 });
+    // It's one extension, told of on the ground floor alone.
+    expect(exteriorSummary(made.document.levels[1], made.document).extensions ?? []).toEqual([]);
+    const clad = changed(made.document, "update_extension", { extensionId: x.id, finish: "timber" });
+    for (const l of clad.document.levels) expect(Object.values(l.walls).filter((w) => w.finish === "timber")).toHaveLength(3);
+    const low = changed(clad.document, "update_extension", { extensionId: x.id, storeys: 1 });
+    expect(low.document.levels[1].extensions).toBeUndefined();
+    const again = changed(low.document, "update_extension", { extensionId: x.id, storeys: 2, widthM: 4 });
+    expect(again.summary).toContain("4.0 × 4.0 m, two-storey");
+    expect(changed(again.document, "remove_extension", { extensionId: x.id }).document.levels.every((l) => !l.extensions)).toBe(true);
+  });
+
   it("gives a wing its own roof and takes it back", () => {
     const doc = newOutlineHouse(OUTLINES.L);
     const [wing] = exteriorSummary(level(doc)).wings!;
@@ -89,10 +109,16 @@ describe("exterior tools", () => {
     const [p] = Object.values(level(porch.document).elements ?? {});
     expect(p).toMatchObject({ kind: "porch", wallId: envelope(house()).sides.south });
     expect(p.offset + p.width / 2).toBeCloseTo(7.5, 6);
-    expect(porch.summary).toMatch(/over the door/);
+    expect(porch.summary).toMatch(/, centred over the door\./);
     const chimney = changed(porch.document, "add_chimney", { side: "south" });
     const c = Object.values(level(chimney.document).elements ?? {}).find((e) => e.kind === "chimney")!;
     for (const [a, b] of [[2, 3.2], [7, 8], [p.offset, p.offset + p.width]]) expect(c.offset >= b - 1e-6 || c.offset + c.width <= a + 1e-6).toBe(true);
+  });
+
+  it("says so when a door near the corner keeps a portico from being centred on it", () => {
+    const doc = house();
+    const cornered = apply(doc, { type: "updateOpening", openingId: Object.values(level(doc).openings).find((o) => o.kind === "door")!.id, changes: { offset: 0.6 } });
+    expect(changed(cornered, "add_porch", { style: "portico" }).summary).toMatch(/over the door but not centred on it: the door is [\d.]+ m to one side/);
   });
 
   it("spaces dormers along the top floor and removes them by id", () => {

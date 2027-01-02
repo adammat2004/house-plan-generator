@@ -10,17 +10,18 @@ import { startCovers } from "../state/covers";
 import { browserLibrary } from "@/persistence/browserLibrary";
 import { readProjectFile } from "@/persistence/jsonFile";
 import { loadPreviousRevision, loadStartupProject, type PlanStorage } from "@/persistence/planStorage";
-import { assistant, design, editor, editorStores, renders, useProjectState, useSessionState } from "../state/editor";
+import { assistant, design, editor, editorStores, interiorJobs, renders, useProjectState, useSessionState } from "../state/editor";
 import { PHOTO_ONLY_REQUEST, takeStartMessage } from "../state/startMessage";
 import { saveStatusStore, setSaveStatus } from "../state/saveStatus";
 import { stepAvailable } from "../state/steps";
-import { DEFAULT_VIEW3D, in3d, inRefine, projectAutosaveSource, projectDocument } from "../state/stores";
+import { DEFAULT_VIEW3D, in3d, inRefine, insideOf, projectAutosaveSource, projectDocument } from "../state/stores";
 import { toolController } from "../tools/instance";
 import { worldToScreen } from "../viewport/viewport";
 import { roomBounds } from "@/domain/design/analysis";
 import { CreateHouseDialog, type CreateHouseValues } from "./CreateHouseDialog";
 import { OutlineConfirmDialog } from "./OutlineConfirmDialog";
 import { FurnishInStyleDialog } from "./furniture/FurnishInStyleDialog";
+import { DesignInsideDialog } from "./workspace/DesignInsideDialog";
 import { AiDesignerPanel } from "./designer/AiDesignerPanel";
 import { FurnishRenderButton, RenderPanel } from "./designer/RenderPanel";
 import { BriefPanel } from "./designer/BriefPanel";
@@ -45,14 +46,15 @@ import { BackupReminder } from "./shell/BackupReminder";
 import { NoticeToast, StatusHint } from "./shell/StatusHint";
 import { ToolOptions } from "./shell/ToolOptions";
 import { usePhoneLayout, useReadOnlySync } from "./shell/phone";
-import { ChatColumn } from "./workspace/ChatColumn";
+import { ChatColumn, OutsideAsk } from "./workspace/ChatColumn";
 import { ExteriorPanel } from "./workspace/ExteriorPanel";
 import { InteriorPanel } from "./workspace/InteriorPanel";
+import { RoomDressing } from "./workspace/RoomDressing";
 import { ReadOnlyNote } from "./shell/ReadOnlyNote";
 import { generateFromRooms, goToStep, modeAvailable, openMode, selectTool } from "./shell/tools";
 import { PlanBar, TopBar } from "./shell/TopBar";
 import { useKeyboardShortcuts } from "./useKeyboardShortcuts";
-import { furnitureStats3d, handleOnScreen, lookFrom3d, partOnScreen, wallPointOnScreen, whenFurnitureReady } from "../rendering/three/registry";
+import { furnitureStats3d, handleOnScreen, insideOnScreen, lookFrom3d, partOnScreen, wallPointOnScreen, whenFurnitureReady } from "../rendering/three/registry";
 import { planSpriteCount } from "../rendering/konva/stageRegistry";
 
 const PlanCanvas = dynamic(() => import("./PlanCanvas"), {
@@ -82,6 +84,8 @@ declare global {
       wallPointOnScreen: (wallId: string, along: number, height: number) => { x: number; y: number } | null;
       /** Where a handle of the extension picked in the 3D view is on the page; null when none is. */
       handleOnScreen: (grip: Parameters<typeof handleOnScreen>[0]) => { x: number; y: number } | null;
+      /** Where a click in the room stood in would land on a piece, a door to another room, the walls or the floor; null when it isn't in view. */
+      insideOnScreen: (thing: Parameters<typeof insideOnScreen>[0]) => { x: number; y: number } | null;
       /** Aims the 3D camera from `eye` at `at` (plan metres, z up); false with no 3D view. */
       lookFrom3d: (eye: { x: number; y: number; z: number }, at: { x: number; y: number; z: number }) => boolean;
     };
@@ -95,7 +99,7 @@ type Phase = { kind: "loading" } | { kind: "ready" } | { kind: "unavailable"; me
 interface EditorAppProps {
   /** The library project to open; edits autosave back to it. */
   projectId: string | null;
-  /** "draw" starts with the wall tool, for projects begun from scratch; "refine" opens the active plan. */
+  /** "refine" opens the active plan. */
   start?: string | null;
 }
 
@@ -106,7 +110,7 @@ interface EditorAppProps {
 async function sendStartMessage(projectId: string) {
   const message = takeStartMessage(projectId);
   if (!message) return;
-  editorStores.session.setState({ chatFolded: false });
+  editorStores.session.setState({ chatFolded: false, outsideChat: true });
   const { matchedPhoto } = message;
   if (matchedPhoto) {
     const reply = `${matchedPhoto.summary} I've built your house to match it.${matchedPhoto.skipped.length ? " A few things in the photo aren't something I can make yet; they're listed below." : ""}`.trim();
@@ -122,7 +126,7 @@ async function sendStartMessage(projectId: string) {
   }
   const available = assistant.store.getState().available === "yes" || (await assistant.checkAvailable());
   if (!available) {
-    editor.notify("info", note ?? "The AI assistant isn't set up here, so what you typed wasn't sent. Change the outside from the panel on the right.");
+    editor.notify("info", note ?? "The AI assistant isn't set up here, so what you typed wasn't sent. Change the outside from the bar at the bottom.");
     return;
   }
   await askWithPhoto(message.text, matchedPhoto ? undefined : message.photo);
@@ -141,6 +145,7 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
   const refining = useSessionState(inRefine);
   const simple = useRefineMode() === "simple" && refining;
   const showing3d = useSessionState(in3d);
+  const inRoom = useSessionState((s) => insideOf(s) !== null);
   const split = useSessionState((s) => s.view3d.split);
   const readOnly = useSessionState((s) => s.readOnly);
   const mode = useSessionState((s) => s.mode);
@@ -164,7 +169,7 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
     let cancelled = false;
     let stop: (() => void) | null = null;
     // The editor stores outlive this component (client-side navigation), so reset the session first.
-    editorStores.session.setState({ ready: false, createDialogOpen: false, selection: null, hover: null, tool: "select", mode: "plan", workspace: "design", designView: "plan", view: "plan", viewChosen: false, show3d: false, variations: null, view3d: DEFAULT_VIEW3D });
+    editorStores.session.setState({ ready: false, createDialogOpen: false, designInside: null, outsideChat: false, selection: null, hover: null, tool: "select", mode: "plan", workspace: "design", designView: "plan", view: "plan", viewChosen: false, show3d: false, variations: null, view3d: DEFAULT_VIEW3D });
     saveStatusStore.setState({ status: { state: "idle" }, previousAvailable: false });
     if (!projectId) return;
     const store = browserLibrary().storage(projectId);
@@ -188,8 +193,7 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
       const hasLayouts = result.project.plans.some((p) => p.origin.kind === "generated");
       // A drawn house, or a layout sent from another device, opens in Refine on the 2D plan.
       editor.setView("plan");
-      if (start === "draw") selectTool("wall");
-      else if (start === "map") editor.setWorkspace("site");
+      if (start === "map") editor.setWorkspace("site");
       else if (start === "rooms" || start === "requirements" || start === "generate") editor.setWorkspace("brief");
       else if (start === "review" && stepAvailable(editorStores.project.getState(), "review")) editor.setWorkspace("review");
       else if (start === "concepts" || start === "explore" || (!start && roomsFirst && hasLayouts)) {
@@ -202,6 +206,8 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
       // The start choice applies once: a reload opens the project as it now is.
       if (start) window.history.replaceState(window.history.state, "", `/editor?project=${encodeURIComponent(projectId)}`);
       editorStores.session.setState({ ready: true });
+      // Rooms still to be designed from last time.
+      interiorJobs.open(projectId);
       setPhase({ kind: "ready" });
       // Arriving from a described home: make its layouts straight away.
       if (start === "generate" && roomsFirst && !hasLayouts) void generateFromRooms();
@@ -213,7 +219,7 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
       const stopSaving = startAutosave(projectAutosaveSource(editorStores), store, setSaveStatus);
       const stopCovers = startCovers(editorStores, {
         // three.js loads only when a cover is drawn.
-        still: async (plan, appearance) => (await import("../rendering/three/stills")).renderStillBlob(plan, { kind: "exterior" }, { width: 640, height: 400, appearance, quality: 0.8 }),
+        still: async (plan, appearance) => (await import("../rendering/three/stills")).renderStillBlob(plan, { kind: "exterior" }, { width: 640, height: 400, appearance, quality: 0.8, dusk: true }),
         put: (record) => browserLibrary().renders.put(record),
         now: () => new Date().toISOString(),
       });
@@ -247,6 +253,7 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
       partOnScreen,
       wallPointOnScreen,
       handleOnScreen,
+      insideOnScreen,
       lookFrom3d,
       roomCentre: (roomId) => {
         const b = roomBounds(editor.activeLevel(), roomId);
@@ -394,7 +401,7 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
             {!showing3d && mode === "plan" && <RefineModeToggle />}
             {mode === "interior" && <FurnishRenderButton />}
             {phone && <AiDesignerPanel />}
-            {simple ? <SimpleRefine /> : <InspectorCard roomFocusKey={roomFocusKey} />}
+            {inRoom ? <RoomDressing /> : simple ? <SimpleRefine /> : <InspectorCard roomFocusKey={roomFocusKey} />}
             <InteriorPanel />
           </div>
         )}
@@ -414,10 +421,11 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
       </main>
       <BackupReminder />
       </div>
-      {mode === "exterior" && refining && <ExteriorPanel />}
+      {mode === "exterior" && refining && <ExteriorPanel ask={<OutsideAsk />} />}
       </div>
       {ready && <OutlineConfirmDialog />}
       {ready && <FurnishInStyleDialog />}
+      {ready && <DesignInsideDialog />}
       {ready && dialogOpen && (
         <CreateHouseDialog
           mode="replace"

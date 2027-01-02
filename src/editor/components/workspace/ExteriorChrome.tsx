@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ELEMENT_LIMITS } from "@/domain/exterior/catalog";
 import { Button } from "@/components/ui/controls";
 import { RedoIcon, SunIcon, UndoIcon } from "@/components/ui/icons";
@@ -12,7 +12,7 @@ import type { CameraMode } from "../../state/stores";
 import { aim, set3d } from "../present/actions";
 import { setDrawing, setSketch, useDrawing, useSketch } from "./drawOnHouse";
 import { commitPart } from "./outsideParts";
-import { ADD_NAME, fixAndPlace, isGardenKind, placeForMe, stopPlacing, usePlacing } from "./placing";
+import { ADD_NAME, fixAndPlace, isGardenKind, isPlural, placeForMe, stopPlacing, usePlacing } from "./placing";
 
 const VIEWS: ReadonlyArray<{ id: CameraMode; label: string }> = [
   { id: "front", label: "Front" },
@@ -20,35 +20,52 @@ const VIEWS: ReadonlyArray<{ id: CameraMode; label: string }> = [
   { id: "aerial", label: "Above" },
 ];
 
-/** Under the house in Outside: walk round it, look from the front, back or above, and see it by day or in the evening. */
+/** Beside the house in Outside: look from the front, back or above, walk round it, and see it by day or in the evening. */
 export function OutsideViews() {
   const evening = useSessionState((s) => s.view3d.lighting === "evening");
   return (
-    <div className="outside-views floating" data-chrome="bottom" role="toolbar" aria-label="View">
-      <button type="button" className="icon-btn" aria-label="Turn left" data-tooltip="Turn left" data-tooltip-side="top" onClick={() => turn3d(-1)} data-testid="outside-turn-left">
-        <UndoIcon width={18} height={18} />
-      </button>
+    <div className="outside-views floating" data-chrome="right" role="toolbar" aria-label="View">
       {VIEWS.map((v) => (
         <button key={v.id} type="button" onClick={() => aim(v.id)} data-testid={`exterior-view-${v.id}`}>
           {v.label}
         </button>
       ))}
-      <button type="button" className="icon-btn" aria-label="Turn right" data-tooltip="Turn right" data-tooltip-side="top" onClick={() => turn3d(1)} data-testid="outside-turn-right">
-        <RedoIcon width={18} height={18} />
-      </button>
-      <span className="dock-divider" aria-hidden />
-      <button type="button" className={`icon-btn${evening ? " is-active" : ""}`} aria-pressed={evening} aria-label="Evening light" data-tooltip="Evening light" data-tooltip-side="top" onClick={() => set3d({ lighting: evening ? "midday" : "evening" })} data-testid="exterior-evening">
-        <SunIcon width={18} height={18} />
+      <div className="view-turns">
+        <button type="button" className="icon-btn" aria-label="Turn left" data-tooltip="Turn left" data-tooltip-side="left" onClick={() => turn3d(-1)} data-testid="outside-turn-left">
+          <UndoIcon width={18} height={18} />
+        </button>
+        <button type="button" className="icon-btn" aria-label="Turn right" data-tooltip="Turn right" data-tooltip-side="left" onClick={() => turn3d(1)} data-testid="outside-turn-right">
+          <RedoIcon width={18} height={18} />
+        </button>
+      </div>
+      <button type="button" className={evening ? undefined : "is-active"} aria-pressed={!evening} onClick={() => set3d({ lighting: evening ? "midday" : "evening" })} data-testid="exterior-day">
+        <SunIcon width={16} height={16} /> Day
       </button>
     </div>
   );
 }
 
-/** Over the house while something is being put on it: what to do next, why it won't go there, and the way out. */
-export function PlacingNote() {
+/** What the big words over the house say, and the ways on from there. */
+function Prompt({ title, children, problem, actions, testId = "placing-note" }: { title: string; children: ReactNode; problem?: boolean; actions?: ReactNode; testId?: string }) {
+  return (
+    <div className={`outside-prompt${problem ? " is-problem" : ""}`} role="status" data-testid={testId}>
+      <h2>{title}</h2>
+      <p>{children}</p>
+      {actions && <div className="button-row">{actions}</div>}
+    </div>
+  );
+}
+
+/**
+ * Over the house, in large type: what to do next. While something is being
+ * put on it, that's where to click, why it won't go there, and the way out;
+ * with nothing in hand or picked, where to begin.
+ */
+export function OutsidePrompt() {
   const { placing, problem, blocked } = usePlacing();
   const drawing = useDrawing();
   const sketch = useSketch();
+  const idle = useSessionState((s) => !s.readOnly && !s.selection);
   // Leaving Outside puts down whatever was in hand.
   useEffect(
     () => () => {
@@ -59,44 +76,68 @@ export function PlacingNote() {
   );
   if (blocked) {
     return (
-      <div className="placing-note floating" data-chrome="top" role="status" data-testid="placing-note">
-        <p>{blocked.why}</p>
-        {blocked.fix && (
-          <Button variant="primary" onClick={fixAndPlace} data-testid="placing-fix">
-            {blocked.fix.label}
-          </Button>
-        )}
-        <Button onClick={stopPlacing} data-testid="placing-cancel">
-          {blocked.fix ? "Not now" : "Close"}
-        </Button>
-      </div>
+      <Prompt
+        title="That needs something first"
+        actions={
+          <>
+            {blocked.fix && (
+              <Button variant="primary" onClick={fixAndPlace} data-testid="placing-fix">
+                {blocked.fix.label}
+              </Button>
+            )}
+            <Button onClick={stopPlacing} data-testid="placing-cancel">
+              {blocked.fix ? "Not now" : "Close"}
+            </Button>
+          </>
+        }
+      >
+        {blocked.why}
+      </Prompt>
     );
   }
   if (placing) {
     const name = ADD_NAME[placing];
+    const garden = isGardenKind(placing);
     return (
-      <div className={`placing-note floating${problem ? " is-problem" : ""}`} data-chrome="top" role="status" data-testid="placing-note">
-        <p>{problem ?? (isGardenKind(placing) ? `Click in the garden to put the ${name} there.` : `Click a green wall to put the ${name} there.`)}</p>
-        <Button onClick={placeForMe} data-testid="place-for-me">
-          Choose a spot for me
-        </Button>
-        <Button variant="ghost" onClick={stopPlacing} data-testid="placing-cancel">
-          Cancel
-        </Button>
-      </div>
+      <Prompt
+        title={garden ? "Click in the garden" : placing === "solar" || placing === "rooflight" || placing === "dormer" ? "Click the roof" : "Click the glowing wall"}
+        problem={!!problem}
+        actions={
+          <>
+            <Button onClick={placeForMe} data-testid="place-for-me">
+              Choose a spot for me
+            </Button>
+            <Button variant="ghost" onClick={stopPlacing} data-testid="placing-cancel">
+              Cancel
+            </Button>
+          </>
+        }
+      >
+        {problem ?? `Your ${name} ${isPlural(placing) ? "go" : "goes"} where you click. You can move ${isPlural(placing) ? "them" : "it"} afterwards.`}
+      </Prompt>
     );
   }
-  if (drawing && !sketch) {
+  if (sketch) return null;
+  if (drawing) {
     return (
-      <div className="placing-note floating" data-chrome="top" role="status" data-testid="placing-note">
-        <p>Drag a box on a wall, then choose what goes in it.</p>
-        <Button variant="ghost" onClick={() => setDrawing(false)} data-testid="placing-cancel">
-          Cancel
-        </Button>
-      </div>
+      <Prompt
+        title="Draw a box on a wall"
+        actions={
+          <Button variant="ghost" onClick={() => setDrawing(false)} data-testid="placing-cancel">
+            Cancel
+          </Button>
+        }
+      >
+        Then choose what goes in it, or ask for it.
+      </Prompt>
     );
   }
-  return null;
+  if (!idle) return null;
+  return (
+    <Prompt title="What shall we add?" testId="outside-hint">
+      Pick something below, then click where you want it. To change something, click it on the house.
+    </Prompt>
+  );
 }
 
 const metres = (v: number) => `${v.toFixed(1)} m`;

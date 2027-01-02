@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { designById } from "../furniture/designs";
 import { COLOURED_PART, FURNITURE_CATALOG, hasWorktop } from "../furniture/catalog";
 import { furnitureInRoom } from "../furniture/layout";
 import { FURNITURE_COLOUR_SWATCH, takesFloorTone, WORKTOP_SWATCH } from "../interior/furnitureColours";
@@ -111,7 +112,7 @@ export function insideSummary(level: Level, roomId: string) {
   const room = level.rooms[roomId];
   const pieces = new Map<string, number>();
   for (const f of furnitureInRoom(level, roomId)) {
-    const text = `${f.kind}${f.colour ? `, ${f.colour}` : ""}${f.top ? `, ${f.top} top` : ""}`;
+    const text = `${f.kind}${f.design ? ` (${designById(f.design)?.label ?? f.design})` : ""}${f.colour ? `, ${f.colour}` : ""}${f.top ? `, ${f.top} top` : ""}`;
     pieces.set(text, (pieces.get(text) ?? 0) + 1);
   }
   const inside = {

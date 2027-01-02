@@ -1,6 +1,7 @@
 "use client";
 
 import type { AgentPhoto } from "@/domain/agent/request";
+import { restyleHouse } from "@/domain/agent/houseStyle";
 import { matchPhoto, photoReadingSchema, type PhotoReading } from "@/domain/agent/photoMatch";
 import { briefFromWords } from "@/domain/brief/fromWords";
 import { freeName, houseName } from "@/domain/brief/houseName";
@@ -112,7 +113,7 @@ export function homeProject(start: Pick<HomeStart, "preset"> & { name?: string }
     ...(reading?.storeys && reading.storeys >= 1 ? { storeys: (reading.storeys === 1 ? 1 : 2) as 1 | 2 } : {}),
     ...(reading?.shape ? { houseShape: reading.shape } : {}),
   };
-  const name = start.name ?? (start.preset ? (/house$/i.test(EXTERIOR_PRESETS[start.preset].label) ? EXTERIOR_PRESETS[start.preset].label : `${EXTERIOR_PRESETS[start.preset].label} house`) : DRAFT_NAME);
+  const name = start.name ?? (start.preset ? (/(house|villa|ch[aâ]teau|mansion|manor|chalet|lodge|barn|cottage|farmhouse)$/i.test(EXTERIOR_PRESETS[start.preset].label) ? EXTERIOR_PRESETS[start.preset].label : `${EXTERIOR_PRESETS[start.preset].label} house`) : DRAFT_NAME);
   const planFor = (b: HouseBrief, options: Parameters<typeof projectFromRooms>[1]) => (reading ? photoLayouts(b, options, reading) : projectFromRooms(b, options));
   let made = planFor(sized, { ...ids, name, count: LAYOUTS });
   // The rooms may not go in the photo's outline: a house in another shape beats none.
@@ -120,7 +121,11 @@ export function homeProject(start: Pick<HomeStart, "preset"> & { name?: string }
   if (reshaped) made = planFor({ ...sized, houseShape: brief.houseShape }, { ...ids, name, count: LAYOUTS });
   if (!made.ok) throw new Error(made.message);
   const appearance = start.preset ? applyExteriorPreset(NEW_PROJECT_APPEARANCE, start.preset) : NEW_PROJECT_APPEARANCE;
-  if (!reading) return { project: { ...made.project, plans: made.project.plans.map((p) => ({ ...p, document: matchGarageRoofs(p.document, appearance.roofForm) })), appearance } };
+  if (!reading) {
+    // Every layout gets what the style builds (a portico, a balcony), so picking another keeps it.
+    const styled = (document: PlanDocument, i: number) => (start.preset ? restyleHouse(document, NEW_PROJECT_APPEARANCE, start.preset, `${ids.idPrefix}style${i}-`).document : document);
+    return { project: { ...made.project, plans: made.project.plans.map((p, i) => ({ ...p, document: styled(matchGarageRoofs(p.document, appearance.roofForm), i) })), appearance } };
+  }
   const floors = Math.min(reading.storeys ?? 0, LIMITS.maxLevels);
   // Every layout wears the photo's outside, so picking another keeps the look.
   const matches = made.project.plans.map((plan, i) => matchPhoto(raiseTo(plan.document, floors, `${ids.idPrefix}floor${i}-`), appearance, reading, `${ids.idPrefix}photo${i}-`));

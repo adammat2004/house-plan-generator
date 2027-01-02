@@ -66,14 +66,14 @@ The app has no accounts, so anyone who can reach a deployed copy can spend from 
   - `2` or more: for example a CDN in front of the host's own proxy.
   - `0`: a proxy that sets `x-real-ip` instead, such as nginx with `proxy_set_header X-Real-IP $remote_addr`.
   - Without a proxy the app can't tell visitors apart reliably, so put one in front.
-- **Optionally cap each day.** `CLAUDE_DAILY_LIMIT` and `GEMINI_DAILY_LIMIT` cap the AI requests and photos answered per day (UTC). Only successful calls count. Each instance keeps its own count, so on a host that runs several, the caps slow spending down but don't bound it.
+- **Optionally cap each day.** `CLAUDE_DAILY_LIMIT` and `GEMINI_DAILY_LIMIT` cap the AI requests and photos answered per day (UTC), counted separately by each AI route; a room designed in the background is one request. Only successful calls count. Each instance keeps its own count, so on a host that runs several, the caps slow spending down but don't bound it.
 - **Allow long requests.** The routes declare `maxDuration`: 30 seconds for Claude, 60 for photos. Hosts with a shorter limit end them early.
 
 ## Using the editor
 
 The plan fills the window. All controls float above it:
 
-- **Top bar:** project name and menu (house dimensions, new house, open or save a file, restore autosave), save status, the four places Layout / Outside / Inside / Finish, undo and redo, Versions, and **Next** (on to the next place). See ADR 0033.
+- **Top bar:** project name and menu (house dimensions, new house, open or save a file, restore autosave), save status, the four places Layout / Outside / Inside / Finish, undo and redo, Versions, and **Next** (on to the next place). See ADR 0033, and ADR 0034 for the Dusk look.
 - **Left:** the toolbar, with the active tool's options beside it.
 - **Right:** the inspector, which appears only when something is selected.
 - **Bottom right:** view controls.
@@ -92,6 +92,7 @@ Workspaces:
 
 - **Structure (1)** edits the shell: walls, doors and windows.
 - **Rooms (2)** picks the rooms (see *Start from rooms* below).
+- **Stepping inside a room:** in Inside's 3D view, click a room to stand in it (or double click it on the plan). Drag to look around; change its style, paint, floor and furniture from the panel, or click a wall, the floor or a piece. Click a door to go through it, and Esc to step back out. See ADR 0046.
 - **Design (3)** works with whole rooms and their furniture. Clicks select rooms or furniture, and rooms are tinted by type. Inside walls, doors and windows can be dragged here too; the outline stays in Structure. A selected room offers *Redesign this room* and suggestions such as *Add storage*, *Add kitchen island* or *Add an ensuite*. These come back as options to apply.
 - **3D (4)** shows the house, with its furniture, in 3D.
 
@@ -142,8 +143,11 @@ Furniture:
   - **⌘D** duplicates it.
   - **Delete** removes it.
   - The inspector sets its exact width, depth and height, and shows the gaps to the walls around it.
+- Each piece comes in several designs. It follows its room's style until you pick one, under the catalog or in the piece's own card. Rugs lie under furniture, lamps and vases stand on it and move with it, and pictures, mirrors and lights hang on walls or from the ceiling.
 - Furniture never blocks an edit. A piece that ends up in a wall, a door swing or another piece is outlined in red, and the inspector says why.
 - Structure shows furniture faded. In 3D it can be hidden with **Show furniture**.
+
+- With an Anthropic API key, **Design the inside with AI** (in Inside, or by asking the chat to design the inside) does every room, or the ones you name, in the background. You carry on with the house meanwhile; the top bar shows how far it's got and can stop it or put a room back. It's one paid request a room. See ADR 0045.
 
 Plan sense:
 
@@ -164,7 +168,10 @@ Floors and stairs:
 - The **Stairs** tool (S) places a straight, L or U flight that snaps to a wall; Shift+R turns it. The inspector sets its shape, width and going, and says how many steps of what height it needs. Walls can't cross stairs, and furniture keeps off them.
 - The house card's **Floors** section names the floor on show and sets its ceiling height and floor thickness; the floors above move with them.
 - In 3D, **Floors** in the Show tab shows the ground floor, the floors up to the first, or all of them.
-- On the **Rooms** step, **Two storeys** generates houses with living spaces and a WC downstairs and the bedrooms upstairs, joined by a straight flight from the hall to the landing. Typing "a two-storey house" sets it. A two-storey house can be any shape: in an L, T or U the floor above covers the main part with the wings single-storey, or the whole house (ADR 0011). Three-storey houses aren't generated yet (ADR 0010).
+- On the **Rooms** step, **Two storeys** generates houses with living spaces and a WC downstairs and the bedrooms upstairs, joined by a straight flight from the hall to the landing. Typing "a two-storey house" sets it. A two-storey house can be any shape: in an L, T or U the floor above covers the main part with the wings single-storey, or the whole house (ADR 0011). **3** plans three.
+- **Mansions**: the Mansion starting point, or a long list of rooms, is planned by its own planner: a grand open-plan kitchen and living space along the garden, an entrance hall with one flight up through every floor, and bedrooms with their own ensuite and dressing room (ADR 0040). They can be rectangles, Ls, Ts or Us, or fill an outline you draw, slanted walls included, with a hall down each wing (ADR 0042). In a drawn outline rooms are added or left out to suit its size, and the notes say which.
+- **Basement** on the Rooms step, **Add basement** on the floor card, or asking the chat, digs one with stairs down from the hall. It can hold a swimming pool, gym, cinema, games room, spa, wine cellar, library or playroom, and may run on under the garden. A house has one basement.
+- In 3D, **Floors** shows the basement by itself, and **Go inside** stands you beside the pool.
 
 Variations:
 
@@ -244,6 +251,7 @@ tests/
 docs/adr/0001-plan-document-and-geometry.md  Units, references, topology, derived data
 docs/adr/0002-project-variants-and-design-intent.md  Rooms, brief, variants, intent → planner
 docs/adr/0003-furniture.md                 Furniture schema, commands, layouts, snapping
+docs/adr/0038-furniture-designs.md         Furniture designs by style, and pieces off the floor
 docs/adr/0004-claude-request-reader.md     Claude reading requests and brief notes into intent
 docs/adr/0005-rooms-first-and-photo-renders.md  Houses sized from rooms; 3D stills; Gemini photo renders
 docs/adr/0006-rooms-step.md                The Rooms step
@@ -252,6 +260,8 @@ docs/adr/0008-zone-layouts-and-plan-sense.md  Room rules, plan sense, the access
 docs/adr/0009-pins-and-regenerate-selection.md  Pins, laying rooms out again, editing in Design, swaps
 docs/adr/0010-floors-and-stairs.md         Floors, stairs, two-storey 3D and two-storey generation
 docs/adr/0011-shaped-two-storey-houses.md  Two-storey houses of any shape: a stacked core with wings
+docs/adr/0040-basements-and-mansions.md    Basements, dream-home rooms, three floors and mansion-sized layouts
+docs/adr/0044-fast-3d-for-big-houses.md    How the 3D view keeps up with mansions and big plots
 ```
 
 Domain code must not import React, Konva, browser APIs or editor state. ESLint enforces this.

@@ -1,9 +1,10 @@
 import { describeEntity } from "@/domain/commands/describe";
-import { GARAGE_WALLS, GROUND_LIMITS } from "@/domain/exterior/catalog";
-import { groundOver, groundRect, groundsOf, placeGround, plotRound, sideOfGround } from "@/domain/exterior/grounds";
+import { GARAGE_WALLS, GARDEN_ROOM_WALLS, GARDEN_WALL_HEIGHT, GATE_HEIGHT, GROUND_LAYER, GROUND_LIMITS, POOL_SURROUND, SHELTER_HEIGHT } from "@/domain/exterior/catalog";
+import { rearSideOf } from "@/domain/exterior/facing";
+import { facingOn, groundOver, groundRect, groundsOf, placeGround, plotRound, sideOfGround } from "@/domain/exterior/grounds";
 import { analyzeEnvelope, type EnvelopeSide } from "@/domain/geometry/envelope";
 import { roundToPrecision } from "@/domain/geometry/numeric";
-import { SIDE_NORMAL } from "@/domain/geometry/outline";
+import { OPPOSITE_SIDE, SIDE_NORMAL } from "@/domain/geometry/outline";
 import { overlapArea, rectToPolygon } from "@/domain/geometry/polygons";
 import type { Rect } from "@/domain/geometry/vector";
 import type { Ground, GroundKind, Level, NewGround, Point2 } from "@/domain/plan/types";
@@ -11,7 +12,7 @@ import type { Site } from "@/domain/project/site";
 import { SNAP, STEP } from "./elementPlacement";
 import type { Grip, Handled, Travel } from "./extensionDrag";
 
-/** What dragging a patio, driveway or detached garage, or one of its handles, does to its place and size, in plan metres. */
+/** What dragging something in the garden, or one of its handles, does to its place and size, in plan metres. */
 
 type Placed = Pick<Ground, "position" | "facing" | "width" | "depth">;
 
@@ -20,9 +21,33 @@ const FAR = 25;
 /** Room the handles of something flat on the ground stand up in, m. */
 const LOW = 0.06;
 
+/** How tall one stands, near enough for its handles and the block that shows where a new one would go. */
+export function groundHeight(g: Pick<Ground, "kind" | "width"> & { style?: string }): number {
+  switch (g.kind) {
+    case "garage":
+      return GARAGE_WALLS;
+    case "garden_room":
+      return GARDEN_ROOM_WALLS;
+    case "carport":
+    case "pergola":
+      return SHELTER_HEIGHT;
+    case "garden_wall":
+      return GARDEN_WALL_HEIGHT[(g.style ?? "brick") as keyof typeof GARDEN_WALL_HEIGHT];
+    case "gates":
+      return GATE_HEIGHT;
+    case "hot_tub":
+    case "outdoor_kitchen":
+      return 0.9;
+    case "tree":
+      return g.width;
+    default:
+      return LOW;
+  }
+}
+
 /** One as the handles see it. */
 export function handledGround(level: Level, g: Ground): Handled {
-  return { kind: "ground", id: g.id, noun: describeEntity(level, g.id).toLowerCase(), facing: g.facing, rect: groundRect(g), width: g.width, depth: g.depth, height: g.kind === "garage" ? GARAGE_WALLS : LOW };
+  return { kind: "ground", id: g.id, noun: describeEntity(level, g.id).toLowerCase(), facing: g.facing, rect: groundRect(g), width: g.width, depth: g.depth, height: groundHeight(g) };
 }
 
 /** Lines along each axis an edge settles on: the house's faces, the street, and the edges of what else is in the garden. */
@@ -37,7 +62,7 @@ function edgeLines(level: Level, g: Pick<Ground, "kind"> & { id?: string }, site
     lines.y.push(r.minY, r.maxY);
   }
   const round = plotRound({ ...level, grounds: undefined }, site);
-  if (round && g.kind === "driveway") {
+  if (round && (g.kind === "driveway" || GROUND_LAYER[g.kind] === "edge")) {
     lines.x.push(round.plot.minX, round.plot.maxX);
     lines.y.push(round.plot.minY, round.plot.maxY);
   }
@@ -137,7 +162,7 @@ function clearOfHouse(level: Level, g: Placed & Pick<Ground, "kind">, side: Enve
   const hits = (p: Placed) => overlapArea(rectToPolygon(groundRect(p)), house) > 1e-3;
   if (!hits(g)) return g;
   const out = SIDE_NORMAL[side];
-  const gap = g.kind === "garage" ? 0.5 : 0;
+  const gap = GROUND_LAYER[g.kind] === "building" ? 0.5 : g.kind === "pool" ? POOL_SURROUND : 0;
   const at = (by: number): Placed => ({ ...g, position: { x: roundToPrecision(g.position.x + out.x * by), y: roundToPrecision(g.position.y + out.y * by) } });
   // Out past each wall that faces that way in turn, the nearest first.
   const r = groundRect(g);
@@ -153,10 +178,12 @@ export function newGroundAt(level: Level, kind: GroundKind, to: Point2, site?: S
   const { width, depth } = typeof usual === "string" ? { width: GROUND_LIMITS[kind].width.default, depth: GROUND_LIMITS[kind].depth.default } : usual;
   const env = analyzeEnvelope(level);
   if (!env.ok) return null;
-  const street = typeof usual === "string" || kind === "patio" ? null : usual.facing;
   const side = sideOfGround(level, { position: to });
-  const facing = street ?? side;
+  // What looks to the street looks to it wherever the house is turned.
+  const street = plotRound(level, site)?.street;
+  const facing = facingOn(kind, side, street ? OPPOSITE_SIDE[street] : rearSideOf(level));
   const { position } = clearOfHouse(level, { kind, ...groundMoved(level, { kind, facing, width, depth }, to, site) }, side);
   const placed = { position, facing, width, depth };
-  return kind === "garage" ? { kind, ...placed, roof: "gabled" } : { kind, ...placed };
+  // As the usual one is made, but here.
+  return { ...(typeof usual === "string" ? { kind, ...(kind === "garage" ? { roof: "gabled" } : kind === "garden_room" || kind === "carport" ? { roof: "flat" } : {}) } : usual), ...placed } as NewGround;
 }

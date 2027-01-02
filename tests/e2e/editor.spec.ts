@@ -324,6 +324,7 @@ test.describe("Milestone 1 editing workflow", () => {
     // The 3D view goes over the plan without leaving Inside; tools wait for the plan to come back.
     await page.getByTestId("view-3d").click();
     await expect(page.getByTestId("view-3d")).toHaveAttribute("aria-checked", "true");
+    await page.getByTestId("open-3d-panel").click();
     await expect(page.getByTestId("present-panel")).toBeVisible();
     await expect(page.getByTestId("tool-furniture")).toHaveCount(0);
     await page.keyboard.press("Shift+Digit1");

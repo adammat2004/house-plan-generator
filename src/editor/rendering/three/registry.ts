@@ -77,6 +77,16 @@ export function turn3d(way: 1 | -1) {
   current?.turn(way);
 }
 
+/** Turns the outside view with the plot, once the house has been turned clockwise on it. */
+export function spin3d(degrees: number) {
+  current?.spin(degrees);
+}
+
+/** Looks down on the whole plot. */
+export function showPlot3d() {
+  current?.showPlot();
+}
+
 /** Goes round to the first of these walls, unless the view shows one already. */
 export function faceWalls3d(walls: readonly string[]) {
   current?.faceWalls(walls);
@@ -99,4 +109,14 @@ export function wallPointOnScreen(...args: Parameters<HouseViewer["wallPointOnSc
 /** Where on the page a handle of the picked extension is, for tests; null when none is picked. */
 export function handleOnScreen(...args: Parameters<HouseViewer["handleOnScreen"]>): ReturnType<HouseViewer["handleOnScreen"]> {
   return current?.handleOnScreen(...args) ?? null;
+}
+
+/** Which way the 3D view looks, in quarter turns anticlockwise from up the plan. */
+export function facing3d(): 0 | 1 | 2 | 3 {
+  return current?.facing() ?? 0;
+}
+
+/** Where on the page a click in the room stood in would land on this, for tests; null if it isn't in view. */
+export function insideOnScreen(...args: Parameters<HouseViewer["insideOnScreen"]>): ReturnType<HouseViewer["insideOnScreen"]> {
+  return current?.insideOnScreen(...args) ?? null;
 }

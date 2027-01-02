@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { DM_Serif_Display, DM_Serif_Text, Inter } from "next/font/google";
+import { Inter, Sora } from "next/font/google";
 import { BRAND } from "@/components/brand";
 import "./tokens.css";
 import "./globals.css";
@@ -7,9 +7,8 @@ import "./editor.css";
 
 // Self-hosted at build time, so every visitor sees the same type (tokens.css reads these variables).
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
-const serifDisplay = DM_Serif_Display({ subsets: ["latin"], weight: "400", variable: "--font-dm-serif-display", display: "swap" });
-// The same family drawn for small sizes: plan labels and card titles.
-const serifText = DM_Serif_Text({ subsets: ["latin"], weight: "400", variable: "--font-dm-serif-text", display: "swap" });
+// Titles, buttons, tabs and room names.
+const sora = Sora({ subsets: ["latin"], variable: "--font-sora", display: "swap" });
 
 export const metadata: Metadata = {
   title: { default: BRAND.name, template: `%s · ${BRAND.name}` },
@@ -19,12 +18,12 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#f8f7f3",
+  themeColor: "#2b2148",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en-GB" className={`${inter.variable} ${serifDisplay.variable} ${serifText.variable}`}>
+    <html lang="en-GB" className={`${inter.variable} ${sora.variable}`}>
       <body>{children}</body>
     </html>
   );

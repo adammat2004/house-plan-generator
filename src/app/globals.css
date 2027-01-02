@@ -69,9 +69,9 @@ select {
 
 .start-failed h1 {
   margin: var(--space-4) 0 0;
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: var(--fs-display-m);
-  font-weight: 400;
+  font-weight: 600;
   line-height: 1.1;
 }
 
@@ -88,6 +88,7 @@ select {
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
+  background: var(--canvas);
 }
 
 /* ── Top bar ───────────────────────────────────────────────────────────── */
@@ -98,9 +99,16 @@ select {
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 16px;
-  padding: 0 24px 0 20px;
-  background: var(--bg);
-  border-bottom: 1px solid var(--line);
+  padding: 0 var(--space-5);
+}
+
+/* Each part of the bar is a pill floating over the house or the plan. */
+.top-bar-start,
+.top-history {
+  padding: var(--space-1);
+  border-radius: var(--r-pill);
+  background: var(--glass);
+  box-shadow: var(--shadow-2);
 }
 
 .top-bar-start,
@@ -109,6 +117,12 @@ select {
   align-items: center;
   gap: 4px;
   min-width: 0;
+}
+
+.top-bar-start {
+  justify-self: start;
+  max-width: 100%;
+  padding-right: var(--space-4);
 }
 
 .top-bar-end {
@@ -244,26 +258,26 @@ main:focus {
   color: var(--ink);
 }
 
+/* A popover, placed by Menu (controls.tsx), which also sets --menu-room: the height there is for it. */
 .menu-panel {
-  position: absolute;
-  top: calc(100% + 6px);
-  z-index: 40;
-  display: flex;
+  position: fixed;
+  inset: auto;
+  margin: 0;
   flex-direction: column;
   min-width: 230px;
+  max-width: calc(100vw - 16px);
+  max-height: var(--menu-room);
+  overflow-y: auto;
   padding: 5px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-md);
   box-shadow: var(--shadow-3);
+  color: inherit;
 }
 
-.menu-left {
-  left: 0;
-}
-
-.menu-right {
-  right: 0;
+.menu-panel:popover-open {
+  display: flex;
 }
 
 .menu-panel button {
@@ -315,10 +329,11 @@ main:focus {
   min-height: 32px;
   padding: 0 var(--space-3);
   border: 1px solid var(--line-strong);
-  border-radius: var(--r-md);
+  border-radius: var(--r-pill);
   background: var(--surface);
   color: var(--ink);
-  font-weight: 500;
+  font-family: var(--font-display);
+  font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
@@ -574,7 +589,7 @@ main:focus {
 }
 
 .segmented button.is-active {
-  background: var(--surface);
+  background: var(--line-strong);
   color: var(--ink);
   font-weight: 600;
   box-shadow: var(--shadow-1);
@@ -796,7 +811,7 @@ input[role="switch"]:checked::before {
 .floating-toolbar {
   top: 28px;
   left: var(--gutter);
-  /* Above the Layers panel beside it, so the More menu opens over it. */
+  /* Above the cards beside it, so its tooltips show over them. */
   z-index: 12;
   display: flex;
   flex-direction: column;
@@ -843,12 +858,6 @@ input[role="switch"]:checked::before {
 
 .tool-more[open] .tool-btn {
   background: var(--surface-2);
-}
-
-.tool-more .menu-panel {
-  top: auto;
-  bottom: 0;
-  left: calc(100% + 16px);
 }
 
 .menu-item-main {
@@ -1350,7 +1359,11 @@ input[role="switch"]:checked::before {
   align-items: center;
   gap: 2px;
   max-width: 100%;
-  color: var(--ink-3);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--r-pill);
+  /* Its own ground, to be read over grass and plan labels. */
+  background: var(--surface);
+  color: var(--ink-2);
   font-size: var(--fs-caption);
   text-align: center;
   pointer-events: none;
@@ -1902,7 +1915,7 @@ input.has-error {
   width: 80px;
   height: 52px;
   border-radius: var(--r-sm);
-  background: var(--canvas);
+  background: var(--paper);
 }
 
 /* ── Shared panel pieces ───────────────────────────────────────────────── */
@@ -2030,9 +2043,9 @@ input.has-error {
 
 .board-header h1 {
   margin: 0;
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: var(--fs-display-l);
-  font-weight: 400;
+  font-weight: 600;
   letter-spacing: -0.01em;
 }
 
@@ -2063,7 +2076,7 @@ input.has-error {
 }
 
 .concept-label text {
-  fill: var(--ink);
+  fill: var(--plan-ink);
   font-family: var(--font-sans);
 }
 
@@ -2152,9 +2165,9 @@ input.has-error {
 
 .layouts-header h1 {
   margin: 0 0 6px;
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: var(--fs-display-m);
-  font-weight: 400;
+  font-weight: 600;
   line-height: 1.1;
   letter-spacing: -0.01em;
 }
@@ -2278,6 +2291,16 @@ input.has-error {
   gap: var(--space-3);
 }
 
+.house-floors:has(> :nth-child(3)) {
+  display: grid;
+  grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr));
+}
+
+/* Clear of the layout's letter in the corner of its card. */
+.layout-preview.house-floors:has(> :nth-child(3)) {
+  padding-top: var(--space-5);
+}
+
 .house-floor {
   display: flex;
   flex: 1;
@@ -2381,9 +2404,9 @@ input.has-error {
 }
 
 .layout-title {
-  font-family: var(--font-serif-text);
+  font-family: var(--font-display);
   font-size: var(--fs-title);
-  font-weight: 400;
+  font-weight: 600;
 }
 
 .layout-rename {
@@ -2486,9 +2509,9 @@ input.has-error {
 .layouts-empty h2 {
   margin: var(--space-2) 0 0;
   color: var(--ink);
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: var(--fs-display-s);
-  font-weight: 400;
+  font-weight: 600;
 }
 
 .layouts-empty p {
@@ -2534,9 +2557,9 @@ input.has-error {
 
 .concept-detail-header h2 {
   margin: 4px 0 0;
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: var(--fs-display-s);
-  font-weight: 400;
+  font-weight: 600;
   line-height: 1.15;
 }
 
@@ -2827,8 +2850,7 @@ input.has-error {
 
 .quick-swap .menu-panel,
 .swap-menu .menu-panel {
-  max-height: 280px;
-  overflow-y: auto;
+  max-height: min(280px, var(--menu-room));
 }
 
 .inspector-card .card-icon {
@@ -2964,13 +2986,6 @@ button.action-row:hover:not(:disabled),
 
 .swap-menu > summary {
   display: block;
-}
-
-.swap-menu .menu-panel {
-  right: 0;
-  left: 0;
-  top: auto;
-  bottom: calc(100% + 6px);
 }
 
 .swatch-grid {
@@ -3130,7 +3145,7 @@ button.action-row:hover:not(:disabled),
   width: 100%;
   height: 150px;
   border-radius: var(--r-md);
-  background: var(--canvas);
+  background: var(--paper);
 }
 
 .proposal-actions {
@@ -3733,9 +3748,9 @@ button.action-row:hover:not(:disabled),
 
 .present-header h2 {
   margin: 0;
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: var(--fs-display-s);
-  font-weight: 400;
+  font-weight: 600;
   line-height: 1.15;
 }
 
@@ -3971,6 +3986,75 @@ button.action-row:hover:not(:disabled),
 }
 
 .catalog-item.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 2px var(--accent-ring);
+}
+
+.piece-art {
+  object-fit: contain;
+}
+
+.style-choice {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+[data-testid="furnish-style-choices"] {
+  margin-bottom: 16px;
+}
+
+.style-choice-art {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.design-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.furniture-catalog .design-options {
+  display: flex;
+  flex-shrink: 0;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.furniture-catalog .design-option {
+  flex: 0 0 82px;
+}
+
+.design-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-caption);
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+}
+
+.design-option:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+}
+
+.design-option.is-active {
   border-color: var(--accent);
   background: var(--accent-soft);
   box-shadow: 0 0 0 2px var(--accent-ring);
@@ -4213,13 +4297,13 @@ button.action-row:hover:not(:disabled),
   align-items: center;
   gap: 12px;
   margin-top: 10px;
-  color: var(--bg);
+  color: var(--ink);
   font-size: var(--fs-small);
 }
 
 .lightbox figcaption span {
   flex: 1;
-  color: color-mix(in srgb, var(--bg) 70%, transparent);
+  color: var(--ink-2);
 }
 
 .lightbox .lightbox-prev,
@@ -4293,9 +4377,9 @@ button.action-row:hover:not(:disabled),
 
 .rooms-title {
   margin: 0 0 var(--space-2);
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: var(--fs-display-m);
-  font-weight: 400;
+  font-weight: 600;
   line-height: 1.1;
   letter-spacing: -0.01em;
 }
@@ -4437,19 +4521,19 @@ button.action-row:hover:not(:disabled),
 }
 
 .placement-marker rect {
-  stroke: var(--ink);
+  stroke: var(--plan-ink);
   stroke-width: 0.05;
 }
 
 .placement-marker text {
-  fill: var(--ink);
+  fill: var(--plan-ink);
   font-family: var(--font-sans);
   font-weight: 700;
   pointer-events: none;
 }
 
 .placement-link {
-  stroke: var(--ink-2);
+  stroke: var(--plan-ink-2);
   stroke-width: 0.05;
   stroke-dasharray: 0.15 0.12;
   pointer-events: none;
@@ -4460,13 +4544,13 @@ button.action-row:hover:not(:disabled),
 }
 
 .placement-clear circle {
-  fill: var(--surface);
-  stroke: var(--ink-2);
+  fill: var(--brand);
+  stroke: var(--plan-ink-2);
   stroke-width: 0.04;
 }
 
 .placement-clear path {
-  stroke: var(--ink);
+  stroke: var(--plan-ink);
   stroke-width: 0.05;
   stroke-linecap: round;
 }
@@ -4870,6 +4954,11 @@ button.action-row:hover:not(:disabled),
   gap: var(--space-5);
 }
 
+/* Three floors or more, a basement counted: two by two, or each would be a stamp. */
+.studio .is-floors .studio-zoom:has(> :nth-child(3)) {
+  grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr));
+}
+
 .studio .rooms-preview-top {
   left: 384px;
   align-items: flex-start;
@@ -5010,9 +5099,9 @@ button.action-row:hover:not(:disabled),
 .studio-tile {
   position: relative;
   min-width: 0;
-  border: 1px solid color-mix(in srgb, var(--tile) 70%, var(--ink) 8%);
+  border: 1px solid color-mix(in srgb, var(--tile) 34%, transparent);
   border-radius: var(--r-md);
-  background: color-mix(in srgb, var(--tile) 55%, var(--surface));
+  background: color-mix(in srgb, var(--tile) 14%, var(--surface));
   cursor: grab;
   transition:
     box-shadow var(--dur-fast) var(--ease-out),
@@ -5349,6 +5438,16 @@ button.action-row:hover:not(:disabled),
   flex-wrap: nowrap;
 }
 
+.studio-storeys {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.studio-storeys .chips {
+  gap: var(--space-1);
+}
+
 .studio-shape > summary {
   list-style: none;
 }
@@ -5365,8 +5464,6 @@ button.action-row:hover:not(:disabled),
 }
 
 .studio-shape .menu-panel {
-  bottom: calc(100% + var(--space-2));
-  top: auto;
   width: 320px;
   white-space: normal;
 }
@@ -5424,6 +5521,10 @@ button.action-row:hover:not(:disabled),
     justify-content: flex-end;
     row-gap: var(--space-2);
     transform: none;
+  }
+
+  .studio-facts {
+    gap: var(--space-2);
   }
 }
 
@@ -5577,6 +5678,8 @@ button.action-row:hover:not(:disabled),
   }
 
   .studio-facts .chips,
+  .studio-facts > .chip,
+  .studio-storeys,
   .studio-shape,
   .studio-fact.is-plain {
     display: none;
@@ -5936,9 +6039,9 @@ button.action-row:hover:not(:disabled),
 
 .describe h1 {
   margin: var(--space-4) 0 0;
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: var(--fs-display-m);
-  font-weight: 400;
+  font-weight: 600;
   line-height: 1.1;
 }
 
@@ -6045,4 +6148,24 @@ button.action-row:hover:not(:disabled),
 .element-row:first-child {
   border-top: 0;
   padding-top: 0;
+}
+
+/* The styles in their groups, on Home and in the outside panel. */
+.style-groups,
+.preset-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5, 24px);
+}
+
+.preset-groups {
+  gap: 14px;
+}
+
+.style-group-name,
+.preset-group-name {
+  margin: 0 0 var(--space-2);
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  font-weight: 600;
 }

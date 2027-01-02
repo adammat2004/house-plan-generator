@@ -56,11 +56,8 @@ test.describe("Home screen and project library", () => {
   });
 
   test("renames, duplicates and deletes projects from the card menu", async ({ page }) => {
-    await page.getByTestId("start-scratch").click();
-    await expect(page.getByTestId("method-scratch")).toHaveAttribute("aria-checked", "true");
-    await page.getByTestId("new-project-submit").click();
-    await expect(page.getByTestId("plan-canvas")).toBeVisible();
-    await expect(page.getByTestId("tool-wall")).toHaveAttribute("aria-pressed", "true");
+    await page.getByTestId("start-dimensions").click();
+    await createHouse(page);
     await page.getByTestId("home-link").click();
 
     const cards = page.getByTestId("project-card");
@@ -138,7 +135,7 @@ test.describe("Home screen and project library", () => {
   test("a style card starts a house in that look and opens it on the outside", async ({ page }) => {
     await page.getByTestId("home-style-traditional_brick").click();
     await expect(page).toHaveURL(/\/editor\?project=/);
-    await expect(page.getByTestId("chat-column")).toBeVisible();
+    await expect(page.getByTestId("add-outside")).toBeVisible();
     await expect.poll(() => page.evaluate(() => (window.__floorPlanEditor!.getSession() as { show3d: boolean }).show3d)).toBe(true);
     const project = (await getProject(page)) as unknown as { name: string; appearance: { exterior: string; roofForm: string } };
     expect(project.name).toBe("Traditional brick house");
@@ -187,6 +184,7 @@ test.describe("Home screen and project library", () => {
 
     // Sent once: a reload doesn't ask again.
     await page.reload();
+    await page.getByTestId("mode-plan").click();
     await expect(page.getByTestId("chat-column")).toBeVisible();
     await expect(page.getByTestId("assistant-user")).toHaveCount(0);
   });

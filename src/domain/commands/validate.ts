@@ -1,10 +1,11 @@
 import { deriveLevelGeometry, openingHostIntervals, roomFaceIndices, type LevelGeometry } from "../geometry/derive";
 import { EPS } from "../geometry/numeric";
-import { pointInRing } from "../geometry/polygons";
+import { overlapArea, pointInRing } from "../geometry/polygons";
 import { connectedWallIds } from "../geometry/topology";
 import { pointKey } from "../geometry/vector";
 import { pointAtParam } from "../geometry/walls";
 import { LIMITS } from "../plan/defaults";
+import { BASEMENT } from "../plan/levels";
 import type { Level, PlanDocument } from "../plan/types";
 import { describeEntity } from "./describe";
 import { validateExterior } from "./handlers/exterior";
@@ -59,10 +60,10 @@ export function validateLevelStructure(level: Level, geometry = deriveLevelGeome
     if (!axis) continue;
     if (wall.startVertexId === wall.endVertexId || axis.orientation === "degenerate") {
       issues.push({ code: "zero-length-wall", message: `${label(wall.id)} has zero length.`, entityIds: [wall.id] });
-    } else if (axis.orientation === "oblique") {
+    } else if (axis.orientation === "oblique" && wall.role !== "external") {
       issues.push({
         code: "non-orthogonal-wall",
-        message: `${label(wall.id)} is not horizontal or vertical; only orthogonal walls are supported.`,
+        message: `${label(wall.id)} is not horizontal or vertical; only outside walls can run at an angle.`,
         entityIds: [wall.id],
       });
     } else if (axis.length < LIMITS.minWallLength - EPS) {
@@ -106,9 +107,11 @@ export function validateLevelStructure(level: Level, geometry = deriveLevelGeome
     if (!outside && !env.info.isRectangle) {
       const cuts = [0, axis.length];
       for (const c of geometry.contacts.get(wall.id) ?? []) if (envelopeIds.has(c.otherWallId)) cuts.push(c.s);
+      // Against a wall at an angle the ends are up to a millimetre off its line.
+      const least = env.info.angled ? 0.003 : EPS;
       cuts.sort((a, b) => a - b);
       for (let i = 0; i + 1 < cuts.length && !outside; i++) {
-        if (cuts[i + 1] - cuts[i] <= EPS) continue;
+        if (cuts[i + 1] - cuts[i] <= least) continue;
         outside = !pointInRing(ring, pointAtParam(axis, (cuts[i] + cuts[i + 1]) / 2));
       }
     }
@@ -128,7 +131,7 @@ export function validateLevelStructure(level: Level, geometry = deriveLevelGeome
       if (connected.has(fb.wallId)) continue;
       const w = Math.min(fa.rect.maxX, fb.rect.maxX) - Math.max(fa.rect.minX, fb.rect.minX);
       const h = Math.min(fa.rect.maxY, fb.rect.maxY) - Math.max(fa.rect.minY, fb.rect.minY);
-      if (w > EPS && h > EPS) {
+      if (w > EPS && h > EPS && (!(fa.angled || fb.angled) || overlapArea(fa.polygon, fb.polygon) > 1e-4)) {
         issues.push({
           code: "wall-clash",
           message: `${label(fa.wallId)} collides with ${label(fb.wallId)}; join walls at their centrelines or keep them apart.`,
@@ -243,6 +246,10 @@ export function validateDocument(document: PlanDocument): PlanIssue[] {
   for (const [i, level] of document.levels.entries()) {
     const issues = validateLevel(level);
     if (issues.length) return i > 0 ? onFloorIssues(i, issues) : issues;
+  }
+  if (document.basement) {
+    const issues = validateLevel(document.basement);
+    if (issues.length) return onFloorIssues(BASEMENT, issues);
   }
   return validateStack(document);
 }

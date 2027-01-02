@@ -1,14 +1,20 @@
+import { inRoof } from "../../exterior/catalog";
 import { DEFAULT_HOUSE, LIMITS, WINDOW_PRESET } from "../../plan/defaults";
-import { levelIndex, storeyName } from "../../plan/levels";
+import { BASEMENT, basementDepth, floorIndex, storeyName } from "../../plan/levels";
 import type { ExteriorElement, Id, Level, Opening, PlanDocument, Wall } from "../../plan/types";
 import type { IdSource } from "../ids";
 import { pinnedMessage } from "../locks";
 import { fail, requireLength } from "../ops";
+import { createOutline } from "./outline";
 import { stairsWithout, withStairs } from "./stairs";
 import type { PlanCommand } from "../types";
 
 type AddLevel = Extract<PlanCommand, { type: "addLevel" }>;
+type AddBasement = Extract<PlanCommand, { type: "addBasement" }>;
 type UpdateLevel = Extract<PlanCommand, { type: "updateLevel" }>;
+
+/** A basement's usual ceiling height, m: room for a cinema screen, or to swing in a gym. */
+export const BASEMENT_HEIGHT = 2.7;
 
 /** What a floor keeps when its outline is replaced: who it is and where it sits. */
 export type LevelBase = Pick<Level, "id" | "name" | "elevation" | "defaultWallHeight" | "floorThickness">;
@@ -88,6 +94,32 @@ export function addLevel(doc: PlanDocument, cmd: AddLevel, ids: IdSource): PlanD
   return { ...doc, levels: [...doc.levels.slice(0, -1), below, above] };
 }
 
+/**
+ * A bare basement under the house: as big as the ground floor, or with the
+ * outline given, which may run out under the garden.
+ */
+export function addBasement(doc: PlanDocument, cmd: AddBasement, ids: IdSource): PlanDocument {
+  if (doc.basement) fail("level-limit", "The house has a basement already.");
+  const ground = doc.levels[0];
+  const defaultWallHeight = cmd.wallHeight === undefined ? BASEMENT_HEIGHT : requireLength(cmd.wallHeight, "Ceiling height", 1, LIMITS.maxWallHeight);
+  const floorThickness = DEFAULT_HOUSE.floorThickness;
+  const base: LevelBase = { id: ids.next("level"), name: storeyName(BASEMENT), elevation: ground.elevation - basementDepth({ defaultWallHeight, floorThickness }), defaultWallHeight, floorThickness };
+  const copied = copyOutline(ground, base, ids);
+  const thickness = ground.walls[ground.envelope.wallIds[0]].thickness;
+  const level = cmd.outline ? createOutline(copied, { type: "createOutline", outline: cmd.outline, externalThickness: thickness, wallHeight: defaultWallHeight }, ids, { asDrawn: true }) : copied;
+  return { ...doc, basement: level };
+}
+
+/** Removes the basement and the stairs down to it; stairs that carry on up keep their storeys above. Pinned rooms keep it. */
+export function removeBasement(doc: PlanDocument): PlanDocument {
+  const pinned = Object.values(doc.basement?.rooms ?? {}).find((room) => room.locked);
+  if (pinned) fail("room-pinned", pinnedMessage(pinned.name), [pinned.id]);
+  const staircases = stairsWithout(doc, BASEMENT);
+  const next = { ...doc };
+  delete next.basement;
+  return doc.staircases ? withStairs(next, staircases) : next;
+}
+
 /** The tallest window put over a door, and the most a lined-up window may be. */
 const OVER_DOOR = { width: 1.2, height: WINDOW_PRESET.height };
 
@@ -108,7 +140,7 @@ function lineUp(below: Level, above: Level, ids: IdSource): [Level, Level] {
     if (o.kind === "window") {
       const height = Math.min(o.height, room - 0.3);
       const sillHeight = Math.max(0, Math.min(o.sillHeight, room - height - 0.2));
-      openings[id] = { id, kind: "window", wallId, offset: o.offset, width: o.width, height, sillHeight, ...(o.style ? { style: o.style } : {}), ...(o.shutters ? { shutters: true } : {}), ...(o.bay ? { bay: true } : {}) };
+      openings[id] = { id, kind: "window", wallId, offset: o.offset, width: o.width, height, sillHeight, ...(o.style ? { style: o.style } : {}), ...(o.shutters ? { shutters: true } : {}), ...(o.bay ? { bay: true } : {}), ...(o.shape ? { shape: o.shape } : {}) };
     } else {
       const width = Math.min(o.width, OVER_DOOR.width);
       const height = Math.min(OVER_DOOR.height, room - 0.3);
@@ -118,7 +150,7 @@ function lineUp(below: Level, above: Level, ids: IdSource): [Level, Level] {
   const kept: Record<Id, ExteriorElement> = {};
   const raised: Record<Id, ExteriorElement> = {};
   for (const e of Object.values(below.elements ?? {})) {
-    const wallId = e.kind === "dormer" ? wallOf.get(e.wallId) : undefined;
+    const wallId = inRoof(e.kind) ? wallOf.get(e.wallId) : undefined;
     if (wallId) raised[e.id] = { ...e, wallId };
     else kept[e.id] = e;
   }
@@ -133,7 +165,7 @@ function lineUp(below: Level, above: Level, ids: IdSource): [Level, Level] {
 
 /** When the top floor comes off, its dormers go down into the roof over the floor below, wall for wall, where the wall below is as long. */
 function lowerDormers(removed: Level, below: Level): Level {
-  const dormers = Object.values(removed.elements ?? {}).filter((e) => e.kind === "dormer");
+  const dormers = Object.values(removed.elements ?? {}).filter((e) => inRoof(e.kind));
   if (!dormers.length || removed.envelope.wallIds.length !== below.envelope.wallIds.length) return below;
   const wallOf = new Map(removed.envelope.wallIds.map((id, i) => [id, below.envelope.wallIds[i]]));
   const elements = { ...(below.elements ?? {}) };
@@ -152,8 +184,9 @@ function lowerDormers(removed: Level, below: Level): Level {
 
 /** Removes a floor and everything on it, and the storey from stairs that climb to it. The ground floor stays; pinned rooms keep their floor. */
 export function removeLevel(doc: PlanDocument, levelId: Id): PlanDocument {
-  const index = levelIndex(doc, levelId);
-  if (index < 0) fail("not-found", "That floor no longer exists.", [levelId]);
+  const index = floorIndex(doc, levelId);
+  if (index === null) return fail("not-found", "That floor no longer exists.", [levelId]);
+  if (index === BASEMENT) return removeBasement(doc);
   if (index === 0) fail("invalid-value", "The ground floor can't be removed.", [levelId]);
   const pinned = Object.values(doc.levels[index].rooms).find((room) => room.locked);
   if (pinned) fail("room-pinned", pinnedMessage(pinned.name), [pinned.id]);
@@ -163,7 +196,7 @@ export function removeLevel(doc: PlanDocument, levelId: Id): PlanDocument {
 }
 
 /** Renames a floor, sets its ceiling height on every wall, or sets the depth of the floor it stands on. */
-export function updateLevel(doc: PlanDocument, index: number, cmd: UpdateLevel): Level {
+export function updateLevel(doc: PlanDocument, index: number, cmd: UpdateLevel, under = false): Level {
   const level = doc.levels[index];
   let next = level;
   if (cmd.name !== undefined) {
@@ -181,7 +214,7 @@ export function updateLevel(doc: PlanDocument, index: number, cmd: UpdateLevel):
     if (next.defaultWallHeight !== height) next = { ...next, defaultWallHeight: height };
   }
   if (cmd.floorThickness !== undefined) {
-    if (index === 0) fail("invalid-value", "The ground floor stands on the ground, so it has no floor thickness.", [level.id]);
+    if (index === 0 && !under) fail("invalid-value", "The ground floor stands on the ground, so it has no floor thickness.", [level.id]);
     const thickness = requireFloorThickness(cmd.floorThickness);
     if (thickness !== next.floorThickness) next = { ...next, floorThickness: thickness };
   }

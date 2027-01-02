@@ -4,13 +4,14 @@ import dynamic from "next/dynamic";
 import { useState } from "react";
 import { EyeIcon, SplitIcon } from "@/components/ui/icons";
 import { useSessionState } from "../../state/editor";
-import { in3d, inRefine } from "../../state/stores";
+import { in3d, inRefine, insideOf } from "../../state/stores";
 import { setSplit } from "../shell/tools";
 import { set3d } from "./actions";
 import { ElevationsView } from "./ElevationsView";
 import { ExteriorGallery } from "./ExteriorGallery";
 import { PresentPanel } from "./PresentPanel";
-import { OutsideViews, PlacingNote, SketchMenu } from "../workspace/ExteriorChrome";
+import { OutsideViews, OutsidePrompt, SketchMenu } from "../workspace/ExteriorChrome";
+import { RoomBar } from "../workspace/RoomDressing";
 import { usePresentTab } from "./presentTabs";
 
 /** three.js loads only when the 3D view is first opened. */
@@ -30,6 +31,7 @@ export function ThreeStage() {
   const where = useSessionState((s) => inRefine(s) || s.workspace === "review");
   const shown = useSessionState(in3d);
   const split = useSessionState((s) => s.view3d.split);
+  const inRoom = useSessionState((s) => insideOf(s) !== null);
   const tab = usePresentTab();
   const exterior = useSessionState((s) => s.mode === "exterior");
   const [mounted, setMounted] = useState(false);
@@ -41,15 +43,15 @@ export function ThreeStage() {
       <ThreeView active={shown && tab === "3d"} />
       {shown && exterior && (
         <div className="three-chrome is-exterior">
-          <PlacingNote />
+          <OutsidePrompt />
           <OutsideViews />
           <SketchMenu />
         </div>
       )}
       {shown && !exterior && tab === "3d" && (
         <div className="three-chrome">
-          <ThreeBar split={split} />
-          <PresentPanel />
+          {inRoom ? <RoomBar /> : <ThreeBar split={split} />}
+          {!inRoom && <PresentPanel />}
         </div>
       )}
       {shown && tab !== "3d" && <div className="present-overlay">{tab === "gallery" ? <ExteriorGallery /> : <ElevationsView />}</div>}

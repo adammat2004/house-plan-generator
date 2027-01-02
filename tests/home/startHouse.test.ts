@@ -33,11 +33,11 @@ describe("houses started on Home", () => {
     expect(plain.note).toMatch(/isn't set up here.*usual house with 3 bedrooms/);
   });
 
-  it("open with less in them rather than not at all when what's asked for can't be planned", () => {
+  it("open with every bedroom asked for, however many", () => {
     const { project, note } = homeProjectWithoutAi({}, "8 bed two storey house", "failed", ids);
     expect(project.brief.bedrooms).toBe(8);
-    expect(project.plans.find((p) => p.id === project.activePlanId)!.document.levels).toHaveLength(1);
-    expect(note).toMatch(/8 bedrooms and two storeys.*didn't fit on two storeys, so they're on one\.$/);
+    expect(project.plans.find((p) => p.id === project.activePlanId)!.document.levels).toHaveLength(2);
+    expect(note).toMatch(/8 bedrooms and two storeys\.$/);
   });
 
   it("wear the look of the style card they were started from", () => {

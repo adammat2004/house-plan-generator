@@ -7,6 +7,7 @@ import type { ProposalImpact } from "@/domain/design/impact";
 import { FURNITURE_CATALOG } from "@/domain/furniture/catalog";
 import { furnishPlanCommand, furnishRoom } from "@/domain/furniture/furnish";
 import { furnitureInRoom } from "@/domain/furniture/layout";
+import { layoutsInside } from "@/domain/project/fromOutline";
 import { addFilledFloor, filledText, fillTopFloor, type FilledFloor } from "@/domain/design/fillFloor";
 import { movedStairsText, moveStairsToHall } from "@/domain/design/moveStairs";
 import { furnishInStyleCommands } from "@/domain/interior/furnishInStyle";
@@ -14,7 +15,10 @@ import { changesLayout, tidyByHand } from "@/domain/agent/knockOns";
 import { newlyHidden } from "@/domain/exterior/hidden";
 import { levelKeepOut } from "@/domain/geometry/stairs";
 import { turn } from "@/domain/furniture/geometry";
-import { changedLevelId, levelById, levelIndex, levelOf, storeyName } from "@/domain/plan/levels";
+import { raiseExtension } from "@/domain/design/extensionStoreys";
+import { extensionStoreys } from "@/domain/exterior/extensions";
+import { changedLevelId, floorAt, floorIndex, floorsOf, levelById, levelOf, storeyName } from "@/domain/plan/levels";
+import { addFilledBasement, BASEMENT_ROOM_NAME, basementText, type BasementRoom } from "@/domain/design/basement";
 import type { Furniture, FurnitureKind, FurnitureRotation, Id, Level, PlanDocument, Point2, Staircase, StairShape } from "@/domain/plan/types";
 import {
   DEFAULT_APPEARANCE,
@@ -35,7 +39,8 @@ import {
   type ProjectDocument,
 } from "@/domain/project/schema";
 import type { Site } from "@/domain/project/site";
-import { applyExteriorPreset, setExteriorAppearance, type ExteriorChange, type ExteriorPresetId } from "@/domain/project/exterior";
+import { restyleHouse } from "@/domain/agent/houseStyle";
+import { setExteriorAppearance, type ExteriorChange, type ExteriorPresetId } from "@/domain/project/exterior";
 import { DEFAULT_VIEWPORT, type Viewport } from "../viewport/viewport";
 import { createHistory, pushHistory, redoHistory, undoHistory, type History } from "./history";
 import { newIdPrefix } from "./ids";
@@ -120,7 +125,7 @@ export const DEFAULT_VIEW3D: View3DState = {
   interiorRoomId: null,
   display: { roof: false, cutaway: false, dimensions: false, landscape: true, furniture: true },
   upTo: null,
-  lighting: "midday",
+  lighting: "evening",
   shadows: true,
   sunAzimuth: 0,
   ground: "lawn",
@@ -130,7 +135,7 @@ export const DEFAULT_VIEW3D: View3DState = {
   lookUndoDepth: 0,
   lookRedoDepth: 0,
 };
-export type DragKind = "drag-wall" | "drag-end" | "drag-opening" | "drag-opening-edge" | "drag-furniture" | "drag-furniture-size" | "drag-outline" | "drag-corner" | "drag-stairs";
+export type DragKind = "drag-wall" | "drag-end" | "drag-opening" | "drag-opening-edge" | "drag-furniture" | "drag-furniture-size" | "drag-outline" | "drag-corner" | "drag-angled" | "drag-stairs";
 
 /** A line drawn while dragging to show what the dragged thing lines up with, in world metres. */
 export interface Guide {
@@ -347,7 +352,7 @@ export interface Settings {
   door: { width: number; height: number };
   window: { width: number; height: number; sillHeight: number };
   /** What the Furniture tool places, and which way free-standing pieces face. */
-  furniture: { kind: FurnitureKind; rotation: FurnitureRotation };
+  furniture: { kind: FurnitureKind; rotation: FurnitureRotation; /** The design picked; absent follows the room's style. */ design?: string };
   /** What the Stairs tool places. */
   stairs: { shape: StairShape; turn: "left" | "right"; rotation: FurnitureRotation; width: number; going: number };
 }
@@ -362,6 +367,8 @@ export interface SessionState {
    * open everywhere except room variations and side-by-side 3D, whose panels need the width.
    */
   chatFolded: boolean | null;
+  /** Whether what's been said shows over the house in Outside. It starts closed there, and doesn't follow the column. */
+  outsideChat: boolean;
   workspace: Workspace;
   designView: DesignView;
   /** Refine's view of the plan; see PlanView. */
@@ -405,6 +412,8 @@ export interface SessionState {
   outlineConfirm: { outline: Point2[] } | null;
   /** The "Furnish in style" dialog: which rooms it is for (absent: the whole house). */
   furnishDialog: { roomIds?: Id[] } | null;
+  /** The "Design the inside with AI" dialog: which rooms it is for (absent: the whole house). */
+  designInside: { roomIds?: Id[] } | null;
   panning: boolean;
   /** The drag gesture in progress, if any (drives live measurement overlays). */
   drag: DragKind | null;
@@ -470,6 +479,7 @@ export function createEditorStores(initial: PlanDocument | ProjectDocument): Edi
     activeLevelId: null,
     mode: "plan",
     chatFolded: null,
+    outsideChat: false,
     workspace: "design",
     designView: "plan",
     view: "plan",
@@ -509,6 +519,7 @@ export function createEditorStores(initial: PlanDocument | ProjectDocument): Edi
     outlineDraft: null,
     outlineConfirm: null,
     furnishDialog: null,
+    designInside: null,
     panning: false,
     drag: null,
     panels: { inspectorCollapsed: false, layersOpen: false, inspectorTab: null },
@@ -552,11 +563,13 @@ let noticeCounter = 0;
 
 /**
  * Whether the chat column is folded to a rail: as the user left it, else
- * folded where the canvas needs all its width (a room's variations, two
- * plans compared, the plan and 3D side by side).
+ * folded where the house fills the screen (Outside) or the canvas needs all its width (a room's variations, two
+ * plans compared, the plan and 3D side by side), or the room you stand in does.
  */
-export const chatFolded = (s: Pick<SessionState, "chatFolded" | "workspace" | "designView" | "show3d" | "view3d">) =>
-  s.chatFolded ?? (s.workspace === "design" && (s.designView === "variations" || (s.designView === "plan" && s.show3d && s.view3d.split)));
+export const chatFolded = (s: Pick<SessionState, "chatFolded" | "outsideChat" | "mode" | "workspace" | "designView" | "show3d" | "view3d">) =>
+  s.mode === "exterior" && inRefine(s)
+    ? !s.outsideChat
+    : (s.chatFolded ?? (insideOf(s) !== null || (s.workspace === "design" && (s.designView === "variations" || (s.designView === "plan" && s.show3d && s.view3d.split)))));
 
 /** Whether a version is what's on show: its plan, and its look when it has one. */
 export const versionOnShow = (version: PlanVersion, document: PlanDocument, appearance: Appearance | undefined) =>
@@ -578,11 +591,15 @@ export const in3d = (s: Pick<SessionState, "workspace" | "designView" | "show3d"
 /** Whether the 3D view covers the whole canvas, leaving no plan to work on. */
 export const only3d = (s: Pick<SessionState, "workspace" | "designView" | "show3d" | "view3d">) => in3d(s) && !s.view3d.split;
 
+/** The room being stood in, in Inside's 3D view; null anywhere else. */
+export const insideOf = (s: Pick<SessionState, "mode" | "workspace" | "designView" | "show3d" | "view3d">): Id | null =>
+  s.mode === "interior" && only3d(s) && s.view3d.camera === "interior" ? s.view3d.interiorRoomId : null;
+
 /** Whether the plan on show can be changed now: in Refine, with the plan in view, on a device that edits. */
 export const canEditPlan = (s: Pick<SessionState, "workspace" | "designView" | "readOnly" | "show3d" | "view3d">) => !s.readOnly && inRefine(s) && !only3d(s);
 
 /** Whether a plan holds any furniture, on any floor; Refine opens furnished when it does. */
-export const hasFurniture = (doc: PlanDocument) => doc.levels.some((l) => Object.keys(l.furniture).length > 0);
+export const hasFurniture = (doc: PlanDocument) => floorsOf(doc).some((l) => Object.keys(l.furniture).length > 0);
 
 /**
  * Editor operations coordinating the document history with session state.
@@ -612,7 +629,10 @@ export function createEditorActions({ documents, session, project }: EditorStore
    */
   const tidied = (after: PlanDocument) => {
     const before = current();
-    const sameLayout = after.levels.length === before.levels.length && after.staircases === before.staircases && after.levels.every((l, i) => l.walls === before.levels[i].walls && l.vertices === before.levels[i].vertices && l.openings === before.levels[i].openings && l.rooms === before.levels[i].rooms);
+    const sameLayout = after.staircases === before.staircases && !!after.basement === !!before.basement && after.levels.length === before.levels.length && floorsOf(after).every((l, i) => {
+      const was = floorsOf(before)[i];
+      return l.walls === was.walls && l.vertices === was.vertices && l.openings === was.openings && l.rooms === was.rooms;
+    });
     return sameLayout ? { document: after, note: "" } : tidyByHand(before, after, `${newIdPrefix()}t`);
   };
   /** Says what an edit led to; what it hid outside comes first. */
@@ -655,11 +675,11 @@ export function createEditorActions({ documents, session, project }: EditorStore
 
   /** After undo or redo, shows the floor that changed, and says so. */
   const followChange = (before: PlanDocument, after: PlanDocument, verb: string) => {
-    if (after.levels.length < 2) return;
+    if (floorsOf(after).length < 2) return;
     const changed = changedLevelId(before, after);
     if (!changed || changed === activeLevel().id) return;
     showLevel(changed === after.levels[0].id ? null : changed);
-    notify("info", `${verb} on the ${storeyName(levelIndex(after, changed)).toLowerCase()}.`);
+    notify("info", `${verb} on the ${storeyName(floorIndex(after, changed) ?? 0).toLowerCase()}.`);
   };
 
   const readOnly = () => session.getState().readOnly;
@@ -694,7 +714,7 @@ export function createEditorActions({ documents, session, project }: EditorStore
 
   /** On a house of several floors, what the command makes goes on the floor being edited. */
   const onActiveFloor = (command: PlanCommand): PlanCommand => {
-    if (command.levelId !== undefined || current().levels.length < 2) return command;
+    if (command.levelId !== undefined || floorsOf(current()).length < 2) return command;
     const creates = ON_ACTIVE_FLOOR.has(command.type) || (command.type === "replaceFurniture" && Array.isArray(command.remove) && command.remove.length === 0);
     return creates ? { ...command, levelId: activeLevel().id } : command;
   };
@@ -729,6 +749,8 @@ export function createEditorActions({ documents, session, project }: EditorStore
   interface LookStep {
     look: Appearance;
     plan: PlanDocument;
+    /** For a change to how the house lies on its plot: the site before it. */
+    plot?: { site: Site | undefined };
   }
   /** The looks to go back to, and the ones taken back. */
   const lookUndo: LookStep[] = [];
@@ -760,6 +782,12 @@ export function createEditorActions({ documents, session, project }: EditorStore
     countLooks();
     return true;
   }
+  /** The step that goes the other way from this one, which is about to be put back. */
+  const stepBack = (step: LookStep): LookStep => ({ look: lookNow(), plan: step.plan, ...(step.plot ? { plot: { site: project.getState().site } } : {}) });
+  const putStep = (step: LookStep) => {
+    if (step.plot) project.setState((p) => ({ site: step.plot!.site, revision: p.revision + 1 }));
+    else putLook(step.look);
+  };
   /** Puts a look back without an undo step of its own (Undo and Redo of a restored version). */
   function putLook(look: Appearance) {
     project.setState((p) => ({ appearance: look, revision: p.revision + 1 }));
@@ -796,6 +824,14 @@ export function createEditorActions({ documents, session, project }: EditorStore
 
     openFurnishDialog(roomIds?: Id[]) {
       session.setState({ furnishDialog: { roomIds } });
+    },
+
+    openDesignInside(roomIds?: Id[]) {
+      session.setState({ designInside: { roomIds } });
+    },
+
+    closeDesignInside() {
+      session.setState({ designInside: null });
     },
 
     closeFurnishDialog() {
@@ -952,12 +988,69 @@ export function createEditorActions({ documents, session, project }: EditorStore
       return showFilled(added, "Added");
     },
 
+    /** Gives an extension this many storeys, with rooms up there that the landing leads to, as one change you can undo. */
+    raiseExtension(id: Id, storeys: number): CommandResult {
+      if (staged()) return STAGED;
+      if (readOnly()) return READ_ONLY;
+      const doc = current();
+      const x = extensionStoreys(doc, id);
+      if (!x.length || x.length === storeys) return { ok: true, document: doc, createdIds: [], changed: false };
+      // A flat roof suits an extension lower than the house; one that reaches the top takes after the house's own.
+      const house = project.getState().appearance?.roofForm;
+      const full = storeys === doc.levels.length && storeys > x.length && x[0].extension.roof.form === "flat" && house && house !== "flat";
+      const raised = raiseExtension(doc, id, storeys, newIdPrefix(), full ? { roof: { form: house } } : {});
+      if (!raised.ok) {
+        const refused: CommandResult = { ok: false, issues: raised.issues };
+        reportFailure(refused);
+        return refused;
+      }
+      commit(raised.document);
+      notify("success", storeys > x.length ? `Added a storey. ${raised.text} Undo to take it back.` : "Took the top storey off the extension. Undo to put it back.");
+      return { ok: true, document: current(), createdIds: [], changed: true };
+    },
+
+    /** Digs a basement with stairs down to it and the rooms asked for (or the usual ones), as one change you can undo, and shows it. */
+    addBasement(rooms: readonly BasementRoom[] = []): CommandResult {
+      if (staged()) return STAGED;
+      if (readOnly()) return READ_ONLY;
+      const added = addFilledBasement(current(), newIdPrefix(), rooms.length ? { rooms } : {});
+      if (!added.ok) {
+        const refused: CommandResult = { ok: false, issues: added.issues };
+        reportFailure(refused);
+        return refused;
+      }
+      commit(added.document);
+      showLevel(added.levelId);
+      const missing = added.missing.length ? ` There was no space for: ${added.missing.map((r) => BASEMENT_ROOM_NAME[r].toLowerCase()).join(", ")}.` : "";
+      if (added.filled) notify("success", `${basementText(added)}${missing} Undo to take it back.`);
+      else notify("info", "Added the basement, but there's no space for stairs down to it, so it's empty. Draw its walls, then put in stairs.");
+      return { ok: true, document: current(), createdIds: [], changed: true };
+    },
+
     /** Lays out rooms and stairs on the top floor when it's still bare, as one change you can undo. */
     fillFloor(): CommandResult {
       if (staged()) return STAGED;
       if (readOnly()) return READ_ONLY;
       const plan = current();
       return showFilled(fillTopFloor(plan, newIdPrefix()), "Filled");
+    },
+
+    /** Lays the rooms asked for out inside the house's own outline while it's still bare, as one change you can undo. */
+    fillHouse(): CommandResult {
+      if (staged()) return STAGED;
+      if (readOnly()) return READ_ONLY;
+      const plan = current();
+      const brief = project.getState().brief;
+      const result = layoutsInside(plan, brief, { count: 1, idPrefix: newIdPrefix() });
+      const [first] = result.candidates;
+      if (!first) {
+        const refused: CommandResult = { ok: false, issues: [{ code: "invalid-value", message: result.issues[0]?.message ?? "These rooms don't fit in this outline.", entityIds: [] }] };
+        reportFailure(refused);
+        return refused;
+      }
+      const filled = this.dispatch({ type: "replaceDocument", document: { ...first.document, id: plan.id, name: plan.name } });
+      if (filled.ok) notify("success", `Laid out ${Object.keys(first.document.levels[0].rooms).length} rooms inside your outline. Change how many of each on the Rooms page.`);
+      return filled;
     },
 
     /** Moves stairs standing in a living space to the hall, as one change you can undo, and shows the floor they go up from. */
@@ -1025,8 +1118,8 @@ export function createEditorActions({ documents, session, project }: EditorStore
       const history = parked[planId];
       delete parked[planId];
       // The same floor of the other plan, if it has one.
-      const floor = levelIndex(state.history.present, activeLevel().id);
-      const sameFloor = floor > 0 ? history.present.levels[floor]?.id : undefined;
+      const floor = floorIndex(state.history.present, activeLevel().id) ?? 0;
+      const sameFloor = floor ? floorAt(history.present, floor)?.id : undefined;
       project.setState({ activePlanId: planId, parked, revision: p.revision + 1 });
       documents.setState({ history, preview: null, staged: null, revision: state.revision + 1, notice: null });
       session.setState({ activeLevelId: sameFloor ?? null, selection: null, hover: null, erased: [], wallDraft: null, openingDraft: null, furnitureDraft: null, stairsDraft: null, snap: null, drag: null });
@@ -1310,6 +1403,18 @@ export function createEditorActions({ documents, session, project }: EditorStore
       project.setState((p) => ({ site, revision: p.revision + 1 }));
     },
 
+    /** The house turned on its plot, or its street, garden or boundaries moved: one step that `undoOutside` takes back. */
+    setPlace(site: Site) {
+      const before = project.getState().site;
+      if (readOnly() || JSON.stringify(before) === JSON.stringify(site)) return;
+      pitchMoved = 0;
+      lookUndo.push({ look: lookNow(), plan: documents.getState().history.present, plot: { site: before } });
+      if (lookUndo.length > 30) lookUndo.shift();
+      lookRedo.length = 0;
+      this.setSite(site);
+      countLooks();
+    },
+
     setAppearance(patch: Partial<Appearance>) {
       project.setState((p) => ({ appearance: { ...DEFAULT_APPEARANCE, ...p.appearance, ...patch }, revision: p.revision + 1 }));
     },
@@ -1327,9 +1432,16 @@ export function createEditorActions({ documents, session, project }: EditorStore
       restoredLooks.set(documents.getState().history.present, { before, after: appearance });
     },
 
-    /** Applies a whole exterior style preset as one step that `undoLook` takes back. */
+    /**
+     * Puts a whole style on the house as one step: its look, and what it builds
+     * (a portico, a balcony), in place of what the last style built.
+     */
     applyExteriorPreset(id: ExteriorPresetId) {
-      changeLook((a) => applyExteriorPreset(a, id));
+      if (readOnly()) return;
+      const plan = current();
+      const styled = restyleHouse(plan, project.getState().appearance, id, newIdPrefix());
+      if (styled.document === plan || !commit(styled.document)) return void changeLook(() => styled.appearance);
+      this.replaceLook(styled.appearance, true);
     },
 
     /** A validated exterior edit (roof shape and finish stay consistent, pitch stays in range); one step for `undoLook`. */
@@ -1342,8 +1454,8 @@ export function createEditorActions({ documents, session, project }: EditorStore
       const step = lookUndo.pop();
       if (!step) return false;
       pitchMoved = 0;
-      lookRedo.push({ look: lookNow(), plan: step.plan });
-      putLook(step.look);
+      lookRedo.push(stepBack(step));
+      putStep(step);
       countLooks();
       return true;
     },
@@ -1352,8 +1464,8 @@ export function createEditorActions({ documents, session, project }: EditorStore
     redoLook(): boolean {
       const step = lookRedo.pop();
       if (!step) return false;
-      lookUndo.push({ look: lookNow(), plan: step.plan });
-      putLook(step.look);
+      lookUndo.push(stepBack(step));
+      putStep(step);
       countLooks();
       return true;
     },
@@ -1384,8 +1496,8 @@ export function createEditorActions({ documents, session, project }: EditorStore
     },
 
     /** Picks what the Furniture tool places and switches to it. */
-    chooseFurniture(kind: FurnitureKind) {
-      session.setState((s) => ({ settings: { ...s.settings, furniture: { ...s.settings.furniture, kind } } }));
+    chooseFurniture(kind: FurnitureKind, design?: string) {
+      session.setState((s) => ({ settings: { ...s.settings, furniture: { rotation: s.settings.furniture.rotation, kind, ...(design ? { design } : {}) } } }));
       this.setTool("furniture");
     },
 

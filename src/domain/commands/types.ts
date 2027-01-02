@@ -1,4 +1,5 @@
-import type { Circulation, Door, NewElement, NewGround, WallColour, WallFinish, WindowStyle, ExternalWallPreference, FloorMaterial, FloorTone, Furniture, FurnitureColour, GroundSurface, Id, Opening, PlanDocument, Point2, RoomInteriorStyle, SectionRoof, RoomType, Staircase, RoomPaint, Window, WorktopMaterial } from "../plan/types";
+import type { GroundStyle, POOL_SURROUNDS } from "../exterior/catalog";
+import type { Circulation, Door, NewElement, NewGround, WallColour, WallFinish, WindowShape, WindowStyle, PorchStyle, ExternalWallPreference, FloorMaterial, FloorTone, Furniture, FurnitureColour, GroundSurface, Id, Opening, PlanDocument, Point2, RoomInteriorStyle, SectionRoof, RoomType, Staircase, RoomPaint, Window, WorktopMaterial } from "../plan/types";
 import type { EnvelopeSide } from "../geometry/outline";
 
 export type IssueCode =
@@ -58,6 +59,8 @@ export type OpeningChanges = Partial<OpeningCommon> &
     shutters?: boolean | null;
     /** Windows: whether it stands out as a bay; `null` or `false` puts it back in the wall. */
     bay?: boolean | null;
+    /** Windows: its outline; `null` goes back to square. */
+    shape?: WindowShape | null;
     /** Doors: whether it's a garage door. */
     garage?: boolean | null;
     /** Doors in inside walls: whether it's an opening with no door in it. */
@@ -72,6 +75,8 @@ export interface ElementChanges {
   width?: number;
   depth?: number;
   roof?: "flat" | "gabled";
+  /** Porches only. */
+  style?: PorchStyle;
   finish?: WallFinish | null;
   /** Balconies only. */
   balustrade?: "metal" | "glass" | "timber";
@@ -85,9 +90,13 @@ export interface GroundChanges {
   depth?: number;
   /** Patios and driveways. */
   surface?: GroundSurface;
-  /** Garages. */
+  /** Garages, garden rooms and carports. */
   roof?: "gabled" | "hipped" | "flat";
-  /** Garages: `null` goes back to the house's own facing. */
+  /** What comes in several sorts: which. */
+  style?: GroundStyle;
+  /** Pools: what's laid round one. */
+  surround?: (typeof POOL_SURROUNDS)[number];
+  /** Garages and garden rooms: `null` goes back to the house's own facing. */
   finish?: WallFinish | null;
 }
 
@@ -100,8 +109,10 @@ export interface NewExtension {
   offset: number;
   width?: number;
   depth?: number;
-  /** To the top of its walls; the floor's ceiling height by default. */
+  /** From its top storey's floor to the top of its walls; the floor's ceiling height by default. */
   height?: number;
+  /** How many storeys it has, up to as many as the house; one by default. */
+  storeys?: number;
   roof?: SectionRoof;
   finish?: WallFinish;
   finishColour?: WallColour;
@@ -109,7 +120,7 @@ export interface NewExtension {
   copyOf?: Id;
 }
 
-export type ExtensionChanges = Partial<Pick<NewExtension, "wallId" | "offset" | "width" | "depth" | "height" | "roof">>;
+export type ExtensionChanges = Partial<Pick<NewExtension, "wallId" | "offset" | "width" | "depth" | "height" | "storeys" | "roof">>;
 
 /** Room metadata edits. `null` clears an optional program field. */
 export interface RoomChanges {
@@ -133,6 +144,10 @@ export interface RoomChanges {
 }
 
 export type FurnitureChanges = Partial<Pick<Furniture, "position" | "rotation" | "width" | "depth" | "height">> & {
+  /** null puts it back to the usual one for the room's style. */
+  design?: string | null;
+  /** For a piece on a wall: how high its foot is; null for the usual height. */
+  elevation?: number | null;
   /** `null` goes back to the style's colour. */
   colour?: FurnitureColour | null;
   /** `null` goes back to the usual worktop. */
@@ -297,6 +312,13 @@ export type PlanCommand = CommandBase &
          * dormers move up into the new roof.
          */
         lineUp?: boolean;
+      }
+    | {
+        /** A basement under the house, bare: as big as the ground floor, or with this outline (outside faces, plan coordinates), which may run out under the garden. */
+        type: "addBasement";
+        outline?: Point2[];
+        /** Ceiling height; 2.7 m by default. */
+        wallHeight?: number;
       }
     | { type: "removeLevel"; levelId: Id }
     | { type: "addStairs"; staircase: Staircase }

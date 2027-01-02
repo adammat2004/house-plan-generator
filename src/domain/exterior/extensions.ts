@@ -1,11 +1,11 @@
 import { analyzeEnvelope, type EnvelopeSide } from "../geometry/envelope";
 import { EPS, roundToPrecision } from "../geometry/numeric";
-import { outlineEdges, SIDE_NORMAL } from "../geometry/outline";
+import { isAngled, outlineEdges, SIDE_NORMAL } from "../geometry/outline";
 import { maximalRects } from "../geometry/maximalRects";
 import { overlapArea, pointInRing, rectToPolygon, type Ring } from "../geometry/polygons";
 import { rectFromPoints, type Rect } from "../geometry/vector";
 import { LIMITS } from "../plan/defaults";
-import type { Extension, Id, Level } from "../plan/types";
+import type { Extension, Id, Level, PlanDocument } from "../plan/types";
 
 /**
  * The house as sections: the main part, wings (the arms of an L, T or U)
@@ -78,6 +78,41 @@ export function extensionParts(level: Level): ExtensionParts[] {
 
 export const extensionById = (level: Level, id: Id): ExtensionParts | undefined => extensionParts(level).find((x) => x.extension.id === id);
 
+/** An extension's storeys from the ground up, by its id or any storey's; none when it isn't there. */
+export function extensionStoreys(doc: Pick<PlanDocument, "levels">, id: Id): ExtensionParts[] {
+  const own = doc.levels.find((l) => l.extensions?.[id])?.extensions?.[id];
+  const base = own?.base ?? id;
+  const out: ExtensionParts[] = [];
+  for (const level of doc.levels) {
+    const x = extensionParts(level).find((p) => (p.extension.base ?? p.extension.id) === base);
+    if (!x) break;
+    out.push(x);
+  }
+  return out;
+}
+
+/** How many storeys the extension of this id has. */
+export const storeysOf = (doc: Pick<PlanDocument, "levels">, id: Id): number => extensionStoreys(doc, id).length;
+
+/** How high the top of an extension's walls stands over the ground floor. */
+export function extensionTop(doc: PlanDocument, id: Id): number {
+  const all = extensionStoreys(doc, id);
+  return all.length ? roundToPrecision(doc.levels[all.length - 1].elevation - doc.levels[0].elevation + all[all.length - 1].height) : 0;
+}
+
+/** An extension as one box: its ground floor's plan, with the height of its top storey's walls. */
+export const wholeExtension = (doc: PlanDocument, id: Id): ExtensionParts | undefined => {
+  const all = extensionStoreys(doc, id);
+  return all.length ? { ...all[0], height: all[all.length - 1].height } : undefined;
+};
+
+/** Every extension of the house whole, its storeys as one. */
+export const wholeExtensions = (doc: PlanDocument): ExtensionParts[] => extensionParts(doc.levels[0]).flatMap((x) => wholeExtension(doc, x.extension.id) ?? []);
+
+/** Whether another storey of its extension stands on this floor's: then it has no roof here. */
+export const hasStoreyOver = (above: Level | null | undefined, x: ExtensionParts): boolean =>
+  Object.values(above?.extensions ?? {}).some((e) => e.base === (x.extension.base ?? x.extension.id));
+
 /** The extension a wall belongs to (its front, a side, or the house wall it covers), if any. */
 export const extensionOfWall = (level: Level, wallId: Id): ExtensionParts | undefined =>
   level.extensions ? extensionParts(level).find((x) => x.sideAId === wallId || x.frontWallId === wallId || x.sideBId === wallId || x.innerWallId === wallId) : undefined;
@@ -129,7 +164,7 @@ const shared = (a: Rect, b: Rect) => Math.max(0, Math.min(a.maxX, b.maxX) - Math
  */
 export function wingsOf(level: Level): Wing[] {
   const outline = houseOutline(level);
-  if (!outline || outline.ring.length <= 4) return [];
+  if (!outline || outline.ring.length <= 4 || isAngled(outline.ring)) return [];
   const { ring, wallIds } = outline;
   const sorted = (k: "x" | "y") => [...new Set(ring.map((p) => p[k]))].sort((a, b) => a - b);
   const rects = maximalRects(sorted("x"), sorted("y"), (x, y) => pointInRing(ring, { x, y }));

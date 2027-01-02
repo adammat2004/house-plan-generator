@@ -1,5 +1,6 @@
 "use client";
 
+import { floorsOf } from "@/domain/plan/levels";
 import { Menu, MenuItem } from "@/components/ui/controls";
 import { ArmchairIcon, GridIcon, LayersIcon, MagnetIcon, MoreIcon, OutlineIcon, SparkleIcon, TrashIcon } from "@/components/ui/icons";
 import { editor, useDocumentState, useSessionState } from "../../state/editor";
@@ -25,7 +26,7 @@ export function FloatingToolbar() {
   const snapEnabled = useSessionState((s) => s.settings.snapEnabled);
   const onBoard = useSessionState((s) => s.workspace === "design" && s.designView !== "plan");
   const layouts = useSessionState((s) => s.workspace === "design" && s.designView === "board");
-  const floors = useDocumentState((s) => s.history.present.levels.length);
+  const floors = useDocumentState((s) => floorsOf(s.history.present).length);
   // Stairs need a floor to go up to.
   const available = tools.filter((t) => floors > 1 || !MULTI_FLOOR_TOOLS.has(t));
   const inRail = available.filter((t) => !IN_MORE.has(t) && (inside ? INSIDE_TOOLS.has(t) : t !== "furniture"));
@@ -50,6 +51,7 @@ export function FloatingToolbar() {
       ))}
       <Menu
         label="More tools"
+        side="right"
         testId="tool-more"
         className="tool-more"
         summary={

@@ -112,8 +112,7 @@
 
 .plan-menu .menu-panel {
   min-width: 300px;
-  max-height: 440px;
-  overflow-y: auto;
+  max-height: min(440px, var(--menu-room));
 }
 
 .plan-option {
@@ -128,7 +127,7 @@
   width: 56px;
   height: 44px;
   border-radius: var(--r-sm);
-  background: var(--canvas);
+  background: var(--paper);
 }
 
 .plan-option-name {
@@ -168,9 +167,10 @@
   padding: var(--space-2);
 }
 
+/* Stacked as the house is: the top floor first, the basement last. */
 .floor-rows {
   display: flex;
-  flex-direction: column;
+  flex-direction: column-reverse;
   gap: 2px;
 }
 
@@ -204,7 +204,7 @@
   width: 48px;
   height: 40px;
   border-radius: var(--r-sm);
-  background: var(--canvas);
+  background: var(--paper);
 }
 
 .floor-add {
@@ -228,6 +228,34 @@
 .floor-add[aria-disabled="true"] {
   color: var(--ink-disabled);
   cursor: default;
+}
+
+.floor-card:has(.basement-picker) {
+  z-index: calc(var(--z-chrome) + 1);
+}
+
+/* Beside the card, not in it: grown taller, the card would run up under the tools. */
+.basement-picker {
+  position: absolute;
+  bottom: 0;
+  left: calc(100% + var(--space-2));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 300px;
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-3);
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+
+.basement-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
 }
 
 .floor-stairs {
@@ -404,7 +432,7 @@
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: var(--r-md);
-  background: var(--canvas);
+  background: var(--paper);
 }
 
 .option-card:hover:not(:disabled) .option-picture {
@@ -682,9 +710,9 @@
 
 .map-title {
   margin: 0;
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: var(--fs-display-s);
-  font-weight: 400;
+  font-weight: 600;
   line-height: 1.15;
 }
 
@@ -914,48 +942,49 @@
 }
 
 .site-photo-wash {
-  fill: color-mix(in srgb, var(--bg) 30%, transparent);
+  fill: color-mix(in srgb, var(--paper) 30%, transparent);
 }
 
 .site-buildable-area {
   fill: none;
-  stroke: var(--ink-3);
+  stroke: var(--plan-ink-2);
   stroke-width: 1.5;
   stroke-dasharray: 5 4;
 }
 
 .site-boundary-hedge {
   fill: none;
-  stroke: var(--accent);
+  stroke: var(--plan-accent);
   stroke-width: 3;
   stroke-dasharray: 1 5;
   stroke-linecap: round;
 }
 
 .site-road-edge {
-  stroke: var(--ink);
+  stroke: var(--plan-ink);
   stroke-width: 4;
   stroke-linecap: round;
 }
 
 .site-house-anchor {
   fill: var(--room-paper);
-  stroke: var(--ink);
+  stroke: var(--plan-ink);
   stroke-width: 1.5;
   fill-opacity: 0.9;
 }
 
 .site-house-anchor-label {
-  fill: var(--ink-2);
-  font-family: var(--font-serif-text);
+  fill: var(--plan-ink-2);
+  font-family: var(--font-display);
+  font-weight: 600;
   font-size: var(--fs-small);
   text-anchor: middle;
   dominant-baseline: middle;
 }
 
 .site-entrance-mark {
-  fill: var(--accent);
-  stroke: var(--surface);
+  fill: var(--plan-accent);
+  stroke: var(--brand);
   stroke-width: 2;
 }
 
@@ -967,14 +996,14 @@
 }
 
 .site-draft-corner {
-  fill: var(--accent);
-  stroke: var(--surface);
+  fill: var(--plan-accent);
+  stroke: var(--brand);
   stroke-width: 2;
 }
 
 .site-draft-line {
-  fill: color-mix(in srgb, var(--accent) 15%, transparent);
-  stroke: var(--accent);
+  fill: color-mix(in srgb, var(--plan-accent) 15%, transparent);
+  stroke: var(--plan-accent);
   stroke-width: 2;
   stroke-dasharray: 4 3;
 }
@@ -1018,9 +1047,9 @@
 
 .site-task-title {
   margin: 0;
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: var(--fs-display-s);
-  font-weight: 400;
+  font-weight: 600;
 }
 
 .site-task-title .optional {
@@ -1228,9 +1257,9 @@
 
 .review-header h2 {
   margin: var(--space-1) 0 0;
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: var(--fs-display-s);
-  font-weight: 400;
+  font-weight: 600;
   line-height: 1.15;
 }
 
@@ -1369,9 +1398,9 @@
 
 .plan-compare-head h2 {
   margin: 0;
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: var(--fs-display-s);
-  font-weight: 400;
+  font-weight: 600;
 }
 
 .plan-compare-lead {
@@ -1571,7 +1600,7 @@
   }
 }
 
-/* The serif wordmark beside the house in the top bar; it folds to the house when the bar is tight. */
+/* The wordmark beside the house in the top bar; it folds to the house when the bar is tight. */
 .top-bar .brand {
   display: flex;
   gap: var(--space-2);
@@ -1580,8 +1609,8 @@
 }
 
 .brand-wordmark {
-  font-family: var(--font-serif);
-  font-weight: 400;
+  font-family: var(--font-display);
+  font-weight: 600;
   font-size: calc(var(--fs-title) * 1.25);
   letter-spacing: -0.01em;
   line-height: 1;
@@ -1610,10 +1639,10 @@
   text-decoration: none;
 }
 
-/* The picked thing's name, in the title serif. */
+/* The picked thing's name, in the display face. */
 .inspector-card .card-title h2 {
-  font-family: var(--font-serif);
-  font-weight: 400;
+  font-family: var(--font-display);
+  font-weight: 600;
   font-size: var(--fs-display-s);
   line-height: 1.15;
   letter-spacing: -0.005em;
@@ -1676,9 +1705,9 @@
 
 .render-panel-head h2 {
   margin: 0 0 var(--space-1);
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: var(--fs-display-s);
-  font-weight: 400;
+  font-weight: 600;
 }
 
 .render-panel-head p {
@@ -1777,18 +1806,20 @@
   gap: 2px;
   padding: var(--space-1);
   border-radius: var(--r-pill);
-  background: var(--surface-3);
+  background: var(--glass);
+  box-shadow: var(--shadow-2);
 }
 
 .mode-tabs button {
-  padding: 7px 18px;
+  padding: 9px 20px;
   border: 0;
   border-radius: var(--r-pill);
   background: transparent;
   color: var(--ink-2);
   font: inherit;
+  font-family: var(--font-display);
   font-size: var(--fs-body);
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
@@ -1798,9 +1829,8 @@
 }
 
 .mode-tabs button.is-current {
-  background: var(--surface);
-  color: var(--ink);
-  box-shadow: var(--shadow-1);
+  background: var(--accent);
+  color: var(--on-brand);
 }
 
 .mode-tabs button[aria-disabled="true"] {
@@ -1815,10 +1845,8 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
-  min-height: 52px;
-  padding: 0 var(--space-4);
-  border-bottom: 1px solid var(--line);
-  background: var(--bg);
+  min-height: 48px;
+  padding: 0 var(--space-6);
 }
 
 /* The chat column. */
@@ -1826,10 +1854,14 @@
   display: flex;
   flex: none;
   flex-direction: column;
-  width: 360px;
+  width: 344px;
   min-height: 0;
-  border-right: 1px solid var(--line);
+  margin: 0 0 var(--space-5) var(--space-5);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xl);
   background: var(--surface);
+  box-shadow: var(--shadow-2);
 }
 
 .chat-header {
@@ -1849,8 +1881,9 @@
 /* Folded: a rail with one button to open the chat again. */
 .chat-column.is-folded {
   align-items: center;
+  align-self: flex-start;
   width: 56px;
-  padding-top: var(--space-3);
+  padding: var(--space-2) 0;
 }
 
 .chat-rail-open {
@@ -1904,10 +1937,6 @@
   font-size: var(--fs-body);
 }
 
-.chat-intro {
-  font-size: var(--fs-body);
-}
-
 /* A turn's changes: a bordered list with Keep and Undo along its foot. */
 .chat-log .assistant-changes {
   overflow: hidden;
@@ -1955,31 +1984,327 @@
   border-top: 1px solid var(--line);
 }
 
-.chat-chips {
+/* Before the first message: a welcome, then ideas for this house as cards. */
+.ideas-welcome {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-2) 0;
+  text-align: center;
 }
 
-.chat-chip {
-  padding: 6px 11px;
-  border: 0;
+.ideas-mark {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
   border-radius: var(--r-pill);
-  background: var(--accent-soft);
+  background: linear-gradient(150deg, var(--dusk-mid), var(--dusk-low));
+  color: var(--brand);
+}
+
+.ideas-welcome h3 {
+  margin: var(--space-1) 0 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-title);
+  font-weight: 600;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
+.ideas-welcome .chat-intro,
+.chat-step-note p {
+  margin: 0;
+  font-size: var(--fs-small);
+}
+
+.chat-step-note p + p {
+  margin-top: var(--space-1);
+}
+
+/* What someone likes: one question at a time, then a line that says it. */
+.taste-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-lg);
+}
+
+.taste-card header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.taste-card h3 {
+  margin: 0;
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+
+.taste-skip,
+.taste-said button {
+  min-height: 24px;
+  padding: 0 var(--space-1);
+  border: 0;
+  background: transparent;
   color: var(--accent-ink);
   font: inherit;
-  font-size: var(--fs-caption);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.taste-skip:hover,
+.taste-said button:hover {
+  text-decoration: underline;
+}
+
+.taste-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.taste-option {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  height: 100%;
+  padding: 6px 6px var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-small);
+  font-weight: 500;
   text-align: left;
   cursor: pointer;
 }
 
-.chat-chip:hover:not(:disabled) {
-  background: var(--accent-line);
+.taste-option:hover {
+  border-color: var(--accent-line);
+  background: var(--surface-3);
 }
 
-.chat-chip:disabled {
+.taste-option[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+
+.taste-swatch {
+  display: flex;
+  height: 24px;
+  overflow: hidden;
+  border-radius: var(--r-sm);
+}
+
+.taste-swatch > span {
+  flex: 1;
+}
+
+.taste-option.is-space {
+  gap: var(--space-1);
+  padding: var(--space-3);
+}
+
+.taste-option.is-space svg {
+  margin-bottom: var(--space-1);
+  color: var(--accent);
+}
+
+.taste-option.is-space span {
+  color: var(--ink-2);
+  font-size: var(--fs-caption);
+  font-weight: 400;
+}
+
+.taste-said {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+
+.ideas {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.ideas > h3 {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+
+.ideas > ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.idea {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 64px;
+  padding: 10px var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+}
+
+.idea:hover:not(:disabled) {
+  border-color: var(--accent-line);
+  background: var(--surface-3);
+}
+
+.idea:disabled {
   opacity: 0.6;
   cursor: default;
+}
+
+.idea-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-md);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.idea-words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.idea-words strong {
+  font-size: var(--fs-body);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.idea-words span {
+  color: var(--ink-2);
+  font-size: var(--fs-caption);
+  line-height: 1.4;
+}
+
+/* Over the end of the words, so they have the full width until it shows. */
+.idea-go {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  color: var(--accent);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.idea:hover:not(:disabled) .idea-go,
+.idea:focus-visible .idea-go {
+  opacity: 1;
+}
+
+/* Still being worked out. */
+.idea.is-waiting {
+  cursor: default;
+}
+
+.idea.is-waiting:hover {
+  border-color: var(--line);
+  background: var(--surface-2);
+}
+
+.idea.is-waiting .idea-words {
+  height: 12px;
+  border-radius: var(--r-xs);
+  background: var(--surface-3);
+}
+
+/* Under a reply: one line each. */
+.ideas.is-after {
+  gap: var(--space-2);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+}
+
+.ideas.is-after > ul {
+  gap: 0;
+}
+
+.ideas.is-after .idea {
+  min-height: 40px;
+  padding: 6px var(--space-2);
+  border-color: transparent;
+  border-radius: var(--r-md);
+  background: transparent;
+}
+
+.ideas.is-after .idea:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.ideas.is-after .idea-icon {
+  width: 20px;
+  height: 20px;
+  background: transparent;
+}
+
+.ideas.is-after .idea-words strong {
+  font-weight: 500;
+}
+
+.ideas-more {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--accent-ink);
+  font: inherit;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ideas-more:hover {
+  background: var(--surface-3);
 }
 
 .chat-focus {
@@ -2191,7 +2516,7 @@
   height: 30px;
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
-  background: var(--canvas);
+  background: var(--paper);
 }
 
 .version-text {
@@ -2259,21 +2584,27 @@
   flex: none;
 }
 
-/* Exterior: the outside panel, docked right. */
+/* Outside: the panel floats at the right, over the house, only while there's something in it. */
 .side-panel {
+  position: absolute;
+  top: 88px;
+  right: var(--space-5);
+  z-index: var(--z-panel);
   display: flex;
-  flex: none;
   flex-direction: column;
-  width: 320px;
-  min-height: 0;
+  width: 324px;
+  height: fit-content;
+  max-height: calc(100% - 88px - 250px);
   overflow-y: auto;
-  border-left: 1px solid var(--line);
+  border: 1px solid var(--line);
+  border-radius: var(--r-xl);
   background: var(--surface);
+  box-shadow: var(--shadow-3);
 }
 
-.outside-tree {
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--surface-3);
+/* What's picked is named over the box to ask in, which makes the bar a line taller. */
+.is-exterior:has(.outside-dock [data-testid="chat-focus"]) .side-panel {
+  max-height: calc(100% - 88px - 292px);
 }
 
 .outside-tree ul,
@@ -2349,9 +2680,9 @@
 
 .panel-title {
   margin: 0;
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: var(--fs-display-s);
-  font-weight: 400;
+  font-weight: 600;
 }
 
 .panel-section .field-hint,
@@ -2678,11 +3009,13 @@
   }
 
   .side-panel.is-sheet {
+    position: static;
     flex: none;
     width: auto;
     max-height: 55%;
-    border-top: 1px solid var(--line);
-    border-left: 0;
+    border-width: 1px 0 0;
+    border-radius: var(--r-xl) var(--r-xl) 0 0;
+    box-shadow: none;
   }
 
   .sheet-toggle {
@@ -2873,13 +3206,10 @@
 }
 
 .versions-menu .menu-panel {
-  display: flex;
-  flex-direction: column;
   gap: var(--space-3);
   width: 300px;
-  max-height: 60vh;
+  max-height: min(60vh, var(--menu-room));
   padding: var(--space-3);
-  overflow-y: auto;
 }
 
 .versions-menu .versions-list {
@@ -2923,7 +3253,7 @@
 }
 
 .layout-pages button.is-current {
-  border-bottom-color: var(--ink);
+  border-bottom-color: var(--accent);
   color: var(--ink);
   font-weight: 600;
 }
@@ -2952,23 +3282,6 @@
 }
 
 /* ── Outside: the panel ────────────────────────────────────────────────── */
-.outside-tabs {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  padding: var(--space-3) var(--space-5);
-  border-bottom: 1px solid var(--surface-3);
-  background: var(--surface);
-}
-
-.outside-tabs .segmented {
-  width: 100%;
-}
-
-.outside-tabs .segmented button {
-  flex: 1;
-}
-
 .panel-back {
   display: flex;
   flex: none;
@@ -2991,57 +3304,226 @@
   color: var(--ink);
 }
 
-.panel-section.add-outside {
-  gap: var(--space-3);
-  padding-top: var(--space-3);
-}
-
-.add-outside .detail-heading {
-  margin: 0;
-}
-
 .element-row > .button-row .btn {
   justify-content: flex-start;
   padding: 0;
 }
 
-.add-tiles {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+/* The house on its plot, from above: the street along the foot. */
+.plot-settings .field-label {
+  display: flex;
+  justify-content: space-between;
+}
+
+.plot-map {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+  touch-action: none;
+  user-select: none;
+}
+
+.plot-ground {
+  fill: var(--surface-3);
+}
+
+.plot-street {
+  fill: var(--surface);
+}
+
+.plot-map text {
+  font-family: var(--font-display);
+  font-weight: 600;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.plot-street-name,
+.plot-garden-name {
+  fill: var(--ink-2);
+}
+
+.plot-size {
+  fill: var(--ink);
+}
+
+.plot-thing {
+  fill: var(--line-strong);
+  pointer-events: none;
+}
+
+.plot-thing.is-paving {
+  opacity: 0.5;
+}
+
+.plot-house {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+  stroke-linejoin: round;
+  cursor: move;
+}
+
+.plot-front {
+  fill: var(--accent-ink);
+}
+
+.plot-line {
+  stroke: var(--ink-3);
+}
+
+.plot-grab {
+  fill: transparent;
+  stroke: transparent;
+}
+
+circle.plot-grab {
+  cursor: grab;
+}
+
+.plot-edge.is-upright {
+  cursor: ew-resize;
+}
+
+.plot-edge.is-level {
+  cursor: ns-resize;
+}
+
+.plot-edge:hover .plot-line {
+  stroke: var(--accent);
+}
+
+.plot-knob {
+  fill: var(--surface);
+  stroke: var(--ink-2);
+}
+
+.plot-arm {
+  stroke: var(--accent);
+  pointer-events: none;
+}
+
+.plot-turner {
+  fill: var(--accent);
+  stroke: var(--surface);
+  pointer-events: none;
+}
+
+.plot-turn {
+  display: flex;
+  align-items: center;
   gap: var(--space-2);
+}
+
+.plot-turn input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+
+.plot-gaps {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+
+.plot-problem {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  font-size: var(--fs-small);
+}
+
+/* The bar under the house: everything that can be added, then the box to ask in. */
+.outside-dock {
+  bottom: var(--space-5);
+  left: 50%;
+  z-index: var(--z-panel);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: max-content;
+  max-width: calc(100% - 2 * var(--space-5));
+  padding: var(--space-3);
+  border-radius: var(--r-xl);
+  background: var(--glass);
+  box-shadow: var(--shadow-3);
+  transform: translateX(-50%);
+}
+
+.dock-parts,
+.dock-foot,
+.dock-ask,
+.dock-more {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.dock-foot {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line);
+}
+
+.dock-ask {
+  flex: 1;
+  min-width: 0;
+}
+
+.dock-composer {
+  flex: 1;
+  min-width: 0;
+}
+
+/* As wide with four tiles as with ten, so it doesn't jump about between groups. */
+.dock-parts {
+  min-width: min(720px, 100%);
+}
+
+/* What can be added, a kind at a time, so there are never more than ten tiles. */
+.dock-groups {
+  align-self: flex-start;
+}
+
+.add-tiles {
+  display: flex;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
 }
 
 .add-tile {
   display: flex;
+  flex: 1;
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  padding: var(--space-1) var(--space-1) 6px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  background: var(--surface);
+  min-width: 0;
+  padding: var(--space-2) 6px;
+  border: 1px solid transparent;
+  border-radius: var(--r-lg);
+  background: transparent;
   color: var(--ink);
-  font: inherit;
-  font-size: var(--fs-small);
-  font-weight: 500;
+  font-family: var(--font-display);
+  font-size: var(--fs-caption);
+  font-weight: 600;
   cursor: pointer;
   touch-action: none;
 }
 
 .add-tile:hover {
-  border-color: var(--line-strong);
-  background: var(--surface-2);
+  background: var(--surface-3);
 }
 
 .add-tile.is-active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent-ink);
+  background: var(--accent);
+  color: var(--on-brand);
 }
 
 .outside-art {
-  width: 52px;
-  height: 39px;
+  width: 64px;
+  height: 48px;
 }
 
 .outside-art .art-house path,
@@ -3061,28 +3543,49 @@
 }
 
 .outside-art .art-line {
+  fill: none;
   stroke: var(--surface);
   stroke-width: 1.5;
 }
 
+.outside-art .art-stroke {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+/* Picked up, the tile is apricot, so its house goes dark. */
+.add-tile.is-active .art-new {
+  fill: var(--brand);
+}
+
 .storeys {
   display: flex;
+  flex: none;
+  flex-direction: column;
   align-items: center;
   justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-2) 6px var(--space-4);
+  border-left: 1px solid var(--line);
+  font-family: var(--font-display);
+  font-size: var(--fs-caption);
+  font-weight: 600;
 }
 
 .storeys-stepper {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 2px;
 }
 
 .storeys-stepper button {
-  width: 34px;
-  height: 34px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  background: var(--surface);
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--surface-3);
   color: var(--ink);
   font: inherit;
   font-size: var(--fs-title);
@@ -3091,7 +3594,7 @@
 }
 
 .storeys-stepper button:hover:not(:disabled) {
-  background: var(--surface-2);
+  background: var(--line-strong);
 }
 
 .storeys-stepper button:disabled {
@@ -3100,161 +3603,279 @@
 }
 
 .storeys-stepper output {
-  min-width: 20px;
-  font-weight: 600;
+  min-width: 26px;
+  font-size: var(--fs-title);
   text-align: center;
 }
 
-.draw-part {
-  display: flex;
+.dock-chat,
+.dock-more button {
+  display: inline-flex;
+  flex: none;
   align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3);
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  background: var(--surface);
+  justify-content: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
   color: var(--ink);
-  font: inherit;
+  font-family: var(--font-display);
   font-size: var(--fs-small);
-  text-align: left;
+  font-weight: 600;
   cursor: pointer;
 }
 
-.draw-part svg {
-  flex: none;
+.dock-chat {
+  width: 40px;
+  padding: 0;
   color: var(--accent);
 }
 
-.draw-part span {
-  display: flex;
-  flex-direction: column;
+.dock-chat:hover,
+.dock-more button:hover {
+  background: var(--surface-3);
 }
 
-.draw-part small {
-  color: var(--ink-3);
-  font-size: var(--fs-caption);
-}
-
-.draw-part:hover {
-  background: var(--surface-2);
-}
-
-.draw-part.is-active {
-  border-color: var(--accent);
+.dock-chat.is-active,
+.dock-more button.is-active {
   background: var(--accent-soft);
+  color: var(--accent-ink);
 }
 
-.outside-tree > summary {
-  display: flex;
+/* The message box, on one line until there's more to say. */
+.dock-composer .chat-footer {
+  gap: var(--space-2);
+  padding: 0;
+  border: 0;
+}
+
+.dock-composer .chat-compose {
   align-items: center;
-  justify-content: space-between;
-  color: var(--ink-2);
-  font-size: var(--fs-small);
-  font-weight: 600;
-  list-style: none;
-  cursor: pointer;
+  padding: 3px 3px 3px var(--space-2);
+  border-color: transparent;
+  border-radius: var(--r-xl);
+  background: var(--surface-3);
 }
 
-.outside-tree > summary::-webkit-details-marker {
-  display: none;
+.dock-composer .chat-compose:focus-within {
+  border-color: var(--accent);
 }
 
-.outside-tree[open] > summary svg {
-  transform: rotate(180deg);
+.dock-composer .chat-compose textarea {
+  field-sizing: content;
+  min-height: 24px;
+  max-height: 96px;
 }
 
 .exterior-opening > .button-row {
   padding: 0 var(--space-5) var(--space-6);
 }
 
-/* ── Outside: over the house ───────────────────────────────────────────── */
+/* ── Outside: the house fills the screen ───────────────────────────────── */
 .three-chrome > .outside-views {
+  /* In the corner beside the bar, under where the panel opens, so nothing moves when it does. */
   position: absolute;
-  bottom: var(--space-4);
-  left: 50%;
+  right: var(--space-5);
+  bottom: var(--space-5);
   z-index: var(--z-chrome);
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 2px;
-  padding: var(--space-1);
-  border-radius: var(--r-pill);
+  padding: 6px;
+  border-radius: var(--r-xl);
+  background: var(--glass);
   pointer-events: auto;
-  transform: translateX(-50%);
 }
 
-.outside-views > button:not(.icon-btn) {
-  height: 36px;
+.outside-views > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 84px;
+  height: 38px;
   padding: 0 var(--space-3);
   border: 0;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-lg);
   background: transparent;
   color: var(--ink);
-  font: inherit;
+  font-family: var(--font-display);
   font-size: var(--fs-small);
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
 }
 
-.outside-views > button:not(.icon-btn):hover {
-  background: var(--surface-2);
+.outside-views > button:hover {
+  background: var(--surface-3);
 }
 
-.outside-views .icon-btn {
-  border-radius: var(--r-pill);
-}
-
-.outside-views .icon-btn.is-active {
+.outside-views > button.is-active {
   background: var(--accent-soft);
   color: var(--accent-ink);
 }
 
-.three-chrome > .placing-note {
-  position: absolute;
-  top: var(--space-4);
-  left: 50%;
-  z-index: var(--z-panel);
+.view-turns {
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: max-content;
-  max-width: calc(100% - 2 * var(--space-4));
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
-  border-color: var(--accent-line);
-  pointer-events: auto;
-  transform: translateX(-50%);
+  justify-content: center;
+  gap: 2px;
 }
 
-.placing-note p {
-  margin: 0 var(--space-2) 0 0;
-  font-weight: 600;
+/* What to do next, in large type straight on the sky. */
+.three-chrome > .outside-prompt {
+  position: absolute;
+  top: 108px;
+  left: var(--space-8);
+  z-index: var(--z-chrome);
+  width: min(340px, 30%);
+  text-shadow: var(--shadow-1);
+  pointer-events: none;
 }
 
-.placing-note .btn {
-  flex: none;
+.outside-prompt h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-display-l);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.08;
 }
 
-.placing-note.is-problem {
-  border-color: var(--danger-line);
+.outside-prompt p {
+  margin: var(--space-3) 0 0;
+  font-size: var(--fs-title);
+  line-height: 1.5;
 }
 
-.placing-note.is-problem p {
+.outside-prompt.is-problem p {
+  width: fit-content;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--r-md);
+  background: var(--danger-soft);
   color: var(--danger-ink);
+}
+
+.outside-prompt .button-row {
+  margin-top: var(--space-4);
+  pointer-events: auto;
+}
+
+.outside-prompt .button-row {
+  display: flex;
+}
+
+.outside-prompt .btn-ghost {
+  background: var(--glass);
+  color: var(--ink);
+}
+
+/* Panels a page docks at its side float like the rest. */
+.concept-detail.layout-detail {
+  overflow: hidden;
+}
+
+@media (min-width: 1024px) {
+  .concept-detail.layout-detail {
+    margin: 0 var(--space-5) var(--space-5) 0;
+    border: 1px solid var(--line);
+    border-radius: var(--r-xl);
+    box-shadow: var(--shadow-2);
+  }
+
+  /* The view runs under the top bar, so there's nothing but the house and what floats over it. */
+  .editor-shell > .top-bar {
+    grid-row: 1;
+    grid-column: 1;
+  }
+
+  .editor-shell:has(> .workspace-body.is-exterior) > .top-bar {
+    pointer-events: none;
+  }
+
+  .top-bar > * {
+    pointer-events: auto;
+  }
+
+  .workspace-body.is-exterior {
+    position: relative;
+    grid-row: 1 / -1;
+    grid-column: 1;
+  }
+
+  /* Said so far, as a card at the left; it gives way to the words that say where to click. */
+  .is-exterior > .chat-column {
+    position: absolute;
+    top: 88px;
+    left: var(--space-5);
+    z-index: var(--z-panel);
+    max-height: calc(100% - 300px);
+    margin: 0;
+  }
+
+  /* The card is shorter there, so the ideas come first. */
+  .is-exterior .ideas-mark {
+    display: none;
+  }
+
+  .is-exterior .ideas-welcome {
+    padding-top: 0;
+  }
+
+  .is-exterior .idea {
+    min-height: 56px;
+    padding-block: var(--space-2);
+  }
+
+  .is-exterior:has([data-testid="placing-note"]) > .chat-column,
+  .is-exterior:has(> .chat-column, > .exterior-panel) [data-testid="outside-hint"] {
+    display: none;
+  }
+
+  .mode-exterior .notice-region {
+    top: 88px;
+  }
+}
+
+/* Narrower: the parts close up. */
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .outside-dock {
+    right: 136px;
+    left: var(--space-5);
+    width: auto;
+    max-width: none;
+    transform: none;
+  }
+
+  .outside-art {
+    width: 48px;
+    height: 36px;
+  }
+
+  .add-tile {
+    padding: 6px 2px;
+  }
+
+  .outside-prompt h2 {
+    font-size: var(--fs-display-m);
+  }
 }
 
 @media (max-width: 1023px) {
   /* The settings sheet and the read-only note have the foot of the view. */
   .three-chrome > .outside-views {
     top: var(--space-3);
+    right: auto;
     bottom: auto;
+    left: 50%;
+    flex-direction: row;
+    align-items: center;
+    border-radius: var(--r-pill);
+    transform: translateX(-50%);
   }
 
-  .three-chrome > .placing-note {
-    top: 68px;
-    flex-wrap: wrap;
-  }
-
-  .add-tiles {
-    grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  .outside-views > button {
+    min-width: 0;
   }
 }
 
@@ -3272,13 +3893,95 @@
 /* ── Finish ────────────────────────────────────────────────────────────── */
 /* Photos and drawings keep clear of the panel beside them. */
 .is-reviewing .present-overlay {
-  right: calc(380px + var(--gutter));
+  padding-right: calc(380px + 2 * var(--gutter));
+}
+
+/* There's no view to reset under a photo or a drawing. */
+.canvas-area:has(.present-overlay) .canvas-dock {
+  display: none;
+}
+
+/* ── Inside a room: its panel, the bar over the view, and words by the pointer ── */
+.room-dressing .panel-tabs-wrap {
+  padding: 0 var(--space-5);
+}
+
+.room-dressing .card-header {
+  justify-content: flex-start;
+}
+
+.room-dressing [data-part] {
+  scroll-margin-top: var(--space-4);
+}
+
+.choose-piece {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.room-bar-menu > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.room-bar-menu > summary:hover {
+  background: var(--surface-3);
+}
+
+.room-row {
+  display: flex;
+  align-items: center;
+}
+
+.room-row .icon-btn {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  color: var(--ink-3);
+}
+
+.room-row .icon-btn:hover {
+  color: var(--accent-ink);
+}
+
+.three-hint {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  padding: 5px 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  box-shadow: var(--shadow-3);
+  color: var(--ink);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.three-hint[hidden] {
+  display: none;
+}
+
+/* On narrow screens the bar over the view goes along the bottom, so the dock stands above it. */
+@media (max-width: 1023px) {
+  .canvas-area:has(.three-chrome > .three-bar) .bottom-centre {
+    bottom: calc(var(--space-3) + 52px);
+  }
 }
 
 @media (max-width: 1023px) {
   .is-reviewing .present-overlay {
-    right: 0;
     bottom: 55%;
+    padding-right: var(--gutter);
   }
 }
 
@@ -3286,9 +3989,146 @@
   width: 100%;
 }
 
-.review-footer .export-menu .menu-panel {
-  top: auto;
-  right: 0;
-  bottom: calc(100% + var(--space-1));
-  left: 0;
+/* ── Designing the inside in the background ────────────────────────────── */
+.interior-job {
+  padding: var(--space-1);
+  border-radius: var(--r-pill);
+  background: var(--glass);
+  box-shadow: var(--shadow-2);
+}
+
+.interior-job-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 36px;
+  padding: 0 var(--space-2);
+  color: var(--ink);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+
+.interior-job-summary.is-going svg:first-child {
+  animation: interior-job-glow 1.6s ease-in-out infinite alternate;
+}
+
+@keyframes interior-job-glow {
+  from {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .interior-job-summary.is-going svg:first-child {
+    animation: none;
+  }
+}
+
+.interior-job .menu-panel {
+  gap: var(--space-3);
+  width: 340px;
+  max-height: min(70vh, var(--menu-room));
+  padding: var(--space-3);
+}
+
+.interior-job progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--accent);
+}
+
+.interior-job .field-hint,
+.interior-job-hold p,
+p.interior-job-hold {
+  margin: 0;
+}
+
+.interior-job-hold {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+}
+
+.interior-job-rooms {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 80px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.interior-job-rooms li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-size: var(--fs-small);
+}
+
+.interior-job-mark {
+  flex: none;
+  width: 14px;
+  padding-top: 2px;
+  color: var(--accent);
+}
+
+.interior-job-room {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.interior-job-room span {
+  color: var(--ink-2);
+}
+
+/* Small, quiet buttons: the menu's own button style is for a list of entries. */
+.interior-job .menu-panel .btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: var(--fs-small);
+}
+
+.interior-job .menu-panel .btn-secondary {
+  background: var(--surface-3);
+}
+
+.interior-job .menu-panel .btn-primary {
+  background: var(--brand);
+  color: var(--on-brand);
+}
+
+.interior-job-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.design-inside textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+/* The bar is tight: the sparkle and the arrow stand for it, and it still says its words to a screen reader. */
+@media (max-width: 1439px) {
+  .interior-job-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }

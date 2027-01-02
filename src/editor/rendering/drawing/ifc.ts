@@ -1,5 +1,6 @@
 import { analyzeEnvelope } from "@/domain/geometry/envelope";
 import type { Ring } from "@/domain/geometry/polygons";
+import { floorsOf } from "@/domain/plan/levels";
 import type { PlanDocument } from "@/domain/plan/types";
 import { buildPlanScene } from "../scene/planScene";
 
@@ -110,7 +111,7 @@ export function planToIfc(plan: PlanDocument, opts: { name: string; now?: string
   s.add(`IFCRELAGGREGATES(${str(ifcGuid(`${plan.id}:site-building`))},$,$,$,${site},(${building}))`);
 
   const storeys: string[] = [];
-  for (const level of plan.levels) {
+  for (const level of floorsOf(plan)) {
     const g = (what: string) => str(ifcGuid(`${plan.id}:${level.id}:${what}`));
     const storeyPlace = local(buildingPlace, placement3(0, 0, level.elevation));
     const storey = s.add(`IFCBUILDINGSTOREY(${g("storey")},$,${str(level.name)},$,$,${storeyPlace},$,$,.ELEMENT.,${num(level.elevation)})`);

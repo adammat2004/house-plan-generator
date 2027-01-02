@@ -2,7 +2,7 @@ import { z } from "zod";
 import { DEFAULT_BRIEF, houseBriefSchema, normaliseBrief, type HouseBrief } from "../brief/schema";
 import type { PlanIssue } from "../commands/types";
 import { loadPlanDocument } from "../commands/serialization";
-import { EXTERIOR_FINISHES, GABLE_FACINGS, ROOF_FINISHES, WALL_COLOURS } from "../exterior/catalog";
+import { EAVES, EXTERIOR_FINISHES, GABLE_FACINGS, ROOF_PROFILES, TRIMS, ROOF_FINISHES, SECTION_ROOF_FINISHES, WALL_COLOURS } from "../exterior/catalog";
 import { INTERIOR_STYLES } from "../plan/schema";
 import type { Id, PlanDocument } from "../plan/types";
 import { siteSchema, type Site } from "./site";
@@ -64,13 +64,13 @@ export const PROJECT_LOCATION_LABEL: Record<ProjectLocation, string> = { ireland
 export const PROJECT_TYPE_LABEL: Record<ProjectType, string> = { house: "House", extension: "Extension", other: "Other" };
 
 /** How the house looks outside, for the 3D view. Recorded per project. */
-export { EXTERIOR_FINISHES, GABLE_FACINGS, WALL_COLOURS };
+export { EAVES, EXTERIOR_FINISHES, GABLE_FACINGS, ROOF_PROFILES, TRIMS, WALL_COLOURS };
 export const FRAME_FINISHES = ["black", "white", "oak", "grey", "bronze"] as const;
 export const DOOR_COLOURS = ["white", "black", "navy", "green", "red", "yellow", "oak"] as const;
 export { ROOF_FINISHES };
 export const ROOF_FORMS = ["hipped", "gabled", "flat"] as const;
-/** The finishes each roof shape can take: a membrane only lies flat, slate and tile only on a slope. */
-export const ROOF_FINISHES_FOR: Record<(typeof ROOF_FORMS)[number], readonly (typeof ROOF_FINISHES)[number][]> = { flat: ["membrane", "zinc"], hipped: ["slate", "tile", "shingle", "zinc"], gabled: ["slate", "tile", "shingle", "zinc"] };
+/** The finishes each roof shape can take: a membrane or a living roof only lies flat, slate, tile and thatch only on a slope. */
+export const ROOF_FINISHES_FOR: Record<(typeof ROOF_FORMS)[number], readonly (typeof ROOF_FINISHES)[number][]> = { flat: SECTION_ROOF_FINISHES.flat, hipped: SECTION_ROOF_FINISHES.hipped, gabled: SECTION_ROOF_FINISHES.gabled };
 
 /** How rooms are furnished and finished in photo renders. */
 export { INTERIOR_STYLES };
@@ -81,10 +81,13 @@ export const INTERIOR_STYLE_LABEL: Record<InteriorStyle, string> = {
   industrial: "Industrial",
   farmhouse: "Farmhouse",
   coastal: "Coastal",
+  cosy: "Cosy",
+  mid_century: "Mid-century",
+  traditional: "Classic",
 };
 
 /** The house's architectural style in exterior photo renders. */
-export const EXTERIOR_STYLES = ["contemporary", "farmhouse", "cottage", "craftsman", "scandinavian", "mediterranean", "traditional", "coastal"] as const;
+export const EXTERIOR_STYLES = ["contemporary", "farmhouse", "cottage", "craftsman", "scandinavian", "mediterranean", "traditional", "coastal", "georgian", "barn", "neoclassical", "chateau", "southern", "victorian", "tudor", "alpine", "log_cabin", "japanese", "tropical", "moroccan", "prairie", "mid_century"] as const;
 export const EXTERIOR_STYLE_LABEL: Record<(typeof EXTERIOR_STYLES)[number], string> = {
   contemporary: "Contemporary",
   farmhouse: "Modern farmhouse",
@@ -94,6 +97,20 @@ export const EXTERIOR_STYLE_LABEL: Record<(typeof EXTERIOR_STYLES)[number], stri
   mediterranean: "Mediterranean",
   traditional: "Traditional brick",
   coastal: "Coastal",
+  georgian: "Georgian",
+  barn: "Barn",
+  neoclassical: "Neoclassical",
+  chateau: "French château",
+  southern: "Southern mansion",
+  victorian: "Victorian",
+  tudor: "Tudor",
+  alpine: "Alpine chalet",
+  log_cabin: "Log lodge",
+  japanese: "Japanese",
+  tropical: "Tropical",
+  moroccan: "Moroccan",
+  prairie: "Prairie",
+  mid_century: "Mid-century",
 };
 
 /** Roof pitch in degrees, per pitched form. A flat roof has none. */
@@ -117,6 +134,12 @@ export const appearanceSchema = z.object({
   roofPitch: z.number().min(15).max(55).optional(),
   /** Optional: which way a gabled roof's ends face. Absent means the longer way, as before. Ignored on other roofs. */
   gableFacing: z.enum(GABLE_FACINGS).optional(),
+  /** Optional, on a hipped roof: absent means plain hips. */
+  roofProfile: z.enum(ROOF_PROFILES).optional(),
+  /** Optional: absent means eaves as deep as ever, and a parapet round a flat roof. */
+  eaves: z.enum(EAVES).optional(),
+  /** Optional: absent means none. */
+  trim: z.enum(TRIMS).optional(),
 });
 
 /** Whether two looks are the same, setting by setting. An absent setting only matches an absent one. */
@@ -193,6 +216,9 @@ export type RoofFinish = Appearance["roof"];
 export type WallColour = (typeof WALL_COLOURS)[number];
 export type DoorColour = (typeof DOOR_COLOURS)[number];
 export type InteriorStyle = (typeof INTERIOR_STYLES)[number];
+export type RoofProfile = (typeof ROOF_PROFILES)[number];
+export type Eaves = (typeof EAVES)[number];
+export type Trim = (typeof TRIMS)[number];
 export type ExteriorStyle = (typeof EXTERIOR_STYLES)[number];
 export type Sizing = z.infer<typeof sizingSchema>;
 export type PlanScope = z.infer<typeof planScopeSchema>;

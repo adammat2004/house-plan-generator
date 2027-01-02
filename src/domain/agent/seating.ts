@@ -11,7 +11,7 @@ import { runAll } from "./exteriorTools";
  * too it needs a sofa, clear of the units and the table.
  */
 
-const SOFAS: ReadonlySet<FurnitureKind> = new Set(["sofa_3", "sofa_2"]);
+const SOFAS: ReadonlySet<FurnitureKind> = new Set(["sofa_3", "sofa_2", "corner_sofa"]);
 const isLivingSpace = (level: Level, room: Room) => room.type === "kitchen_dining" && (/living|lounge|family/i.test(room.name) || !Object.values(level.rooms).some((r) => r.type === "living"));
 
 export function seatOpenPlans(document: PlanDocument, idPrefix: string): PlanDocument {
@@ -30,6 +30,34 @@ export function seatOpenPlans(document: PlanDocument, idPrefix: string): PlanDoc
         if (!done.ok) continue;
         doc = done.document;
         break;
+      }
+    }
+  }
+  return doc;
+}
+
+const BEDS: ReadonlySet<FurnitureKind> = new Set(["bed_king", "bed_double", "bed_single"]);
+
+/** Bedrooms with no bed in them. */
+export const bedless = (document: PlanDocument): Room[] =>
+  document.levels.flatMap((level) => Object.values(level.rooms).filter((r) => (r.type === "bedroom" || r.type === "primary_bedroom") && !furnitureInRoom(level, r.id).some((f) => BEDS.has(f.kind))));
+
+/** A bed in every bedroom that lost its own, as when a door that stays opens where it stood. A bed is worth more than what stands in its place. */
+export function bedsForAll(document: PlanDocument, idPrefix: string): PlanDocument {
+  let doc = document;
+  for (const { id: roomId } of bedless(document)) {
+    const level = doc.levels.find((l) => l.rooms[roomId])!;
+    const items = furnitureInRoom(level, roomId);
+    if (!items.length) continue;
+    const spare = items.filter((f) => f.kind !== "wardrobe");
+    tries: for (const out of [[], ...(spare.length ? [spare] : []), items]) {
+      const ctx = roomContext(level, roomId, new Set(out.map((f) => f.id)), levelKeepOut(doc, level.id));
+      for (const kind of ["bed_double", "bed_single"] as const) {
+        const spot = ctx && spotFor(ctx, items.filter((f) => !out.includes(f)), kind, {});
+        const done = spot && runAll(doc, [{ type: "replaceFurniture", remove: out.map((f) => f.id), add: [toFurniture(spot, `${idPrefix}${roomId}-bed`)], levelId: level.id }], idPrefix);
+        if (!done || !done.ok) continue;
+        doc = done.document;
+        break tries;
       }
     }
   }
@@ -57,7 +85,7 @@ function seats(doc: PlanDocument, level: Level, roomId: string, standing: Furnit
 
 const ESSENTIALS: Array<[string, ReadonlySet<FurnitureKind>]> = [
   ["the sofa", SOFAS],
-  ["the dining table", new Set<FurnitureKind>(["dining_set_6", "dining_set_4"])],
+  ["the dining table", new Set<FurnitureKind>(["dining_set_10", "dining_set_6", "dining_set_4"])],
   ["the TV unit", new Set<FurnitureKind>(["tv_unit"])],
   ["the desk", new Set<FurnitureKind>(["desk"])],
 ];

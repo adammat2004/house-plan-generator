@@ -7,6 +7,7 @@ import { editor, editorStores, useSessionState } from "../state/editor";
 import { inRefine, type SessionState } from "../state/stores";
 import { toolController } from "../tools/instance";
 import type { PointerInput } from "../tools/controller";
+import { enterRoom } from "./workspace/inside";
 import { resizeViewport } from "../viewport/viewport";
 
 const CURSORS = {
@@ -39,6 +40,7 @@ function cursorOver(s: SessionState): string {
     const axis = wall && deriveLevelGeometry(level).axes.get(h.id);
     // An outside wall moves once it's picked; until then it's picked like anything else.
     if (!axis || (wall.role === "external" && !(s.selection?.kind === "wall" && s.selection.id === h.id))) return "pointer";
+    if (axis.orientation === "oblique") return axis.normal.x * axis.normal.y > 0 ? "nesw-resize" : "nwse-resize";
     return axis.orientation === "horizontal" ? "row-resize" : "col-resize";
   }
   return "pointer";
@@ -189,6 +191,11 @@ export default function PlanCanvas() {
         pendingMove.current = input(e);
         flushMove();
         toolController.pointerUp();
+      }}
+      onDoubleClick={() => {
+        // In Inside, a room clicked twice is gone into.
+        const s = editorStores.session.getState();
+        if (s.mode === "interior" && s.tool === "select" && s.selection?.kind === "room") enterRoom(s.selection.id);
       }}
       onPointerCancel={(e) => {
         trackTouch(e, "up");

@@ -36,6 +36,7 @@ import {
   SofaIcon,
   SparkleIcon,
   SwapIcon,
+  WalkIcon,
   WindowIcon,
 } from "@/components/ui/icons";
 import { MATERIAL_SWATCH } from "../../rendering/konva/theme";
@@ -43,11 +44,11 @@ import { design, editor, useDocumentState, useProjectState, useSessionState } fr
 import type { InspectorTab } from "../../state/stores";
 import { RoomPhotoButton } from "../assistant/RoomPhotoButton";
 import { FurnitureArt } from "../furniture/FurnitureArt";
-import { StyleNote } from "../furniture/FurnishInStyleDialog";
 import { AiOptions, QuickActions } from "./RoomOptions";
 import { pickFurniture } from "../shell/tools";
 import { InspectorFrame, MoreSettings, run, Section } from "./frame";
 import { SwatchDots } from "./SwatchDots";
+import { enterRoom } from "../workspace/inside";
 
 export const ROOM_TYPE_OPTIONS: ReadonlyArray<{ value: RoomType; label: string }> = ROOM_TYPES.map((value) => ({
   value,
@@ -162,6 +163,7 @@ export function RoomInspector({ level, roomId, focusKey }: { level: Level; roomI
 /** What people do with a room, its look, and what it is. */
 function DesignTab({ level, roomId, focusKey }: { level: Level; roomId: string; focusKey: number | null }) {
   const room = level.rooms[roomId];
+  const inside = useSessionState((s) => s.mode === "interior");
   // The quick action picked, whose options the AI Designer shows.
   const [picked, setPicked] = useState<RoomGoal | null>(null);
   const setType = (type: RoomType) => {
@@ -171,6 +173,13 @@ function DesignTab({ level, roomId, focusKey }: { level: Level; roomId: string; 
   };
   return (
     <>
+      {inside && (
+        <div className="card-section">
+          <Button variant="primary" className="btn-block" onClick={() => enterRoom(roomId)} data-testid="step-inside">
+            <WalkIcon width={18} height={18} /> Step inside
+          </Button>
+        </div>
+      )}
       <QuickActions roomId={roomId} type={room.type} picked={picked} onPick={setPicked} />
       <AiOptions level={level} roomId={roomId} picked={picked} onPick={setPicked} />
       <RoomActions level={level} roomId={roomId} />
@@ -255,7 +264,7 @@ function Dimensions({ level, roomId, area }: { level: Level; roomId: string; are
 const arrangements = new Map<string, number>();
 
 /** What's in the room, and quick ways to lay it out or add to it. */
-function RoomFurniture({ level, roomId }: { level: Level; roomId: string }) {
+export function RoomFurniture({ level, roomId, onAdd }: { level: Level; roomId: string; /** Instead of the Furniture tool, which needs the plan. */ onAdd?: () => void }) {
   const room = level.rooms[roomId];
   const items = furnitureInRoom(level, roomId);
   const problems = furnitureIssues(level);
@@ -280,7 +289,7 @@ function RoomFurniture({ level, roomId }: { level: Level; roomId: string }) {
         <div className="panel-empty" data-testid="room-furniture">
           <ArmchairIcon width={26} height={26} />
           <strong>No furniture yet</strong>
-          <p>{standard ? "Furnish the room for a typical layout, or add pieces one at a time." : "Add pieces one at a time with the Furniture tool."}</p>
+          <p>{standard ? "Furnish the room for a typical layout, or add pieces one at a time." : onAdd ? "Add pieces one at a time." : "Add pieces one at a time with the Furniture tool."}</p>
         </div>
       )}
       <div className="button-row">
@@ -289,7 +298,7 @@ function RoomFurniture({ level, roomId }: { level: Level; roomId: string }) {
             <SparkleIcon width={16} height={16} /> {items.length ? "Lay out again" : "Furnish room"}
           </Button>
         )}
-        <Button onClick={() => pickFurniture(usual[0] ?? "plant")} data-testid="add-furniture">
+        <Button onClick={onAdd ?? (() => pickFurniture(usual[0] ?? "plant"))} data-testid="add-furniture">
           <PlusIcon width={16} height={16} /> Add a piece
         </Button>
       </div>
@@ -324,9 +333,6 @@ function RoomFurniture({ level, roomId }: { level: Level; roomId: string }) {
 /** How the room looks: the house's interior style, this room's own style, its walls and its floor. */
 function StyleAndFinishes({ roomId, room }: { roomId: string; room: Room }) {
   const houseStyle = useProjectState((s) => s.appearance?.interiorStyle) ?? DEFAULT_INTERIOR_STYLE;
-  const floor = room.floorMaterial ?? null;
-  const paint = room.wallColour ?? null;
-  const shown = room.interiorStyle ?? houseStyle;
   return (
     <Section title="Style and finishes">
       {!room.locked && <RoomPhotoButton roomName={room.name} />}
@@ -344,8 +350,18 @@ function StyleAndFinishes({ roomId, room }: { roomId: string; room: Room }) {
         testId="room-style-override"
         onChange={(v: string) => run({ type: "updateRoom", roomId, changes: { interiorStyle: v === NOT_SET ? null : (v as InteriorStyle) } })}
       />
-      <StyleNote style={shown} />
-      <span className="field-label" id={`paint-${roomId}`}>
+      <PaintAndFloor roomId={roomId} room={room} />
+    </Section>
+  );
+}
+
+/** The room's wall paint and its floor. */
+export function PaintAndFloor({ roomId, room }: { roomId: string; room: Room }) {
+  const floor = room.floorMaterial ?? null;
+  const paint = room.wallColour ?? null;
+  return (
+    <>
+      <span className="field-label" id={`paint-${roomId}`} data-part="walls">
         Wall paint
       </span>
       <div className="swatch-grid" role="radiogroup" aria-labelledby={`paint-${roomId}`} data-testid="room-wall">
@@ -365,7 +381,7 @@ function StyleAndFinishes({ roomId, room }: { roomId: string; room: Room }) {
         ))}
       </div>
       {!paint && <p className="field-hint">No paint chosen: the walls stay the house&apos;s off-white.</p>}
-      <span className="field-label" id={`floor-${roomId}`}>
+      <span className="field-label" id={`floor-${roomId}`} data-part="floor">
         Flooring
       </span>
       <div className="swatch-grid" role="radiogroup" aria-labelledby={`floor-${roomId}`} data-testid="room-floor">
@@ -395,7 +411,7 @@ function StyleAndFinishes({ roomId, room }: { roomId: string; room: Room }) {
         />
       )}
       {!floor && <p className="field-hint">Not chosen yet: the plan shows the floor this kind of room usually has.</p>}
-    </Section>
+    </>
   );
 }
 
@@ -436,6 +452,8 @@ function RoomActions({ level, roomId }: { level: Level; roomId: string }) {
       </button>
       <Menu
         label="Swap with another room"
+        side="above"
+        fill
         testId="swap-room"
         className="swap-menu"
         summary={

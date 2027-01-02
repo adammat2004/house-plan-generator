@@ -6,6 +6,7 @@ import { httpInterpreter } from "./aiInterpreter";
 import { httpPhotoRenderer } from "./imageRenderer";
 import { createRenders, type RendersState } from "./renders";
 import { createAssistant, type AssistantState } from "./assistant";
+import { createInteriorJobs, type InteriorJobsState } from "./interiorJobs";
 import { agentContextOf } from "./outside";
 import { createDesignActions } from "./design";
 import { createRoomOptions, type RoomOptionsState } from "./roomOptions";
@@ -21,11 +22,24 @@ export const design = createDesignActions(editorStores, editor, planner, httpInt
 /** What each quick action would do for the room picked in Refine, worked out in idle moments. */
 export const roomOptions = createRoomOptions(editorStores, planner, design.remember);
 
+/** Designs the inside of the house in the background, room by room. */
+export const interiorJobs = createInteriorJobs(editorStores, editor, { chatBusy: () => assistant.store.getState().running });
+
 /** The chat assistant: asks the server's tool loop and applies each turn as one undo step. */
 export const assistant = createAssistant(editorStores, editor, undefined, undefined, () => {
   const s = editorStores.session.getState();
   return agentContextOf(editorStores.documents.getState().history.present, s.mode, s.selection);
+}, (request) => {
+  const started = interiorJobs.start(request);
+  return started.ok ? `Designing ${started.rooms} room${started.rooms === 1 ? "" : "s"} in the background. See how it's going at the top of the screen.` : started.message;
 });
+assistant.store.subscribe((s, before) => {
+  if (before.running && !s.running) interiorJobs.nudge();
+});
+
+export function useInteriorJobs<T>(selector: (state: InteriorJobsState) => T): T {
+  return useStore(interiorJobs.store, selector);
+}
 
 export function useAssistantState<T>(selector: (state: AssistantState) => T): T {
   return useStore(assistant.store, selector);

@@ -52,7 +52,7 @@ describe("replan_house", () => {
       ["add_to_garden", { kind: "driveway", surface: "tarmac" }],
       ["add_balcony", { balustrade: "glass" }],
     ] as const) doc = changed(call(doc, name, input)).document;
-    const out = changed(call(doc, "replan_house", { bedrooms: 5 }));
+    const out = changed(call(doc, "replan_house", { bedrooms: 5, outsideMayChange: true }));
     const now = garden(out.document);
     expect(now.map((g) => g.kind).sort()).toEqual(["driveway", "garage", "patio"]);
     const of = <K extends string>(kind: K) => now.find((g) => g.kind === kind)!;
@@ -159,9 +159,16 @@ describe("replan_house", () => {
   });
 
   it("reaches three floors, with the bedrooms shared between the upper two", () => {
-    const out = changed(call(made(), "replan_house", { bedrooms: 6, storeys: 3 }));
+    const out = changed(call(made(), "replan_house", { bedrooms: 6, storeys: 3, threeFloorsAskedFor: true }));
     expect(out.document.levels).toHaveLength(3);
     expect(countRooms(out.document).bedrooms).toBe(6);
+  });
+
+  it("gives a mansion two floors unless three were asked for", () => {
+    const doc = made();
+    const mansion = { bedrooms: 6, bathrooms: 7, rooms: { ensuite: 6, office: 1, utility: 1 }, outsideMayChange: true };
+    expect(call(doc, "replan_house", { ...mansion, storeys: 3 })).toMatchObject({ ok: false, code: "three-floors-unasked" });
+    expect(changed(call(doc, "replan_house", { ...mansion, storeys: 2 })).document.levels).toHaveLength(2);
   });
 
   it("opens the plan up, adds a study, and changes the shape", () => {
@@ -175,7 +182,7 @@ describe("replan_house", () => {
   });
 
   it("adds a room downstairs, and says so, when an open plan is too little to carry the bedrooms", () => {
-    const out = changed(call(made({ bedrooms: 4, bathrooms: 3, storeys: 2 }), "replan_house", { rooms: { open_plan: 1 } }));
+    const out = changed(call(made({ bedrooms: 4, bathrooms: 3, storeys: 2 }), "replan_house", { rooms: { open_plan: 1 }, outsideMayChange: true }));
     expect(out.summary).toMatch(/is added downstairs/);
     expect(countRooms(out.document).bedrooms).toBe(4);
   });
@@ -188,13 +195,13 @@ describe("replan_house", () => {
     };
     const keep = changed(call(drawn, "replan_house", { bedrooms: 3, bathrooms: 2, rooms: { kitchen_dining: 1, living_room: 1 } }, { sizing: { footprint: "source" } }));
     expect(size(keep.document)).toEqual(size(drawn));
-    const grown = changed(call(newHouse(6, 6), "replan_house", { bedrooms: 4, bathrooms: 2, rooms: { kitchen_dining: 1, living_room: 1 } }, { sizing: { footprint: "source" } }));
+    const grown = changed(call(newHouse(6, 6), "replan_house", { outsideMayChange: true, bedrooms: 4, bathrooms: 2, rooms: { kitchen_dining: 1, living_room: 1 } }, { sizing: { footprint: "source" } }));
     expect(JSON.stringify(grown.data?.plannerNotes)).toMatch(/changed size/);
   });
 
   it("stays inside the plot, refuses pinned rooms, and needs something to change", () => {
     const doc = made();
-    const tight = call(doc, "replan_house", { bedrooms: 5 }, { sizing: { footprint: "auto", plot: { maxWidth: 5, maxDepth: 6 } } });
+    const tight = call(doc, "replan_house", { bedrooms: 5, outsideMayChange: true }, { sizing: { footprint: "auto", plot: { maxWidth: 5, maxDepth: 6 } } });
     expect(tight).toMatchObject({ ok: false, code: "does-not-fit" });
     const pinned = apply(doc, { type: "updateRoom", roomId: roomOf(doc, "primary_bedroom").id, changes: { locked: true } });
     expect(call(pinned, "replan_house", { bedrooms: 5 })).toMatchObject({ ok: false, code: "room-pinned" });

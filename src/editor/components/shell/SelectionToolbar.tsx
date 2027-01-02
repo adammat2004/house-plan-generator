@@ -10,6 +10,7 @@ import { canEditPlan, displayedDocument, only3d, type Selection } from "../../st
 import { toolController } from "../../tools/instance";
 import { selectionAnchor, selectionBounds } from "../../viewport/anchor";
 import { deleteSelection } from "../useKeyboardShortcuts";
+import { enterRoom } from "../workspace/inside";
 import { addOpeningHere, centreOpening } from "./planActions";
 
 /**
@@ -180,10 +181,16 @@ function actionsFor(selection: NonNullable<Selection>, level: ReturnType<typeof 
 
 function RoomActions({ roomId }: { roomId: Id }) {
   const running = useSessionState((s) => s.designer.status === "running");
+  const inside = useSessionState((s) => s.mode === "interior");
   const level = useActiveLevel(true);
   const others = Object.values(level.rooms).filter((r) => r.id !== roomId);
   return (
     <>
+      {inside && (
+        <button type="button" className="quick-text" onClick={() => enterRoom(roomId)} data-testid="toolbar-step-inside">
+          Step inside
+        </button>
+      )}
       <Action label="Generate variations" disabled={running} onClick={() => void design.openRoomVariations(roomId)} testId="toolbar-variations">
         <VariationsIcon width={18} height={18} />
       </Action>

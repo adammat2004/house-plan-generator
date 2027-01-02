@@ -18,14 +18,31 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
+
+  # The browser workflows, in four parts side by side: 3D is slow to draw
+  # without a graphics card, and in one job they ran up against its time limit.
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
       - run: npx playwright install --with-deps chromium
       # Builds, then runs the browser workflows. playwright.config.ts starts the
       # server with empty AI keys, so CI never makes paid Claude or Gemini calls.
-      - run: npm run test:e2e
+      - run: npm run test:e2e -- --shard=${{ matrix.part }}/4
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-results
+          name: playwright-results-${{ matrix.part }}
           path: test-results/
           retention-days: 7
 

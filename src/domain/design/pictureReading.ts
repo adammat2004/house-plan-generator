@@ -55,7 +55,7 @@ export function briefFromPicture(brief: HouseBrief, reply: PictureReply): HouseB
     if (next.bedrooms > BRIEF_LIMITS.maxBedrooms || next.bathrooms > BRIEF_LIMITS.maxBathrooms) next = brief;
   }
   if (reply.houseShape) next = { ...next, houseShape: reply.houseShape };
-  if (reply.storeys === 1 || reply.storeys === 2) next = { ...next, storeys: reply.storeys };
+  if (reply.storeys === 1 || reply.storeys === 2 || reply.storeys === 3) next = { ...next, storeys: reply.storeys };
   const notes = reply.notes.map((n) => n.trim()).filter(Boolean);
   if (notes.length) {
     const joined = [brief.additionalInstructions.trim(), ...notes].filter(Boolean).join("\n");

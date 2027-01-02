@@ -1,7 +1,9 @@
+import { floorsOf } from "../plan/levels";
 import type { PlanCommand } from "../commands";
 import { floorFor } from "../design/program";
-import { ELEMENT_LABEL, ELEMENT_LIMITS, WINDOW_STYLE_LABEL } from "../exterior/catalog";
-import { extensionById, extensionParts, extensionSetback, extensionWallIds, wingsOf, type ExtensionParts } from "../exterior/extensions";
+import { ELEMENT_LABEL, ELEMENT_LIMITS, WINDOW_STYLE_LABEL, inRoof } from "../exterior/catalog";
+import { raiseExtension } from "../design/extensionStoreys";
+import { extensionById, extensionParts, extensionSetback, extensionStoreys, extensionWallIds, storeysOf, wingsOf, type ExtensionParts } from "../exterior/extensions";
 import { compassSide, rearSideOf, type StreetSide } from "../exterior/facing";
 import { furnishRoom } from "../furniture/furnish";
 import { furnitureInRoom } from "../furniture/layout";
@@ -13,9 +15,11 @@ import type { ExteriorElement, Id, Level, NewElement, PlanDocument, Room, RoomTy
 import { placeBalcony, roomTypeBehind } from "../exterior/balcony";
 import { ACROSS, bayFit } from "./bays";
 import { fitOn, runAll, wallsFacing } from "./exteriorTools";
+import { markLike } from "./houseStyle";
 import { frontDoorCommands } from "./frontDoor";
 import { frontWindowCommands } from "./frontWindows";
 import { addGarageOn, darkRooms } from "./garage";
+import { sameFinishes, type SameWalls } from "./keepOutside";
 
 /**
  * What a person chose for their house, put onto a new layout of it: the
@@ -95,17 +99,22 @@ const windowsOn = (level: Level, side: EnvelopeSide): Window[] => {
   return Object.values(level.openings).filter((o): o is Window => o.kind === "window" && walls.has(o.wallId));
 };
 
-/** The outside of `from` put onto `to`, a new layout of the same house with no extensions yet. */
-export function carryExterior(from: PlanDocument, to: PlanDocument, idPrefix: string, roofForm?: "flat" | "hipped" | "gabled"): CarriedOver & { rooms: Array<{ from: Id; to: Id }> } {
+/**
+ * The outside of `from` put onto `to`, a new layout of the same house with no extensions yet. With `same`, the two
+ * have the same outside walls and `to` has its windows and doors back already, so the rest goes exactly where it was.
+ */
+export function carryExterior(from: PlanDocument, to: PlanDocument, idPrefix: string, roofForm?: "flat" | "hipped" | "gabled", same?: SameWalls | null): CarriedOver & { rooms: Array<{ from: Id; to: Id }> } {
   const kept: string[] = [];
   const lost: string[] = [];
   const rooms: Array<{ from: Id; to: Id }> = [];
   const [was, now] = [rearSideOf(from.levels[0]), rearSideOf(to.levels[0])];
   let doc = to;
   let step = 0;
+  /** Goes in the id of what came with a style, so the next style still takes it off. */
+  let mark = "";
   const run = (commands: PlanCommand[]): boolean => {
     if (!commands.length) return false;
-    const result = runAll(doc, commands, `${idPrefix}k${step++}-`);
+    const result = runAll(doc, commands, `${idPrefix}k${step++}-${mark}`);
     if (result.ok) doc = result.document;
     return result.ok;
   };
@@ -128,6 +137,22 @@ export function carryExterior(from: PlanDocument, to: PlanDocument, idPrefix: st
     doc = built.document;
     rooms.push({ from: room.id, to: built.roomId });
     kept.push(`the ${name}`);
+    // Its upper storeys go back up with it, fitted to the new floors, as high as the new house goes.
+    const old = extensionStoreys(from, x.extension.id);
+    if (old.length < 2) continue;
+    const id = Object.values(doc.levels[0].extensions ?? {}).find((e) => e.roomId === built.roomId)!.id;
+    const raised = raiseExtension(doc, id, Math.min(old.length, doc.levels.length), `${idPrefix}x${step++}-`, { height: old.at(-1)!.height });
+    if (raised.ok) {
+      doc = raised.document;
+      raised.roomIds.forEach((to, k) => rooms.push({ from: old[k + 1].extension.roomId, to }));
+      const parts = extensionStoreys(doc, id);
+      const faces = parts.slice(1).flatMap((p, k): PlanCommand[] => {
+        const wall = from.levels[k + 1].walls[old[k + 1].frontWallId];
+        return wall.finish ? [{ type: "setWallFinish", wallIds: [p.sideAId, p.frontWallId, p.sideBId], finish: wall.finish, colour: wall.finishColour ?? null }] : [];
+      });
+      run(faces);
+    }
+    if (storeysOf(doc, id) < old.length) lost.push(`the upper storey of the ${name} ${where(side)}`);
   }
 
   // Wall finishes, floor by floor and side by side.
@@ -137,6 +162,10 @@ export function carryExterior(from: PlanDocument, to: PlanDocument, idPrefix: st
   const finishOf = (level: Level, side: StreetSide, rear: EnvelopeSide) =>
     most((faceOf(level, compassSide(side, rear))?.walls ?? []).map((w) => ({ key: `${level.walls[w.id].finish}|${level.walls[w.id].finishColour}`, value: level.walls[w.id], weight: w.length })));
   doc.levels.forEach((_, i) => {
+    if (same) {
+      if (run(sameFinishes(from.levels[i], same[i]))) faced = true;
+      return;
+    }
     for (const side of SIDES) {
       const finish = finishOf(model(i), side, was);
       if (finish?.mixed && i < from.levels.length) mixedOn.add(side);
@@ -153,7 +182,7 @@ export function carryExterior(from: PlanDocument, to: PlanDocument, idPrefix: st
   // A row of matching windows across the front is a front someone chose (a matched photo); the new rooms get the same row.
   const front = compassSide("front", now);
   doc.levels.forEach((_, i) => {
-    if (i >= from.levels.length) return;
+    if (same || i >= from.levels.length) return;
     const old = windowsOn(from.levels[i], compassSide("front", was)).filter((w) => !w.bay);
     const row = old.length > 1 && old.every((w) => Math.abs(w.width - old[0].width) < 0.01 && w.sillHeight === old[0].sillHeight);
     if (!row || windowsOn(doc.levels[i], front).length >= old.length) return;
@@ -161,6 +190,7 @@ export function carryExterior(from: PlanDocument, to: PlanDocument, idPrefix: st
   });
   const styled = new Set<string>();
   doc.levels.forEach((_, i) => {
+    if (same) return;
     for (const side of SIDES) {
       const old = windowsOn(model(i), compassSide(side, was));
       const style = most(old.map((w) => ({ key: w.style ?? "", value: w.style, weight: 1 })))?.value;
@@ -201,11 +231,16 @@ export function carryExterior(from: PlanDocument, to: PlanDocument, idPrefix: st
       const label = ELEMENT_LABEL[element.kind].toLowerCase();
       const entry = tally.get(element.kind) ?? { label, kept: 0, lost: new Map<string, number>() };
       tally.set(element.kind, entry);
-      const onTop = element.kind === "dormer";
+      const onTop = inRoof(element.kind);
       const target = onTop ? doc.levels.length - 1 : i;
-      const why = side
+      const wallId = same?.[i].get(element.wallId);
+      mark = markLike(element.id);
+      const why = wallId && standsAsItWas(element, wallId, doc.levels[i])
+        ? null
+        : side
         ? placeElement(level, element, compassSide(side, was), doc, target, compassSide(side, now), run, `${idPrefix}b${step++}-`)
         : "the extension it stood on has changed";
+      mark = "";
       if (why === null) entry.kept++;
       else {
         const reason = `${side ? `${where(side)} ` : ""}(${why})`;
@@ -230,6 +265,12 @@ export function carryExterior(from: PlanDocument, to: PlanDocument, idPrefix: st
     }
   });
   return { document: doc, kept, lost, rooms };
+
+  /** Puts an element back on the same stretch of the same wall; a balcony only where the door onto it is still there. */
+  function standsAsItWas(element: ExteriorElement, wallId: Id, level: Level): boolean {
+    if (element.kind === "balcony" && !Object.values(level.openings).some((o) => o.kind === "door" && o.wallId === wallId && o.offset < element.offset + element.width && o.offset + o.width > element.offset)) return false;
+    return run([{ type: "addElement", levelId: level.id, element: { ...element, wallId } as NewElement }]);
+  }
 
   function carryExtension(old: Level, x: ExtensionParts, side: StreetSide, target: PlanDocument, facing: EnvelopeSide, prefix: string): { document: PlanDocument; roomId: Id } | string {
     const room = old.rooms[x.extension.roomId];
@@ -318,7 +359,7 @@ function placeElement(old: Level, element: ExteriorElement, oldSide: EnvelopeSid
       share = shareAlong(face, door.wallId, door.offset + door.width / 2);
     }
   }
-  const standing = Object.values(level.elements ?? {}).filter((e) => (e.kind === "dormer") === (element.kind === "dormer"));
+  const standing = Object.values(level.elements ?? {}).filter((e) => (inRoof(e.kind)) === (inRoof(element.kind)));
   const taken = (wallId: Id) => [
     ...standing.filter((e) => e.wallId === wallId).map((e) => [e.offset, e.offset + e.width] as const),
     ...(element.kind === "chimney" ? Object.values(level.openings).filter((o) => o.wallId === wallId).map((o) => [o.offset, o.offset + o.width] as const) : []),
@@ -332,7 +373,7 @@ function placeElement(old: Level, element: ExteriorElement, oldSide: EnvelopeSid
 }
 
 /** Names the planners and tools give rooms; anything else is a name someone chose. */
-const USUAL_NAME = /^(kitchen( \/ living)?( \/ dining)?|dining( room)?|living( room)?|snug|utility( room)?|office|study|garage|master bedroom|primary bedroom|bedroom|bathroom|ensuite|wc|hall|entrance hall|landing|corridor|garden room|extension|store|storage|wardrobe|room)( \d+)?$/i;
+const USUAL_NAME = /^(kitchen( \/ living)?( \/ dining)?|dining( room)?|living( room)?|snug|utility( room)?|office|study|garage|master bedroom|primary bedroom|bedroom|bathroom|ensuite|wc|hall|entrance hall|landing|corridor|garden room|extension|store|storage|wardrobe|room|dressing room|pantry|library|playroom|gym|swimming pool|pool|spa|cinema|games room|wine cellar|shower room|plant room|basement hall)( \d+)?$/i;
 
 const KIN: RoomType[][] = [
   ["bedroom", "primary_bedroom"],
@@ -343,7 +384,7 @@ const related = (a: RoomType, b: RoomType) => a === b || KIN.some((g) => g.inclu
 
 /** Paint, floors, styles, names and furniture colours put onto the new layout's rooms, each room's onto the one that took its place. */
 export function carryInterior(from: PlanDocument, to: PlanDocument, idPrefix: string, known: ReadonlyArray<{ from: Id; to: Id }> = []): CarriedOver {
-  const list = (doc: PlanDocument) => doc.levels.flatMap((level) => Object.values(level.rooms).map((room) => ({ level, room })));
+  const list = (doc: PlanDocument) => floorsOf(doc).flatMap((level) => Object.values(level.rooms).map((room) => ({ level, room })));
   const [olds, news] = [list(from), list(to)];
   const pairs = new Map<Id, Id>(known.map((k) => [k.from, k.to]));
   const used = new Set(pairs.values());
@@ -370,7 +411,7 @@ export function carryInterior(from: PlanDocument, to: PlanDocument, idPrefix: st
       ...(room.floorTone ? { floorTone: room.floorTone } : {}),
       ...(room.interiorStyle ? { interiorStyle: room.interiorStyle } : {}),
     };
-    const coloured = furnitureInRoom(level, room.id).filter((f) => f.colour || f.top);
+    const coloured = furnitureInRoom(level, room.id).filter((f) => f.colour || f.top || f.design);
     const dressed = Object.keys(changes).length > 0 || coloured.length > 0;
     if (!dressed && !named) continue;
     const target = pairs.get(room.id);
@@ -378,12 +419,12 @@ export function carryInterior(from: PlanDocument, to: PlanDocument, idPrefix: st
       lost.push(named ? `"${room.name}"` : `the look of the ${room.name.toLowerCase()} (there's no room like it now)`);
       continue;
     }
-    const home = doc.levels.find((l) => l.rooms[target])!;
+    const home = floorsOf(doc).find((l) => l.rooms[target])!;
     const commands: PlanCommand[] = [
       { type: "updateRoom", roomId: target, changes: { ...changes, ...(named ? { name: room.name } : {}) } },
       ...furnitureInRoom(home, target).flatMap((f): PlanCommand[] => {
         const like = coloured.find((c) => c.kind === f.kind);
-        return like ? [{ type: "updateFurniture", furnitureId: f.id, changes: { ...(like.colour ? { colour: like.colour } : {}), ...(like.top ? { top: like.top } : {}) } }] : [];
+        return like ? [{ type: "updateFurniture", furnitureId: f.id, changes: { ...(like.colour ? { colour: like.colour } : {}), ...(like.top ? { top: like.top } : {}), ...(like.design ? { design: like.design } : {}) } }] : [];
       }),
     ];
     const result = runAll(doc, commands, `${idPrefix}r${i}-`);

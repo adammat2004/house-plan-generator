@@ -7,7 +7,7 @@ import { takesWallColour, effectiveRoofPitch } from "@/domain/project/exterior";
 import type { WallColour } from "@/domain/plan/types";
 import { DEFAULT_APPEARANCE, type Appearance } from "@/domain/project/schema";
 import { buildElevations, type Elevation, type ElementPiece } from "../../rendering/drawing/elevations";
-import { DOOR_COLOUR, EXTERIOR, FRAMES, ROOF, WALL_COLOUR } from "../../rendering/three/exteriorPalette";
+import { DOOR_COLOUR, EXTERIOR, FRAMES, OAK_FRAME, ROOF, WALL_COLOUR } from "../../rendering/three/exteriorPalette";
 import { useDocumentState, useProjectState } from "../../state/editor";
 import { exportPdf } from "../shell/drawingExports";
 
@@ -41,6 +41,9 @@ function FinishPatterns({ prefix }: { prefix: string }) {
       <pattern id={`${prefix}-timber`} width={0.18} height={1} patternUnits="userSpaceOnUse">
         <path d="M0.18 0V1" fill="none" {...line} />
       </pattern>
+      <pattern id={`${prefix}-frame`} width={0.9} height={1.35} patternUnits="userSpaceOnUse">
+        <path d="M0.06 0V1.35M0 0.06H0.9" fill="none" stroke={OAK_FRAME} strokeWidth={0.11} />
+      </pattern>
       <pattern id={`${prefix}-boards`} width={1} height={0.2} patternUnits="userSpaceOnUse">
         <path d="M0 0.2H1" fill="none" {...line} />
       </pattern>
@@ -53,8 +56,9 @@ function FinishPatterns({ prefix }: { prefix: string }) {
 
 /** A garage door, and the lines between its sections. */
 const GARAGE = "#efede7";
+const SOLAR = "#1f2b45";
 const GARAGE_SEAM = "#b9b6ae";
-const PATTERNED: Partial<Record<Finish, "brick" | "timber" | "stone" | "boards">> = { brick: "brick", painted_brick: "brick", timber: "timber", stone: "stone", weatherboard: "boards" };
+const PATTERNED: Partial<Record<Finish, "brick" | "timber" | "stone" | "boards" | "frame">> = { brick: "brick", painted_brick: "brick", timber: "timber", stone: "stone", weatherboard: "boards", limestone: "stone", charred_timber: "timber", metal: "timber", half_timbered: "frame", plaster_posts: "frame", logs: "boards" };
 
 function ElevationDrawing({ elevation, palette }: { elevation: Elevation; palette: Palette }) {
   const prefix = useId().replace(/:/g, "");
@@ -69,7 +73,7 @@ function ElevationDrawing({ elevation, palette }: { elevation: Elevation; palett
   const piece = (p: ElementPiece, i: number) => {
     const facing = p.finish ?? ((p.element === "dormer" || p.element === "bay") && lightFacing(palette.houseFinish) !== palette.houseFinish ? lightFacing(palette.houseFinish) : undefined);
     const fill =
-      p.paint === "cladding" ? palette.facing(facing) : p.paint === "deck" ? DECK : p.paint === "pot" ? POT : p.paint === "glass" ? GLASS : p.paint === "roof" ? palette.roof : palette.frame;
+      p.paint === "cladding" ? palette.facing(facing) : p.paint === "deck" ? DECK : p.paint === "pot" ? POT : p.paint === "glass" ? GLASS : p.paint === "roof" ? palette.roof : p.paint === "solar" ? SOLAR : palette.frame;
     const finish = p.paint === "cladding" ? (facing ?? palette.houseFinish) : null;
     const pattern = finish && texture(finish);
     return (
@@ -112,7 +116,7 @@ function ElevationDrawing({ elevation, palette }: { elevation: Elevation; palett
             {o.shutters.map((s, j) => (
               <rect key={j} {...rect(s)} fill={palette.door} className="elevation-shutter" />
             ))}
-            <rect {...rect(o)} fill={o.garage ? GARAGE : o.kind === "door" && !o.glazed ? palette.door : GLASS} stroke={palette.frame} strokeWidth={0.06} className={`elevation-${o.kind}`} data-style={o.style} />
+            {o.outline ? <polygon points={o.outline.map((p) => `${x(p.u)},${y(p.z)}`).join(" ")} fill={GLASS} stroke={palette.frame} strokeWidth={0.06} className="elevation-window" data-style={o.style} /> : <rect {...rect(o)} fill={o.garage ? GARAGE : o.kind === "door" && !o.glazed ? palette.door : GLASS} stroke={palette.frame} strokeWidth={0.06} className={`elevation-${o.kind}`} data-style={o.style} />}
             {o.bars.map((b, j) => (
               <rect key={`bar${j}`} {...rect(b)} fill={o.garage ? GARAGE_SEAM : palette.frame} className="elevation-bar" />
             ))}
@@ -132,7 +136,7 @@ export function ElevationsView() {
   const stored = useProjectState((s) => s.appearance);
   const appearance = useMemo(() => ({ ...DEFAULT_APPEARANCE, ...stored }), [stored]);
   const pitch = effectiveRoofPitch(appearance);
-  const elevations = useMemo(() => buildElevations(plan, appearance.roofForm, pitch, appearance.gableFacing), [plan, appearance.roofForm, pitch, appearance.gableFacing]);
+  const elevations = useMemo(() => buildElevations(plan, appearance.roofForm, pitch, appearance.gableFacing, appearance), [plan, appearance, pitch]);
   const palette = useMemo<Palette>(() => {
     const house = appearance.wallColour && takesWallColour(appearance.exterior) ? WALL_COLOUR[appearance.wallColour] : EXTERIOR[appearance.exterior];
     return {

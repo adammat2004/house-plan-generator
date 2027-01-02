@@ -1,5 +1,5 @@
 import { roundToPrecision } from "../../geometry/numeric";
-import { WINDOW_STYLES } from "../../exterior/catalog";
+import { WINDOW_SHAPES, WINDOW_STYLES } from "../../exterior/catalog";
 import { LIMITS } from "../../plan/defaults";
 import type { Id, Level, Opening } from "../../plan/types";
 import { fail, requireFinite, requireLength } from "../ops";
@@ -22,7 +22,8 @@ function normaliseOpening(opening: Opening): Opening {
     const sillHeight = requireLength(opening.sillHeight, "Sill height", 0, LIMITS.maxWallHeight);
     if (opening.style !== undefined && !(WINDOW_STYLES as readonly string[]).includes(opening.style)) fail("invalid-value", "Unknown window style.", [opening.id]);
     if (opening.shutters !== undefined && typeof opening.shutters !== "boolean") fail("invalid-value", "Shutters must be on or off.", [opening.id]);
-    return { ...base, kind: "window", sillHeight, ...(opening.style ? { style: opening.style } : {}), ...(opening.shutters ? { shutters: true } : {}), ...(opening.bay ? { bay: true } : {}) };
+    if (opening.shape !== undefined && !(WINDOW_SHAPES as readonly string[]).includes(opening.shape)) fail("invalid-value", "Unknown window shape.", [opening.id]);
+    return { ...base, kind: "window", sillHeight, ...(opening.style ? { style: opening.style } : {}), ...(opening.shutters ? { shutters: true } : {}), ...(opening.bay ? { bay: true } : {}), ...(opening.shape && !opening.bay ? { shape: opening.shape } : {}) };
   }
   fail("invalid-value", "Unknown opening type.");
 }
@@ -72,6 +73,7 @@ export function updateOpening(level: Level, openingId: Id, changes: OpeningChang
           style: changes.style === null ? undefined : (changes.style ?? current.style),
           shutters: changes.shutters === null ? undefined : (changes.shutters ?? current.shutters),
           bay: changes.bay === null ? undefined : (changes.bay ?? current.bay),
+          shape: changes.shape === null ? undefined : (changes.shape ?? current.shape),
         };
   const opening = insideOnly(level, normaliseOpening(merged));
   if (JSON.stringify(opening) === JSON.stringify(current)) return level;

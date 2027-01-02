@@ -49,7 +49,7 @@ test("no vendor names or setup notes on any step", async ({ page }) => {
   await expectCleanCopy(page, "Refine, after asking for a change");
 
   await page.getByTestId("mode-exterior").click();
-  await expect(page.getByTestId("exterior-panel")).toBeVisible();
+  await expect(page.getByTestId("add-outside")).toBeVisible();
   await expectCleanCopy(page, "Outside, adding");
   await page.getByTestId("outside-tab-style").click();
   await expectCleanCopy(page, "Outside, style");
@@ -58,6 +58,7 @@ test("no vendor names or setup notes on any step", async ({ page }) => {
   await page.getByTestId("mode-interior").click();
   await expectCleanCopy(page, "Inside");
   await page.getByTestId("view-3d").click();
+  await page.getByTestId("open-3d-panel").click();
   await expect(page.getByTestId("present-panel")).toBeVisible();
   for (const tab of ["camera", "look", "show"]) {
     await page.getByTestId(`present-tab-${tab}`).click();

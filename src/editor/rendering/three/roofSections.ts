@@ -1,12 +1,14 @@
 import { SECTION_PITCH } from "@/domain/exterior/catalog";
-import { extensionParts, houseOutline, openWings } from "@/domain/exterior/extensions";
-import { normalizeRing, outlineEdges, reflexVertices, SIDE_NORMAL, slabPartition, type EnvelopeSide } from "@/domain/geometry/outline";
+import { extensionParts, houseOutline, openWings, type ExtensionParts } from "@/domain/exterior/extensions";
+import { edgeNormal, isAngled, normalizeRing, offsetRing, outlineEdges, reflexVertices, SIDE_NORMAL, type EnvelopeSide } from "@/domain/geometry/outline";
 import { difference, pointInRing, rectToPolygon, type Ring } from "@/domain/geometry/polygons";
 import type { Rect } from "@/domain/geometry/vector";
+import type { Eaves, RoofProfile } from "@/domain/project/schema";
 import type { Id, Level, SectionRoof, Wall } from "@/domain/plan/types";
 import { roofAt } from "./exteriorElements";
 import type { Box } from "./houseModel";
-import { leanToRoof, pitchedRoof, pitchRadians, ROOF_FASCIA, ROOF_OVERHANG, roofHeight, roofTop, SILL_CLEARANCE, type RectSide, type RoofPiece } from "./roofModel";
+import { platesOver, subtractRects } from "./plates";
+import { EAVES_OUT, leanToRoof, pitchedRoof, pitchRadians, ROOF_FASCIA, ROOF_OVERHANG, roofHeight, roofTop, SILL_CLEARANCE, type RectSide, type RoofPiece } from "./roofModel";
 
 /**
  * The roofs over one floor, section by section: the house's own form over the
@@ -26,6 +28,8 @@ const TUCK = 0.1;
 /** A lean-to keeps at least this slope, however little room there is above it. */
 const LEAST_SLOPE = Math.tan((3 * Math.PI) / 180);
 const TINY = 1e-6;
+/** How far a flat roof with deep eaves floats out past the walls. */
+const FLAT_OVERHANG = 0.9;
 
 const BACK: Record<EnvelopeSide, RectSide> = { north: "minY", south: "maxY", east: "minX", west: "maxX" };
 const FRONT: Record<EnvelopeSide, RectSide> = { north: "maxY", south: "minY", east: "maxX", west: "minX" };
@@ -36,7 +40,7 @@ const grow = (r: Rect, side: RectSide, by: number): Rect => ({ ...r, [side]: r[s
 /** Which part of the house a roof covers, when it isn't the main part. */
 export interface RoofSection {
   kind: "extension" | "wing";
-  /** The extension's id, or the wall at the end of the wing. */
+  /** The extension's id (its ground floor's), or the wall at the end of the wing. */
   id: Id;
 }
 
@@ -50,10 +54,15 @@ export interface FloorRoofOptions {
   pitched: "hipped" | "gabled" | null;
   pitch?: number;
   ridge?: "x" | "y";
+  /** How far it stands out; on a flat roof, deep does away with the parapet. */
+  eaves?: Eaves;
+  profile?: RoofProfile;
   /** The top of the house's walls on this floor. */
   wallTop: number;
   /** The floor above: its outline and where it stands. */
   above?: { outline: Ring; floor: number } | null;
+  /** Whether an extension carries on up past this floor, and so has no roof here. */
+  built?: (x: ExtensionParts) => boolean;
 }
 
 const rectBox = (kind: Box["kind"], r: Rect, z0: number, height: number): Box => ({
@@ -66,24 +75,7 @@ const rectBox = (kind: Box["kind"], r: Rect, z0: number, height: number): Box =>
   angle: 0,
 });
 
-/** The rectangles left of `rects` once every hole is cut out. */
-export function subtractRects(rects: readonly Rect[], holes: readonly Rect[]): Rect[] {
-  let out = [...rects];
-  for (const h of holes) {
-    out = out.flatMap((r) => {
-      if (h.minX >= r.maxX - TINY || h.maxX <= r.minX + TINY || h.minY >= r.maxY - TINY || h.maxY <= r.minY + TINY) return [r];
-      const pieces: Rect[] = [];
-      const y0 = Math.max(r.minY, h.minY);
-      const y1 = Math.min(r.maxY, h.maxY);
-      if (h.minY > r.minY + TINY) pieces.push({ ...r, maxY: h.minY });
-      if (h.maxY < r.maxY - TINY) pieces.push({ ...r, minY: h.maxY });
-      if (h.minX > r.minX + TINY) pieces.push({ minX: r.minX, maxX: h.minX, minY: y0, maxY: y1 });
-      if (h.maxX < r.maxX - TINY) pieces.push({ minX: h.maxX, maxX: r.maxX, minY: y0, maxY: y1 });
-      return pieces;
-    });
-  }
-  return out.filter((r) => r.maxX - r.minX > TINY && r.maxY - r.minY > TINY);
-}
+export { subtractRects };
 
 /**
  * A parapet just inside every outside face. Horizontal runs take the outward
@@ -95,6 +87,10 @@ export function parapets(outline: Ring, z0: number): Box[] {
   const n = outline.length;
   const reflex = new Set(reflexVertices(outline));
   return outlineEdges(outline).map((e) => {
+    if (e.oblique) {
+      const out = edgeNormal(e);
+      return { kind: "parapet", center: { x: (e.start.x + e.end.x) / 2 - out.x * (t / 2), y: (e.start.y + e.end.y) / 2 - out.y * (t / 2) }, z0, length: e.length, depth: t, height: PARAPET, angle: Math.atan2(e.end.y - e.start.y, e.end.x - e.start.x) };
+    }
     const forward = e.horizontal ? e.end.x > e.start.x : e.end.y > e.start.y;
     const loReflex = reflex.has(forward ? e.index : (e.index + 1) % n);
     const hiReflex = reflex.has(forward ? (e.index + 1) % n : e.index);
@@ -121,6 +117,10 @@ function exposedParapets(outline: Ring, z0: number, above: Ring | null): Box[] {
   if (!above) return all;
   const out: Box[] = [];
   for (const p of all) {
+    if (isAngled(outline) || isAngled(above)) {
+      if (!pointInRing(above, p.center)) out.push(p);
+      continue;
+    }
     const horizontal = Math.abs(p.angle) < 1e-9;
     const c = horizontal ? p.center.x : p.center.y;
     const cuts = [c - p.length / 2, ...above.map((q) => (horizontal ? q.x : q.y)).filter((v) => v > c - p.length / 2 && v < c + p.length / 2), c + p.length / 2].sort((a, b) => a - b);
@@ -148,12 +148,17 @@ export function floorRoof(level: Level, o: FloorRoofOptions): FloorRoof {
   const pieces: RoofPiece[] = [];
   const boxes: Box[] = [];
   for (const ring of rest) {
-    if (o.pitched && !above) pieces.push(...pitchedRoof(o.pitched, ring, o.wallTop, o.pitch, o.ridge));
-    else if (o.pitched && above) pieces.push(...leanToRoof(ring, above.outline, o.wallTop, above.floor));
-    else {
-      const rects = above ? subtractRects(slabPartition(ring), slabPartition(above.outline)) : slabPartition(ring);
-      for (const r of rects) boxes.push(rectBox("roof", r, o.wallTop, ROOF_SLAB));
-      if (rects.length) boxes.push(...exposedParapets(ring, o.wallTop + ROOF_SLAB, above?.outline ?? null));
+    if (o.pitched && !above) pieces.push(...pitchedRoof(o.pitched, ring, o.wallTop, o.pitch, o.ridge, { eaves: o.eaves, profile: o.profile }));
+    else if (o.pitched && above && !isAngled(ring) && !isAngled(above.outline)) pieces.push(...leanToRoof(ring, above.outline, o.wallTop, above.floor, o.eaves === "deep" ? 0.7 : o.eaves ? EAVES_OUT[o.eaves] : undefined));
+    else if (!o.pitched && !above && o.eaves === "deep") {
+      // A slab floating out past the walls all round, with nothing on its edge.
+      for (const { rect, shape } of platesOver(offsetRing(ring, FLAT_OVERHANG))) boxes.push({ ...rectBox("roof", rect, o.wallTop, ROOF_SLAB), ...(shape ? { shape } : {}) });
+    } else {
+      // With slim eaves the walls run up past the roof, and its edge doesn't show.
+      const hidden = o.eaves === "slim" && !above;
+      const plates = platesOver(hidden ? offsetRing(ring, -PARAPET_THICKNESS / 2) : ring, [], above?.outline ?? null);
+      for (const { rect, shape } of plates) boxes.push({ ...rectBox("roof", rect, o.wallTop, ROOF_SLAB), ...(shape ? { shape } : {}) });
+      if (plates.length) boxes.push(...exposedParapets(ring, o.wallTop + ROOF_SLAB, above?.outline ?? null).map((b) => (hidden ? { ...b, z0: o.wallTop, height: b.height + ROOF_SLAB } : b)));
     }
   }
 
@@ -166,10 +171,10 @@ export function floorRoof(level: Level, o: FloorRoofOptions): FloorRoof {
   const common = { houseTop: o.wallTop, sills: above ? above.floor + SILL_CLEARANCE : Infinity, behind };
   const own = wings.map((w) => sectionRoof({ ...common, section: { kind: "wing", id: w.wallId }, rect: w.rect, facing: w.facing, roof: level.wingRoofs![w.wallId], top: o.wallTop, thickness: PARAPET_THICKNESS, overhang: ROOF_OVERHANG, wall: facingOf(level.walls[w.wallId]) }));
   own.forEach(add);
-  const extensions = extensionParts(level).map((x) =>
+  const extensions = extensionParts(level).filter((x) => !o.built?.(x)).map((x) =>
     sectionRoof({
       ...common,
-      section: { kind: "extension", id: x.extension.id },
+      section: { kind: "extension", id: x.extension.base ?? x.extension.id },
       rect: x.rect,
       facing: x.facing,
       roof: x.extension.roof,

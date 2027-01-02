@@ -3,9 +3,9 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ROOM_PICK_GROUPS, ROOM_PICK_SPECS, type RoomPick, type RoomPicks } from "@/domain/brief/rooms";
 import { BRIEF_LIMITS, HOUSE_SHAPE_LABEL, parsePlacementKey, placementKey, roomSizeOf, withPicks, type HouseBrief, type RoomSize, type SizedRoom } from "@/domain/brief/schema";
-import { assessHouse } from "@/domain/design/analysis";
+import { assessHouse, houseArea } from "@/domain/design/analysis";
 import { pickRoomName, programFromBrief } from "@/domain/design/program";
-import { ENSUITE_TARGET } from "@/domain/design/roomRules";
+import { DRESSING_TARGET, ENSUITE_TARGET } from "@/domain/design/roomRules";
 import type { PlanDocument } from "@/domain/plan/types";
 import { roomColour } from "@/design/roomColours";
 import { IconButton, Menu } from "@/components/ui/controls";
@@ -13,7 +13,7 @@ import { ChevronDownIcon, FitIcon, MinusIcon, PlusIcon, RedoIcon, SparkleIcon, T
 import { useAreaText } from "@/components/units";
 import { editor, editorStores, useProjectState, useSessionState } from "../../state/editor";
 import { generateFromRooms } from "../shell/tools";
-import { HouseShapeChips, StoreyChips } from "./BriefFields";
+import { BasementChip, HouseShapeChips, StoreyChips } from "./BriefFields";
 import { clearPlacements, PICK_DRAG_TYPE, PlaceGrid } from "./Placements";
 import { PICK_ROOM_TYPE, RoomTile } from "./RoomTile";
 
@@ -103,7 +103,7 @@ export function RoomTiles({ brief, picks, onHover }: { brief: HouseBrief; picks:
   const areaText = useAreaText();
   const program = useMemo(() => programFromBrief(brief), [brief]);
   const [selected, setSelected] = useState<string | null>(null);
-  const targetOf = (pick: RoomPick, n: number) => (pick === "ensuite" ? ENSUITE_TARGET : (program.spaces.find((s) => s.name === pickRoomName(pick, n, picks))?.target ?? null));
+  const targetOf = (pick: RoomPick, n: number) => (pick === "ensuite" ? ENSUITE_TARGET : pick === "dressing_room" ? DRESSING_TARGET : (program.spaces.find((s) => s.name === pickRoomName(pick, n, picks))?.target ?? null));
   const instances = roomInstances(picks);
   if (!instances.length) {
     return (
@@ -332,7 +332,7 @@ export function areasOf(plan: PlanDocument | null): { total: number; heated: num
   if (!plan) return null;
   const a = assessHouse(plan);
   const garage = a.rooms.filter((r) => r.type === "garage").reduce((s, r) => s + r.area, 0);
-  return { total: a.totalArea, heated: a.totalArea - garage };
+  return { total: houseArea(a), heated: houseArea(a) - garage };
 }
 
 export function CreateBar({ plan, picks }: { plan: PlanDocument | null; picks: RoomPicks }) {
@@ -355,11 +355,16 @@ export function CreateBar({ plan, picks }: { plan: PlanDocument | null; picks: R
         <span className="studio-fact is-plain">
           {brief.bedrooms} bed · {brief.bathrooms} bath
         </span>
-        <StoreyChips value={brief.storeys} onChange={(storeys) => update({ storeys })} />
+        <span className="studio-fact studio-storeys">
+          Storeys
+          <StoreyChips short value={brief.storeys} onChange={(storeys) => update({ storeys })} />
+        </span>
+        <BasementChip value={brief.basement} onChange={(basement) => update({ basement })} />
         {auto && (
           <Menu
             label="House shape"
             align="right"
+            side="above"
             className="studio-shape"
             testId="studio-shape"
             summary={

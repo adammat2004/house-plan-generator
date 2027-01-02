@@ -1,4 +1,5 @@
 import type { HouseBrief } from "../brief/schema";
+import { floorIndex, floorsOf } from "../plan/levels";
 import type { Id, PlanDocument, RoomType } from "../plan/types";
 import { assessHouse, briefFit, roomBounds, roomRegion } from "./analysis";
 import { assessHouseSense } from "./houseSense";
@@ -60,7 +61,8 @@ const SAME_PLACE = 0.3;
 
 function roomsOf(doc: PlanDocument): ComparedRoom[] {
   const out: ComparedRoom[] = [];
-  doc.levels.forEach((level, floor) => {
+  floorsOf(doc).forEach((level) => {
+    const floor = floorIndex(doc, level.id)!;
     for (const room of Object.values(level.rooms)) {
       const region = roomRegion(level, room.id);
       const b = roomBounds(level, room.id);

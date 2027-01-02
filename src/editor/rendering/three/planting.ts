@@ -1,8 +1,11 @@
 import * as THREE from "three";
+import { streetward } from "@/domain/exterior/plotLay";
+import { OPPOSITE_SIDE, SIDE_NORMAL } from "@/domain/geometry/outline";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { pointInPolygon, type MultiPolygon } from "@/domain/geometry/polygons";
 import type { Garden } from "../scene/garden";
 import type { Rect } from "@/domain/geometry/vector";
+import type { GROUND_STYLES } from "@/domain/exterior/catalog";
 import { flowerGeometry, gardenBeds, grassesGeometry, plantBeds, type BedSpot } from "./beds";
 import { fieldEdges, type Fields } from "./countryside";
 import { CUTOUT_LAYER } from "./picture";
@@ -16,6 +19,9 @@ import { random } from "./materialTextures";
  */
 
 type RGB = [number, number, number];
+
+/** A tree someone chose. */
+export type Specimen = (typeof GROUND_STYLES)["tree"][number];
 
 const LEAF = 1024;
 const BARK = "#6a5d4f";
@@ -166,6 +172,58 @@ const TREES: TreeForm[] = [
   { seed: 443, wide: 1.08, tall: 0.62, middle: 1.75, clumps: 19, shoulder: 1, tint: [1.02, 1.04, 1] },
 ];
 
+/** The trees people choose, and how their leaves are tinted; a palm is drawn on its own. */
+const SPECIMENS: Record<Exclude<Specimen, "palm">, { form: TreeForm; colour: RGB }> = {
+  broadleaf: { form: TREES[0], colour: [0.94, 0.93, 0.84] },
+  blossom: { form: { seed: 457, wide: 1.02, tall: 0.72, middle: 1.7, clumps: 22, shoulder: 0.95, tint: [1, 1, 1] }, colour: [2.5, 1.45, 2.7] },
+  cypress: { form: { seed: 461, wide: 0.92, tall: 3.3, middle: 3.75, clumps: 44, shoulder: 0.6, tint: [1, 1, 1] }, colour: [0.62, 0.72, 0.6] },
+  olive: { form: { seed: 463, wide: 1, tall: 0.78, middle: 1.75, clumps: 20, shoulder: 1, tint: [1, 1, 1] }, colour: [1.05, 1.08, 1.3] },
+};
+
+/** A palm about 1 across the radius: a slim curved stem and a head of arching fronds. */
+function palmGeometry(): { leaves: THREE.BufferGeometry; wood: THREE.BufferGeometry } {
+  const rnd = random(467);
+  const HEAD = 2.5;
+  const bend = (y: number) => 0.16 * (y / HEAD) ** 2;
+  const rings: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 16; i++) {
+    const [y0, y1] = [(HEAD * i) / 16, (HEAD * (i + 1)) / 16];
+    const r = 0.085 - 0.035 * (i / 16);
+    rings.push(new THREE.CylinderGeometry(r, r * 1.16, y1 - y0 + 0.01, 9, 1, true).translate(bend((y0 + y1) / 2), (y0 + y1) / 2, 0));
+  }
+  const position: number[] = [];
+  const color: number[] = [];
+  const index: number[] = [];
+  const top = new THREE.Vector3(bend(HEAD), HEAD, 0);
+  for (let f = 0; f < 26; f++) {
+    const a = f * 2.4;
+    const lift = 0.75 - (f / 26) * 1.1;
+    const long = 0.95 + rnd() * 0.15;
+    const [cx, cz] = [Math.cos(a), Math.sin(a)];
+    const rib = (t: number) => new THREE.Vector3(top.x + cx * long * t * (1 - 0.12 * t), top.y + lift * t * long - 0.95 * t * t * long, top.z + cz * long * t * (1 - 0.12 * t));
+    const shade = 0.75 + rnd() * 0.35;
+    // Leaflets either side of the rib, drooping, longest halfway along.
+    for (let i = 1; i < 22; i++) {
+      const t = i / 22;
+      const at = rib(t);
+      const reach = 0.3 * Math.sin(Math.PI * Math.min(1, t * 0.9 + 0.12)) + 0.03;
+      for (const side of [-1, 1]) {
+        const base = position.length / 3;
+        const tip = new THREE.Vector3(at.x - cz * side * reach + cx * reach * 0.5, at.y - reach * 0.45, at.z + cx * side * reach + cz * reach * 0.5);
+        position.push(at.x - cx * 0.018, at.y, at.z - cz * 0.018, at.x + cx * 0.018, at.y, at.z + cz * 0.018, tip.x, tip.y, tip.z);
+        for (const k of [0.8, 0.8, 1.15]) color.push(0.27 * k * shade, 0.4 * k * shade, 0.16 * k * shade);
+        index.push(base, base + 1, base + 2);
+      }
+    }
+  }
+  const leaves = new THREE.BufferGeometry();
+  leaves.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
+  leaves.setAttribute("normal", new THREE.Float32BufferAttribute(position.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  leaves.setAttribute("color", new THREE.Float32BufferAttribute(color, 3));
+  leaves.setIndex(index);
+  return { leaves, wood: mergeGeometries(rings)! };
+}
+
 /** A tree with a canopy about 1 across the radius, on a stem: leaves and wood apart. */
 function treeGeometry(form: TreeForm, cards: number): { leaves: THREE.BufferGeometry; wood: THREE.BufferGeometry } {
   const rnd = random(form.seed);
@@ -305,6 +363,25 @@ function evenSided<M extends THREE.Material>(material: M): M {
 
 const NONE = () => {};
 
+/** Trees are drawn together with those in the same square of this size, m. */
+const STAND = 50;
+
+function plantStand(mesh: THREE.InstancedMesh) {
+  let n = 0;
+  for (const tree of mesh.userData.stand as THREE.Group[]) {
+    if (!tree.visible) continue;
+    tree.updateMatrix();
+    mesh.setMatrixAt(n++, tree.matrix);
+  }
+  mesh.count = n;
+  mesh.instanceMatrix.needsUpdate = true;
+}
+
+/** Draws just the trees that are showing. Call after hiding or showing any. */
+export function syncTrees(house: THREE.Object3D) {
+  for (const o of house.children) if (o.userData.stand) plantStand(o as THREE.InstancedMesh);
+}
+
 /** The shapes and materials of the planting, made once per owner and shared by every garden it draws. */
 export class Planting {
   private readonly leaves: ReturnType<typeof leafTextures>;
@@ -355,19 +432,65 @@ export class Planting {
     return mesh;
   }
 
-  tree(i: number, r: number): THREE.Group {
-    const { leaves, wood } = this.trees[i % this.trees.length];
+  /** Where one of the plot's own trees stands, `userData.tree` and all: hide it there, and `syncTrees` stops drawing it. */
+  tree(i: number, { x, y, r }: { x: number; y: number; r: number }): THREE.Group {
+    const tree = new THREE.Group();
+    tree.position.set(x, 0, -y);
+    tree.rotation.y = i * 2.4;
+    tree.scale.set(r, r * (0.98 + ((i * 7) % 5) * 0.05), r);
+    tree.userData.tree = true;
+    tree.userData.form = i % this.trees.length;
+    return tree;
+  }
+
+  /** Draws those trees: a big plot has hundreds, so those of a kind that stand near each other are drawn together. */
+  stand(trees: readonly THREE.Group[]): THREE.InstancedMesh[] {
+    const plots = new Map<string, THREE.Group[]>();
+    for (const tree of trees) {
+      const key = [tree.userData.form, Math.floor(tree.position.x / STAND), Math.floor(tree.position.z / STAND)].join();
+      plots.set(key, [...(plots.get(key) ?? []), tree]);
+    }
+    return [...plots.values()].flatMap((of) => {
+      const { leaves, wood } = this.trees[of[0].userData.form as number];
+      return [[leaves, this.leaf, true] as const, [wood, this.wood, false] as const].map(([geometry, material, cutout]) => {
+        const mesh = this.plant(new THREE.InstancedMesh(geometry, material, of.length), cutout);
+        mesh.castShadow = mesh.receiveShadow = true;
+        mesh.userData.stand = of;
+        plantStand(mesh);
+        // Worked out while they're all there, so it holds whichever are hidden later.
+        mesh.computeBoundingSphere();
+        return mesh;
+      });
+    });
+  }
+
+  private readonly chosen = new Map<Specimen, { leaves: THREE.BufferGeometry; wood: THREE.BufferGeometry; leaf: THREE.Material }>();
+
+  /** A tree someone chose, its crown `r` in radius; made the first time one like it is planted. */
+  specimen(kind: Specimen, r: number): THREE.Group {
+    let made = this.chosen.get(kind);
+    if (!made) {
+      if (kind === "palm") made = { ...palmGeometry(), leaf: this.petal };
+      else {
+        const { form, colour } = SPECIMENS[kind];
+        const leaf = evenSided(this.leaf.clone());
+        leaf.color.setRGB(...colour);
+        leaf.userData.sharedAsset = true;
+        made = { ...treeGeometry(form, kind === "cypress" ? 2400 : 1300), leaf };
+      }
+      this.chosen.set(kind, made);
+    }
     const group = new THREE.Group();
-    const crown = this.plant(new THREE.Mesh(leaves, this.leaf), true);
-    const stem = this.plant(new THREE.Mesh(wood, this.wood));
-    for (const m of [crown, stem]) m.castShadow = m.receiveShadow = true;
+    const crown = this.plant(new THREE.Mesh(made.leaves, made.leaf), kind !== "palm");
+    const stem = this.plant(new THREE.Mesh(made.wood, this.wood));
+    for (const mesh of [crown, stem]) mesh.castShadow = mesh.receiveShadow = true;
     group.add(crown, stem);
-    group.rotation.y = i * 2.4;
-    group.scale.set(r, r * (0.98 + ((i * 7) % 5) * 0.05), r);
+    group.scale.setScalar(r);
     return group;
   }
 
-  private clipped: { key: string; cores: THREE.BufferGeometry[]; sprigs: THREE.BufferGeometry | null } | null = null;
+  /** The hedges last clipped, by which they are: the plot's own, or one someone planted. */
+  private readonly clipped = new Map<string, { key: string; cores: THREE.BufferGeometry[]; sprigs: THREE.BufferGeometry | null }>();
   private mown: { key: string; matrices: THREE.InstancedBufferAttribute; colours: THREE.InstancedBufferAttribute } | null = null;
 
   /**
@@ -375,13 +498,15 @@ export class Planting {
    * its faces. `hold` keeps the last ones planted, for while the house is
    * being pulled about and drawn again at every step.
    */
-  hedges(shapes: MultiPolygon, height: number, hold = false): THREE.Object3D {
+  hedges(shapes: MultiPolygon, height: number, hold = false, which = ""): THREE.Object3D {
     const key = JSON.stringify([shapes, height]);
-    if (!this.clipped || (!hold && this.clipped.key !== key)) {
-      for (const g of this.clipped ? [...this.clipped.cores, this.clipped.sprigs] : []) g?.dispose();
-      this.clipped = { key, ...this.clip(shapes, height) };
+    let made = this.clipped.get(which);
+    // One being pulled about itself is clipped again each time; the plot's wait.
+    if (!made || (made.key !== key && !(hold && !which))) {
+      for (const g of made ? [...made.cores, made.sprigs] : []) g?.dispose();
+      this.clipped.set(which, (made = { key, ...this.clip(shapes, height) }));
     }
-    const { cores, sprigs } = this.clipped;
+    const { cores, sprigs } = made;
     const group = new THREE.Group();
     for (const [geometry, material, cutout] of [...cores.map((g) => [g, this.hedgeCore, false] as const), ...(sprigs ? [[sprigs, this.hedgeLeaf, true] as const] : [])]) {
       const mesh = new THREE.Mesh(geometry, material);
@@ -450,7 +575,7 @@ export class Planting {
 
   /** Where the beds are: `hold` keeps the last ones, as for hedges. */
   beds(site: Garden, built: readonly Rect[], hold = false): MultiPolygon {
-    const key = JSON.stringify([site.plot, site.rear, site.lawn, built]);
+    const key = JSON.stringify([site.plot, site.rear, site.lay.turn, site.lay.garden, site.lawn, built]);
     if (!this.dug || (!hold && this.dug.key !== key)) {
       this.dug?.soil.forEach((g) => g.dispose());
       const beds = gardenBeds(site, built);
@@ -473,7 +598,13 @@ export class Planting {
       mesh.receiveShadow = true;
       group.add(mesh);
     }
-    const { spots } = this.dug;
+    group.add(this.plants(this.dug.spots));
+    return group;
+  }
+
+  /** Shrubs, flowers and grasses where they grow. */
+  plants(spots: readonly BedSpot[]): THREE.Object3D {
+    const group = new THREE.Group();
     const set = (geometry: THREE.BufferGeometry, material: THREE.Material, of: BedSpot[], colours: string[], cutout = false) => {
       if (!of.length) return;
       const mesh = new THREE.InstancedMesh(geometry, material, of.length);
@@ -551,7 +682,7 @@ export class Planting {
 
   /** The fields' hedgerows and their trees, and stands of trees further off, so the garden sits in a countryside and not on an empty plain. */
   beyond(garden: Garden, fields: Fields, inStreet: (x: number, y: number) => boolean): THREE.Object3D {
-    const key = JSON.stringify([garden.plot, garden.rear]);
+    const key = JSON.stringify([garden.plot, garden.rear, garden.lay.turn]);
     if (this.yonder?.key !== key) this.yonder = { key, sets: this.sowFields(garden, fields, inStreet) };
     const group = new THREE.Group();
     for (const { geometry, material, matrices, colours } of this.yonder.sets) {
@@ -572,12 +703,14 @@ export class Planting {
     const sets: NonNullable<Planting["yonder"]>["sets"] = [];
     const [cx, cy] = [(plot.minX + plot.maxX) / 2, (plot.minY + plot.maxY) / 2];
     const half = Math.max(plot.maxX - plot.minX, plot.maxY - plot.minY) / 2;
-    const street = { north: { x: 0, y: -1 }, south: { x: 0, y: 1 }, east: { x: -1, y: 0 }, west: { x: 1, y: 0 } }[rear];
+    // The way to the street, and the way the front of the house looks when that's another.
+    const ways = [streetward(garden.lay), ...(garden.lay.turn ? [SIDE_NORMAL[OPPOSITE_SIDE[rear]]] : [])];
     // Across the street they stand further off, clear of where the house is looked at from.
-    const inView = (x: number, y: number) => {
-      const facing = (x - cx) * street.x + (y - cy) * street.y;
-      return facing > 0.2 * Math.hypot(x - cx, y - cy) && facing < half + 44;
-    };
+    const inView = (x: number, y: number) =>
+      ways.some((way) => {
+        const facing = (x - cx) * way.x + (y - cy) * way.y;
+        return facing > 0.2 * Math.hypot(x - cx, y - cy) && facing < half + 44;
+      });
     const spots: THREE.Matrix4[][] = this.farTrees.map(() => []);
     const tree = (i: number, x: number, y: number, s: number) => {
       if (inView(x, y) || inStreet(x, y)) return;
@@ -620,7 +753,12 @@ export class Planting {
       leaves.dispose();
       wood.dispose();
     }
-    for (const g of this.clipped ? [...this.clipped.cores, this.clipped.sprigs] : []) g?.dispose();
+    for (const made of this.clipped.values()) for (const g of [...made.cores, made.sprigs]) g?.dispose();
+    for (const { leaves, wood, leaf } of this.chosen.values()) {
+      leaves.dispose();
+      wood.dispose();
+      if (leaf !== this.petal) leaf.dispose();
+    }
     for (const g of [...this.shrubs, this.bush, this.grasses, this.flower.green, this.flower.heads]) g.dispose();
     this.dug?.soil.forEach((g) => g.dispose());
     this.tuft.dispose();

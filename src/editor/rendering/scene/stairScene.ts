@@ -1,7 +1,7 @@
 import { difference, interiorPoint, polygonArea, type MultiPolygon, type PolygonWithHoles } from "@/domain/geometry/polygons";
 import { levelStairs, type StairRole } from "@/domain/geometry/stairs";
 import { rectsOverlap, type Rect } from "@/domain/geometry/vector";
-import { floorToFloor, levelIndex } from "@/domain/plan/levels";
+import { floorIndex, floorToFloor } from "@/domain/plan/levels";
 import type { Id, PlanDocument, Point2 } from "@/domain/plan/types";
 import type { PlanScene } from "./planScene";
 
@@ -42,7 +42,7 @@ export function buildStairScene(doc: PlanDocument, levelId: Id): StairPrimitive[
   if (!byLevel) cache.set(doc, (byLevel = new Map()));
   const cached = byLevel.get(levelId);
   if (cached) return cached;
-  const index = levelIndex(doc, levelId);
+  const index = floorIndex(doc, levelId) ?? 0;
   const out: StairPrimitive[] = [];
   for (const { staircase, plan, role } of levelStairs(doc, levelId)) {
     // Above the floor the stairs leave from, how many steps reach the cut.
