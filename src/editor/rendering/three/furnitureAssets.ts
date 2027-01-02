@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { mountOf } from "@/domain/furniture/catalog";
+import { toPlan } from "@/domain/furniture/geometry";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import type { Furniture } from "@/domain/plan/types";
@@ -181,7 +183,9 @@ export const furnitureModels: FurnitureModels = {
     const [sx, sy, sz] = assetScale(item, asset);
     holder.scale.set(sx, sy, sz);
     holder.rotation.y = (item.rotation * Math.PI) / 180;
-    holder.position.set(item.position.x, 0, -item.position.y);
+    // What hangs on a wall has its back just clear of it, however deep its frame: sunk in, a picture's canvas would be lost.
+    const at = mountOf(item.kind) === "wall" ? toPlan(item, { x: 0, y: (item.depth - asset.dims[1] * sz) / 2 - 0.004 }) : item.position;
+    holder.position.set(at.x, 0, -at.y);
     holder.userData.furnitureId = item.id;
     return holder;
   },

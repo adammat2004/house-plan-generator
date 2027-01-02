@@ -7,7 +7,7 @@ import type { Point2 } from "@/domain/plan/types";
 import type { InteriorStyle } from "@/domain/project/schema";
 import { modelFurnitureColour } from "../scene/style";
 import type { Plate } from "./plates";
-import type { Curtain, Detail, DetailTone, RoomInterior } from "./interiorModel";
+import type { Curtain, Detail, DetailTone, RoomInterior, WallFace } from "./interiorModel";
 import { artTexture, tileTexture, woodTexture } from "./interiorTextures";
 
 /**
@@ -24,6 +24,7 @@ const TONES: Record<Exclude<DetailTone, "front" | "wood">, THREE.MeshStandardMat
   worktop: { color: "#8f8a82", roughness: 0.35 },
   metal: { color: "#a9a59d", roughness: 0.32, metalness: 0.85 },
   dark: { color: "#33302c", roughness: 0.5, metalness: 0.3 },
+  black_glass: { color: "#0e0f10", roughness: 0.08, metalness: 0 },
   glass: { color: "#dfe9ec", roughness: 0.05, transparent: true, opacity: 0.2, depthWrite: false },
   // Pale as the room it would show: real metal has only the sky and the ground outside to reflect, and looks black.
   mirror: { color: "#c6d0d2", roughness: 0.06 },
@@ -100,6 +101,43 @@ function curtain(c: Curtain): THREE.BufferGeometry {
 const lathe = (points: Array<[number, number]>, segments = 28) => new THREE.LatheGeometry(points.map(([r, y]) => new THREE.Vector2(r, y)), segments);
 const at = (g: THREE.BufferGeometry, p: Point2, z: number) => g.translate(p.x, z, -p.y);
 
+/** How far a wall's one face hangs in front of the pieces the wall is built from. */
+const SKIN = 0.002;
+
+/** A wall's face as upright strips between its doors and windows, with UVs in metres. */
+export function wallSkin(w: WallFace): THREE.BufferGeometry | null {
+  const stops = [...new Set([w.from, w.to, ...w.holes.flatMap((h) => [h.from, h.to])])].filter((s) => s >= w.from && s <= w.to).sort((a, b) => a - b);
+  const [position, normal, uv, index]: number[][] = [[], [], [], []];
+  const line = w.line + (w.horizontal ? w.into.y : w.into.x) * SKIN;
+  const put = (s0: number, s1: number, z0: number, z1: number) => {
+    if (s1 - s0 < 1e-4 || z1 - z0 < 1e-4) return;
+    const n = position.length / 3;
+    for (const [s, z] of [[s0, z0], [s1, z0], [s1, z1], [s0, z1]]) {
+      position.push(w.horizontal ? s : line, z, -(w.horizontal ? line : s));
+      normal.push(w.into.x, 0, -w.into.y);
+      uv.push(s, z);
+    }
+    // Wound to face into the room.
+    const turned = w.horizontal ? w.into.y > 0 : w.into.x < 0;
+    index.push(...(turned ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3]).map((i) => i + n));
+  };
+  for (let i = 0; i + 1 < stops.length; i++) {
+    const [s0, s1] = [stops[i], stops[i + 1]];
+    let z = w.z0;
+    for (const h of w.holes.filter((x) => x.from < s1 - 1e-6 && x.to > s0 + 1e-6).sort((a, b) => a.z0 - b.z0)) {
+      put(s0, s1, z, Math.min(h.z0, w.z1));
+      z = Math.max(z, h.z1);
+    }
+    put(s0, s1, z, w.z1);
+  }
+  if (!index.length) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
+  g.setAttribute("normal", new THREE.Float32BufferAttribute(normal, 3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  return g.setIndex(index);
+}
+
 /** Merges geometries that share a material into one mesh. */
 function merged(parts: THREE.BufferGeometry[], material: THREE.Material, shadow = true): THREE.Mesh | null {
   if (!parts.length) return null;
@@ -148,8 +186,22 @@ export function buildInteriorScene(
   const std = (p: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial(p);
   const metres = (key: string, make: () => THREE.Texture | null) => textures.keep(`inside:${key}`, make);
 
+  // Each wall in one piece over the many it's built from, whose joints would show as lines down it.
+  const skins = new Map<string, THREE.BufferGeometry[]>();
+  for (const room of rooms) for (const w of room.walls) {
+    const g = wallSkin(w);
+    if (g) skins.set(room.tones.walls, [...(skins.get(room.tones.walls) ?? []), g]);
+  }
+  for (const [color, parts] of skins) add(merged(parts, std({ color, roughness: 0.92 }), false));
+
   const boxes = new Map<string, { tone: DetailTone; style?: InteriorStyle; colour?: string; parts: THREE.BufferGeometry[] }>();
   const put = (d: Detail) => {
+    if (d.tone === "mirror") {
+      // By itself, as each shows something different.
+      const glass = merged([box(d.rect, d.z0, d.z1)], std(TONES.mirror), false)!;
+      glass.userData.mirror = true;
+      return add(glass);
+    }
     if (d.rect.maxX - d.rect.minX < 1e-4 || d.rect.maxY - d.rect.minY < 1e-4 || d.z1 - d.z0 < 1e-4) return;
     const styled = d.tone === "front" || d.tone === "wood";
     const style = styled ? (d.style ?? opts.style) : undefined;

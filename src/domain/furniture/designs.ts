@@ -422,15 +422,15 @@ const LIST: Partial<Record<FurnitureKind, Row[]>> = {
   ],
   wall_art: [
     ["art-blocks", "Block print", "mo in", 0.8, 0.03, 0.8],
-    ["art-lines", "Line drawing", "sc wm", 0.6, 0.03, 0.8],
-    ["art-shapes", "Warm shapes print", "cy wm", 0.9, 0.03, 0.68],
-    ["art-map", "Contour map print", "in", 0.9, 0.03, 0.68],
-    ["art-leaves", "Botanical print", "fa sc", 0.6, 0.03, 0.8],
+    ["art-lines", "Line drawing", "sc wm mo in cy", 0.6, 0.03, 0.8],
+    ["art-shapes", "Warm shapes print", "cy wm mi", 0.9, 0.03, 0.68],
+    ["art-map", "Contour map print", "in mo", 0.9, 0.03, 0.68],
+    ["art-leaves", "Botanical print", "fa sc wm co cy tr", 0.6, 0.03, 0.8],
     ["art-sea", "Seascape", "co", 1, 0.03, 0.75],
     ["art-sunburst", "Retro sunburst print", "mi", 0.6, 0.03, 0.8],
     ["art-landscape", "Landscape in a gilt frame", "tr", 0.9, 0.03, 0.69],
     ["art-town", "Town scene in a carved frame", "tr", 0.66, 0.09, 0.77],
-    ["art-hills", "Misty hills print", "cy sc fa", 1, 0.03, 0.75],
+    ["art-hills", "Misty hills print", "cy sc fa co mi mo", 1, 0.03, 0.75],
     ["art-trio", "Set of three prints", "mo sc cy", 1.62, 0.03, 0.66],
   ],
   wall_shelf: [
@@ -510,6 +510,21 @@ export function usualDesign(kind: FurnitureKind, style: RoomInteriorStyle): Furn
 export function designOf(item: Pick<Furniture, "kind" | "design">, style: RoomInteriorStyle): FurnitureDesign | null {
   const own = designById(item.design);
   return own && own.kind === designKind(item.kind) ? own : usualDesign(item.kind, style);
+}
+
+/**
+ * The picture a piece of wall art shows while it follows its room's style: one
+ * of those that suit it, and always the same one for the same piece, so that
+ * the rooms of a house don't all have the one print.
+ */
+export function pictureFor(id: string, style: RoomInteriorStyle): FurnitureDesign | null {
+  const widest = FURNITURE_CATALOG.wall_art.width * 1.5;
+  const suited = designsFor("wall_art").filter((d) => d.styles.includes(style) && d.size[0] <= widest);
+  let hash = 2166136261;
+  for (let i = 0; i < id.length; i++) hash = Math.imul(hash ^ id.charCodeAt(i), 16777619);
+  hash = Math.imul(hash ^ (hash >>> 15), 2246822507);
+  hash = Math.imul(hash ^ (hash >>> 13), 3266489909);
+  return suited.length ? suited[((hash ^ (hash >>> 16)) >>> 0) % suited.length] : usualDesign("wall_art", style);
 }
 
 /** The size a piece takes in a design. Beds keep their kind's size: a design's headboard is not part of it. */

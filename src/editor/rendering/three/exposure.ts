@@ -109,7 +109,7 @@ export class Exposure {
    * Adds samples until `upTo`, and shows them once there are enough. `fade`
    * eases in from what's on the canvas; a still has nothing there to ease from.
    */
-  expose(scene: THREE.Scene, camera: THREE.PerspectiveCamera, ao: GTAOPass, light: ExposureLight, upTo: number, fade: boolean) {
+  expose(scene: THREE.Scene, camera: THREE.PerspectiveCamera, ao: GTAOPass, light: ExposureLight, upTo: number, fade: boolean, before: () => void = () => undefined) {
     const { renderer } = this;
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
     if (!this.size.equals(size)) {
@@ -149,6 +149,7 @@ export class Exposure {
       // A slightly different aim each time smooths the edges.
       const [dx, dy] = [(((i + 1) * 0.7548776662) % 1) - 0.5, (((i + 1) * 0.5698402909) % 1) - 0.5];
       camera.setViewOffset(w, h, (view?.offsetX ?? 0) + dx * pixel, (view?.offsetY ?? 0) + dy * pixel, view?.width ?? w, view?.height ?? h);
+      before();
       renderer.setRenderTarget(this.frame);
       renderer.autoClear = true;
       renderer.render(scene, camera);

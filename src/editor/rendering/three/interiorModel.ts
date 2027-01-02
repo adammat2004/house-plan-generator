@@ -26,7 +26,7 @@ import { furnitureRug } from "../scene/furnitureSymbols";
  * and y, z up, metres), so it can be tested without WebGL.
  */
 
-export type DetailTone = "trim" | "tile" | "splash" | "front" | "wood" | "worktop" | "metal" | "dark" | "glass" | "mirror" | "mount" | "art";
+export type DetailTone = "trim" | "tile" | "splash" | "front" | "wood" | "worktop" | "metal" | "dark" | "black_glass" | "glass" | "mirror" | "mount" | "art";
 
 /** An upright box, square to the plan. */
 export interface Detail {
@@ -75,6 +75,19 @@ export interface Daylight {
   z1: number;
 }
 
+/** A wall as seen from a room: one face from end to end and floor to ceiling, with its doors and windows left out. */
+export interface WallFace {
+  horizontal: boolean;
+  /** Where the face is: y for a horizontal one, x for a vertical one. */
+  line: number;
+  into: Point2;
+  from: number;
+  to: number;
+  z0: number;
+  z1: number;
+  holes: Array<{ from: number; to: number; z0: number; z1: number }>;
+}
+
 /** A door leaf shut in its frame: its middle, and the way it runs from its hinge. */
 export interface Shut {
   openingId: Id;
@@ -103,6 +116,7 @@ export interface RoomInterior {
   windows: Daylight[];
   /** Its inside doors, as they stand when shut. */
   doors: Shut[];
+  walls: WallFace[];
   /** Part of the building: there with or without furniture. */
   fittings: Detail[];
   lights: Lamp[];
@@ -192,7 +206,8 @@ function fronts(item: Furniture, span: Span, z: Span, face: number, unit: number
   const n = Math.max(1, Math.round((span[1] - span[0]) / unit));
   const w = (span[1] - span[0]) / n;
   const own = ownShade(item, "white") ?? {};
-  const out: Detail[] = [];
+  // What shows between the doors is the shade behind them, not the cabinet's white edge.
+  const out: Detail[] = [{ rect: local(item, span[0] + 0.001, span[1] - 0.001, face - 0.003, face), z0: z[0], z1: z[1], tone: "dark" }];
   for (let i = 0; i < n; i++) {
     const x0 = span[0] + i * w + 0.002;
     const x1 = span[0] + (i + 1) * w - 0.002;
@@ -211,6 +226,24 @@ function fronts(item: Furniture, span: Span, z: Span, face: number, unit: number
   return out;
 }
 
+/** Where the hob is along a run of units, as furnitureModel places it; null in one too short for it. */
+const hobAlong = (item: Furniture): number | null => (item.width >= 1.8 ? item.width * 0.22 : null);
+
+/** An oven built in under the hob: a black glass door, its controls over it and a bar to open it by. */
+function oven(item: Furniture, at: number, z: Span, face: number): Detail[] {
+  const [x0, x1] = [at - 0.298, at + 0.298];
+  const controls = z[1] - 0.11;
+  return [
+    { rect: local(item, at - 0.3, at + 0.3, face - 0.003, face), z0: z[0], z1: z[1], tone: "dark" },
+    { rect: local(item, x0, x1, face - 0.022, face), z0: controls + 0.002, z1: z[1] - 0.002, tone: "metal" },
+    { rect: local(item, at - 0.07, at + 0.07, face - 0.024, face), z0: controls + 0.035, z1: controls + 0.08, tone: "black_glass" },
+    { rect: local(item, x0, x1, face - 0.022, face), z0: z[0] + 0.14, z1: controls - 0.002, tone: "black_glass" },
+    { rect: local(item, x0, x1, face - 0.02, face), z0: z[0] + 0.002, z1: z[0] + 0.136, tone: "metal" },
+    { rect: local(item, at - 0.24, at + 0.24, face - 0.062, face - 0.046), z0: controls - 0.06, z1: controls - 0.044, tone: "metal" },
+    ...[-0.21, 0.21].map((s): Detail => ({ rect: local(item, at + s - 0.008, at + s + 0.008, face - 0.05, face - 0.02), z0: controls - 0.058, z1: controls - 0.046, tone: "metal" })),
+  ];
+}
+
 /** What the box models of units, wardrobes and showers leave out. */
 function fitOut(item: Furniture, style: InteriorStyle | undefined): Detail[] {
   const x = item.width / 2;
@@ -220,7 +253,11 @@ function fitOut(item: Furniture, style: InteriorStyle | undefined): Detail[] {
     case "kitchen_run":
     case "kitchen_island":
     case "worktop": {
-      const out = fronts(item, [-x, x], [0.1, h - 0.045], -y + 0.05, 0.6, style, "top");
+      const hob = item.kind === "kitchen_run" ? hobAlong(item) : null;
+      const [up, face]: [Span, number] = [[0.1, h - 0.045], -y + 0.05];
+      const spans: Span[] = hob === null ? [[-x, x]] : [[-x, hob - 0.3], [hob + 0.3, x]];
+      const out = spans.flatMap((s) => fronts(item, s, up, face, 0.6, style, "top"));
+      if (hob !== null) out.push(...oven(item, hob, up, face));
       if (item.kind === "kitchen_island") {
         const own = ownShade(item, "white") ?? {};
         // Panels on the back and ends, as you see an island from all round.
@@ -281,11 +318,14 @@ function roomInterior(level: Level, roomId: Id, styles: Map<Id, InteriorStyle>):
   const decor: Detail[] = [];
   const curtains: Curtain[] = [];
   const windows: Daylight[] = [];
+  const walls: WallFace[] = [];
 
   const holes = new Map(ctx.edges.map((e) => [e, holesOf(level, e)]));
   for (const edge of ctx.edges) {
     const all = holes.get(edge)!;
     const doors = all.filter((h) => h.kind === "door");
+    const into = inward(edge);
+    walls.push({ horizontal: edge.horizontal, line: edge.line, into, from: edge.from, to: edge.to, z0: base, z1: base + ceiling, holes: all.map((h) => ({ from: h.from, to: h.to, z0: base + h.z0, z1: base + h.z1 })) });
     const whole: Span[] = [[edge.from, edge.to]];
     const past = doors.map((d): Span => (d.garage ? [d.from, d.to] : [d.from - CASING.width, d.to + CASING.width]));
     if (tiled) {
@@ -441,6 +481,7 @@ function roomInterior(level: Level, roomId: Id, styles: Map<Id, InteriorStyle>):
     tones: { floor: toned(finish ? FINISH_TONE[finish] : "#e6d5bb", takesFloorTone(room.floorMaterial) ? room.floorTone : undefined), walls: room.wallColour ? PAINT_SWATCH[room.wallColour].shade : "#f6f4ef" },
     windows,
     doors: shutDoors(level, ctx.edges),
+    walls,
     fittings: fittings.map(lift),
     lights,
     decor: decor.map(lift),
@@ -483,7 +524,8 @@ function kitchenWall(edge: RoomEdge, item: Furniture, holes: Hole[], items: Furn
   for (const h of holes) if (h.kind === "window" && h.z0 > item.height + 0.02 && h.to > a && h.from < b) out.push({ rect: against(edge, Math.max(a, h.from), Math.min(b, h.to), 0, 0.01), z0: item.height, z1: Math.min(h.z0, low), tone: "splash" });
   if (high - low < 0.4) return;
   // The hob, as furnitureModel places it: a hood goes over it.
-  const hob = item.width >= 1.8 ? toPlan(item, { x: -item.width / 2 + item.width * 0.72, y: 0 }) : null;
+  const along = hobAlong(item);
+  const hob = along === null ? null : toPlan(item, { x: along, y: 0 });
   const h = hob ? (edge.horizontal ? hob.x : hob.y) : null;
   const windowed = cuts.map(([c, d]): Span => [c - 0.06, d + 0.06]);
   const hooded = h !== null && !windowed.some(([c, d]) => d > h - 0.3 && c < h + 0.3);
@@ -556,7 +598,7 @@ export function dressingOf(rooms: readonly RoomInterior[], ids: ReadonlySet<Id>,
   const keep = (id: Id | undefined) => (id !== undefined && ids.has(id)) === only;
   return rooms.map((r) => ({
     ...r,
-    ...(only ? { fittings: [], lights: [], curtains: [] } : {}),
+    ...(only ? { walls: [], fittings: [], lights: [], curtains: [] } : {}),
     decor: r.decor.filter((d) => keep(d.of)),
     rugs: r.rugs.filter((x) => keep(x.of)),
     lamps: r.lamps.filter((l) => keep(l.on?.id)),

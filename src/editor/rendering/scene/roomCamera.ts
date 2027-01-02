@@ -193,16 +193,26 @@ function smallRoomPose(level: Level, roomId: Id, ctx: NonNullable<ReturnType<typ
     for (let y = b.minY + 0.3; y <= b.maxY - 0.299; y += step) {
       const eye = { x, y };
       if (!standable(ctx.clear, [...rects.map((r) => r.r), ...wells], eye)) continue;
-      for (let k = 0; k < 16; k++) {
-        const angle = (k * Math.PI) / 8;
-        const dir = { x: Math.cos(angle), y: Math.sin(angle) };
+      const reaches: number[] = [];
+      /** How far one sees from here, in the `k`th of sixteen ways round. */
+      const reachOf = (k: number) => {
+        const way = { x: Math.cos(((k % 16) * Math.PI) / 8), y: Math.sin(((k % 16) * Math.PI) / 8) };
+        if (reaches[k % 16] !== undefined) return reaches[k % 16];
         let far = 0;
         while (far < 9) {
-          const p = { x: x + dir.x * (far + 0.1), y: y + dir.y * (far + 0.1) };
+          const p = { x: x + way.x * (far + 0.1), y: y + way.y * (far + 0.1) };
           if (!inside(ctx.clear, p) || rects.some((r) => r.tall && within(r.r, p)) || climbs.some((r) => within(r, p))) break;
           far += 0.1;
         }
-        let total = Math.min(far, longest) * 0.6 + 4 * stairsInView(flights, eye, dir);
+        return (reaches[k % 16] = far);
+      };
+      for (let k = 0; k < 16; k++) {
+        const angle = (k * Math.PI) / 8;
+        const dir = { x: Math.cos(angle), y: Math.sin(angle) };
+        const far = reachOf(k);
+        // A wall right beside the camera fills that half of the picture, however far it sees ahead.
+        const beside = (Math.min(reachOf(k + 1), 1.5) + Math.min(reachOf(k + 15), 1.5)) / 2;
+        let total = Math.min(far, longest) * 0.6 + beside * 0.9 + 4 * stairsInView(flights, eye, dir);
         for (const { item, r, tall } of rects) {
           const to = { x: (r.minX + r.maxX) / 2 - x, y: (r.minY + r.maxY) / 2 - y };
           const d = Math.hypot(to.x, to.y);
@@ -254,6 +264,7 @@ function furnishedPose(level: Level, roomId: Id, ctx: NonNullable<ReturnType<typ
   const rects = [...items.map((i) => i.r), ...flights.flatMap((f) => f.bodies)];
   const { bounds: b } = ctx;
   const windows = windowsOf(ctx);
+  const hanging = allInRoom(level, roomId).filter((f) => f.kind === "pendant_light");
   const half = (ROOM_LENS * Math.PI) / 360;
   const step = 0.3;
   let best: { eye: Point2; dir: Point2 } | null = null;
@@ -288,6 +299,11 @@ function furnishedPose(level: Level, roomId: Id, ctx: NonNullable<ReturnType<typ
           else total += weight * seen * (0.35 + 0.65 * front);
           // Something tall or right at one's feet fills the picture.
           if (d < (item.height > 1.2 ? 1.6 : 0.9)) total -= 3;
+        }
+        // A light hanging just ahead of the eye is most of what one would see.
+        for (const { position: p } of hanging) {
+          const d = Math.hypot(p.x - x, p.y - y);
+          if (d < 2.2 && aside(p) < half) total -= (2.2 - d) * 2;
         }
         for (const w of windows) if (aside({ x: (w.minX + w.maxX) / 2, y: (w.minY + w.maxY) / 2 }) < half * 0.8) total += 1.8;
         if (total > top + 1e-9) [top, best] = [total, { eye, dir }];
