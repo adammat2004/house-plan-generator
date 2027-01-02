@@ -6,6 +6,8 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
 import { Exposure, FULL, type ExposureLight } from "./exposure";
 import type { RoomInterior } from "./interiorModel";
+import { Mirrors } from "./mirrors";
+import { RoomReflections } from "./roomReflections";
 import { brightness, emittersOf, type Vec } from "./roomLight";
 import type { Lighting, LightTarget, Sky } from "./sceneBuilder";
 
@@ -28,7 +30,10 @@ const DAY: Record<Lighting, { window: string; power: number; fill: number; bounc
 };
 
 /** In a long exposure light really bounces, so little of the even light standing in for that is left. */
-const EXPOSED = { fill: 0.35, env: 0.4, exposure: 1.3, usual: 0.45, lampsByDay: 0.4 };
+const EXPOSED = { fill: 0.08, env: 0.16, exposure: 1.3, usual: 0.45, lampsByDay: 0.3 };
+
+/** The same, while the view moves: the room's own light in place of the sky's. */
+const LIVE_FILL = 0.35;
 
 let areaLightsReady = false;
 
@@ -37,6 +42,9 @@ export class InteriorLook {
   private readonly lamp = new THREE.PointLight("#ffe9cd", 0, 9, 1.4);
   private composer: { composer: EffectComposer; render: RenderPass; ao: GTAOPass; size: THREE.Vector2 } | null = null;
   private readonly exposure: Exposure;
+  private readonly mirrors: Mirrors;
+  private readonly reflections: RoomReflections;
+  private room: RoomInterior | null = null;
   private target: LightTarget | null = null;
   private light: ExposureLight | null = null;
   /** What the long exposure's brightness is turned up or down by, for the room. */
@@ -54,6 +62,8 @@ export class InteriorLook {
       this.group.add(light);
     }
     this.exposure = new Exposure(renderer);
+    this.mirrors = new Mirrors(renderer);
+    this.reflections = new RoomReflections(renderer);
     this.group.add(this.lamp, this.exposure.group);
     this.group.visible = false;
   }
@@ -85,8 +95,14 @@ export class InteriorLook {
     });
     const area = lit.reduce((sum, w) => sum + w.width * (w.z1 - w.z0), 0);
     this.lamp.intensity = room ? day.lamp + (area < 0.8 && state.lighting !== "night" ? 1.8 : 0) : 0;
-    this.lamp.color.set(state.lighting === "night" || state.lighting === "evening" ? "#ffdfba" : "#ffefdb");
+    this.lamp.color.set(state.lighting === "night" || state.lighting === "evening" ? "#ffdfba" : "#fff5e8");
     this.exposure.restart();
+    this.room = room;
+    this.reflections.forget();
+    if (room) {
+      const { minX, maxX, minY, maxY } = room.bounds;
+      this.mirrors.hang(target.scene, new THREE.Box3(new THREE.Vector3(minX, room.floorZ, -maxY), new THREE.Vector3(maxX, room.ceilingZ, -minY)));
+    } else this.mirrors.clear();
     this.target = target;
     this.light = null;
     if (room) {
@@ -102,20 +118,27 @@ export class InteriorLook {
       };
       // As a camera would, brighter for a dim room and darker for a small white one, but not all the way: a hall should still look dimmer.
       const lit = brightness(room, this.light.emitters, this.light.surfaces);
-      this.metered = EXPOSED.exposure * Math.max(0.45, Math.min(1.5, Math.pow(EXPOSED.usual / Math.max(lit, 1e-3), 0.6)));
+      this.metered = EXPOSED.exposure * Math.max(0.45, Math.min(1.9, Math.pow(EXPOSED.usual / Math.max(lit, 1e-3), 0.72)));
     }
     if (room) this.lamp.position.set((room.bounds.minX + room.bounds.maxX) / 2, room.ceilingZ - 0.7, -(room.bounds.minY + room.bounds.maxY) / 2);
   }
 
   leave() {
     this.group.visible = false;
+    this.room = null;
+    this.mirrors.clear();
   }
 
   /** Draws with shading in corners and under things; false when this machine can't, and nothing was drawn. */
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera): boolean {
     try {
       const c = this.passes(scene, camera);
-      c.composer.render();
+      const draw = () => {
+        this.mirrors.draw(scene, camera);
+        c.composer.render();
+      };
+      if (this.room) this.reflections.within(scene, this.room, 1, LIVE_FILL, draw);
+      else draw();
       return true;
     } catch (error) {
       console.warn("Room shading isn't available, so rooms are drawn without it.", error);
@@ -179,15 +202,16 @@ export class InteriorLook {
     const was = { hemi: hemi.intensity, env: scene.environmentIntensity, lamp: this.lamp.intensity, windows: this.windows.map((w) => w.intensity), lamps: lamps.map((l) => l.intensity), auto: sun.shadow.autoUpdate, exposure: this.renderer.toneMappingExposure };
     try {
       const { ao } = this.passes(scene, camera);
+      // Pictured in the light it has while the view moves.
+      this.reflections.ready(scene, light.room);
       hemi.intensity *= EXPOSED.fill;
-      scene.environmentIntensity *= EXPOSED.env;
       this.renderer.toneMappingExposure *= this.metered;
       this.lamp.intensity = 0;
       for (const l of [...this.windows, ...lamps]) l.intensity = 0;
       // The sun's shadows are the same in every sample.
       sun.shadow.autoUpdate = false;
       if (this.exposure.count === 0) sun.shadow.needsUpdate = true;
-      this.exposure.expose(scene, camera, ao, light, upTo, fade);
+      this.reflections.within(scene, light.room, 1 / this.metered, EXPOSED.env, () => this.exposure.expose(scene, camera, ao, light, upTo, fade, () => this.mirrors.draw(scene, camera)));
       return true;
     } catch (error) {
       console.warn("Room light can't be gathered here, so rooms are drawn without it.", error);
@@ -211,6 +235,8 @@ export class InteriorLook {
     this.composer?.composer.dispose();
     this.composer = null;
     this.exposure.dispose();
+    this.mirrors.clear();
+    this.reflections.dispose();
     this.lamp.dispose();
     for (const w of this.windows) w.dispose();
   }

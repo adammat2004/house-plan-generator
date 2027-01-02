@@ -2,7 +2,7 @@ import { DEFAULT_INTERIOR_STYLE } from "@/domain/design/renderRequest";
 import type { Furniture, FurnitureKind } from "@/domain/plan/types";
 import type { InteriorStyle } from "@/domain/project/schema";
 import { FURNITURE_CATALOG, keepsOwnSize, mountOf } from "@/domain/furniture/catalog";
-import { designById, designKind, designsFor, usualDesign, type FurnitureDesign } from "@/domain/furniture/designs";
+import { designById, designKind, designsFor, pictureFor, usualDesign, type FurnitureDesign } from "@/domain/furniture/designs";
 import { supportOf, wallFoot } from "@/domain/furniture/mounts";
 import data from "./furnitureAssets.json";
 import libraryData from "./furnitureLibrary.json";
@@ -104,7 +104,12 @@ export function assetScale(item: Sized, asset: FurnitureAsset): [number, number,
     const k = item.width / usual.width;
     return [k, k * tall, k];
   }
-  // A picture or a mirror fills the width it's given, and is as tall as it's wide.
+  // A tall picture is no taller than a square one as wide would be, or it would run into the ceiling.
+  if (item.kind === "wall_art") {
+    const k = item.width / Math.max(w, h);
+    return [k, k * tall, k];
+  }
+  // A mirror fills the width it's given, and is as tall as it's wide.
   if (mountOf(item.kind) === "wall") return [item.width / w, (item.width / w) * tall, item.width / w];
   return [item.width / w, tall, item.depth / d];
 }
@@ -118,7 +123,9 @@ function fits(item: Furniture, asset: FurnitureAsset): number {
 
 /** The asset to draw an item with, or null when there's none or the item is resized too far for it. */
 export function assetForItem(item: Furniture, style: InteriorStyle | undefined): FurnitureAsset | null {
-  const asset = assetFor(item.kind, style, item.design);
+  // Every picture in the house following the one style needn't be the same picture.
+  const picture = item.kind === "wall_art" && !designById(item.design) ? byDesign.get(pictureFor(item.id, style ?? DEFAULT_INTERIOR_STYLE)?.id ?? "") : undefined;
+  const asset = picture ?? assetFor(item.kind, style, item.design);
   if (!asset) return null;
   if (!fits(item, asset)) return asset;
   if (item.design && item.design === asset.design) return null;
@@ -142,6 +149,9 @@ export function standingHeights(item: Furniture, style: InteriorStyle | undefine
 /** A light hanging where people walk keeps this much clear under it, m. */
 const HEADROOM = 2;
 
+/** Lights so slim that they can hang close to the ceiling and still be seen whole. */
+const SLIM: ReadonlySet<string> = new Set(["pendant-ring", "pendant-linear"]);
+
 /** How high an item's foot is above its floor: on the wall, on what's under it, or down from the ceiling. */
 export function footOf(item: Furniture, all: Iterable<Furniture>, ceiling: number, style: (item: Furniture) => InteriorStyle | undefined): number {
   switch (mountOf(item.kind)) {
@@ -152,6 +162,7 @@ export function footOf(item: Furniture, all: Iterable<Furniture>, ceiling: numbe
       return on ? standingHeights(on, style(on)).surface : 0;
     }
     case "ceiling": {
+      if (!supportOf(all, item) && SLIM.has(assetForItem(item, style(item))?.design ?? "")) return ceiling - 0.24;
       const foot = ceiling - standingHeights(item, style(item)).height;
       return supportOf(all, item) ? Math.max(foot, 1.35) : Math.max(foot, Math.min(HEADROOM, ceiling - 0.25));
     }
