@@ -26,7 +26,7 @@ async function expectDrawn(page: Page) {
   expect(shot.length).toBeGreaterThan(20_000);
 }
 
-async function mainFlow(page: Page, name: string) {
+async function mainFlow(page: Page, name: string, phone = false) {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await freshHome(page);
   await settle(page);
@@ -46,6 +46,16 @@ async function mainFlow(page: Page, name: string) {
   await expect(page.getByTestId("step-refine")).toHaveAttribute("aria-current", "step");
   await settle(page);
   await expect(page).toHaveScreenshot(`${name}-refine.png`);
+
+  // The mode toggle sits in the right-hand stack, which a phone hides.
+  if (!phone) {
+    await page.getByTestId("mode-simple").click();
+    await expect(page.getByTestId("simple-panel")).toBeVisible();
+    await page.mouse.move(0, 0);
+    await settle(page);
+    await expect(page).toHaveScreenshot(`${name}-refine-simple.png`);
+    await page.getByTestId("mode-advanced").click();
+  }
 
   await page.getByTestId("mode-exterior").click();
   await expect(page.getByTestId("three-view").locator("canvas")).toBeVisible();
@@ -84,6 +94,6 @@ for (const size of [
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   test("looks as approved at 390", async ({ page }) => {
-    await mainFlow(page, "390");
+    await mainFlow(page, "390", true);
   });
 });
