@@ -9,6 +9,7 @@ import { designChanges } from "@/domain/furniture/swap";
 import { DEFAULT_INTERIOR_STYLE } from "@/domain/design/renderRequest";
 import { backDirection } from "@/domain/furniture/geometry";
 import { FURNITURE_PROBLEM_TEXT, furnitureIssues } from "@/domain/furniture/issues";
+import { isSanitary, isUnit, type FittingKey } from "@/domain/interior/fittings";
 import { FURNITURE_COLOUR_SWATCH, WORKTOP_SWATCH } from "@/domain/interior/furnitureColours";
 import { FURNITURE_COLOURS, WORKTOP_MATERIALS } from "@/domain/plan/schema";
 import { levelKeepOut } from "@/domain/geometry/stairs";
@@ -18,9 +19,15 @@ import { CopyIcon, RefreshIcon, TrashIcon } from "@/components/ui/icons";
 import { editor, useDocumentState, useProjectState } from "../../state/editor";
 import { DesignPicker, PieceArt } from "../furniture/DesignPicker";
 import { InspectorFrame, MM_FIELD, mm, run, Section } from "./frame";
+import { FittingsPicker } from "./FittingsPicker";
 import { SwatchDots } from "./SwatchDots";
 
 const PART_LABEL = { fabric: "Fabric", fronts: "Doors", wood: "Wood", body: "Colour" } as const;
+
+/** The room's fitted parts that show on a piece. */
+const UNIT_PARTS: readonly FittingKey[] = ["doors", "handles", "metal"];
+const METAL_ONLY: readonly FittingKey[] = ["metal"];
+const FITTED: Partial<Record<Furniture["kind"], readonly FittingKey[]>> = { kitchen_run: ["doors", "handles", "metal", "wallUnits", "splashback", "sink", "tap"] };
 
 const FACING = ["south", "east", "north", "west"] as const;
 
@@ -48,6 +55,7 @@ export function FurnitureInspector({ level, item }: { level: Level; item: Furnit
   const houseStyle = useProjectState((s) => s.appearance?.interiorStyle) ?? DEFAULT_INTERIOR_STYLE;
   const style = (roomId && level.rooms[roomId].interiorStyle) || houseStyle;
   const own = designById(item.design);
+  const fitted = FITTED[item.kind] ?? (isUnit(item.kind) ? UNIT_PARTS : isSanitary(item.kind) ? METAL_ONLY : null);
   const usual = "The design's own";
   return (
     <InspectorFrame
@@ -108,6 +116,12 @@ export function FurnitureInspector({ level, item }: { level: Level; item: Furnit
               onChange={(top) => update({ top })}
             />
           )}
+        </Section>
+      )}
+      {roomId && fitted && (
+        <Section title={isUnit(item.kind) ? "Kitchen fittings" : "Fittings"}>
+          <p className="field-hint">These change everything of the kind in {level.rooms[roomId].name}.</p>
+          <FittingsPicker level={level} roomId={roomId} only={fitted} />
         </Section>
       )}
       <Section title="Turn">

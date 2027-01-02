@@ -34,6 +34,8 @@ export const CHROME = metal("#d4d6d8", 0.18);
 export const STEEL = metal("#aeb2b5", 0.35);
 export const BRONZE = metal("#6b4f35", 0.4);
 export const MARBLE: Cover = { part: "stone", colour: "#efece7", texture: "marble_01", size: 1.1, roughness: 0.2 };
+/** Marble in big pieces, for a surround or a top. */
+export const MARBLE_SLAB: Cover = { ...MARBLE, size: 8 };
 export const GREEN_MARBLE: Cover = { part: "stone", colour: "#3f5a4c", texture: "marble_01", size: 1.1, roughness: 0.2 };
 export const TERRAZZO: Cover = { part: "stone", colour: "#e4ddd2", texture: "terrazzo_tiles", size: 1, roughness: 0.35 };
 export const plaster = (colour: string): Cover => ({ part: "stone", colour, roughness: 0.92 });

@@ -142,6 +142,9 @@ export const FURNITURE_CATALOG: Record<FurnitureKind, FurnitureSpec> = {
   books: spec("books", "Books", "decor", [0.3, 0.22, 0.14], "free", 0, "top"),
   ornament: spec("ornament", "Ornament", "decor", [0.28, 0.24, 0.28], "free", 0, "top"),
   tabletop_plant: spec("tabletop_plant", "Small plant", "decor", [0.2, 0.2, 0.28], "free", 0, "top"),
+  kitchenware: spec("kitchenware", "For the worktop", "kitchen", [0.3, 0.24, 0.26], "free", 0, "top"),
+  towel_rail: spec("towel_rail", "Towel rail", "bathroom", [0.5, 0.12, 1.1], "wall", 0, "wall", 0.75),
+  bathroom_cabinet: spec("bathroom_cabinet", "Bathroom cabinet", "bathroom", [0.6, 0.15, 0.7], "wall", 0, "wall", 1.25),
 };
 
 export const mountOf = (kind: FurnitureKind): FurnitureMount => FURNITURE_CATALOG[kind].mount;
@@ -163,14 +166,14 @@ export const FURNITURE_BY_CATEGORY: ReadonlyArray<{ category: FurnitureCategory;
 /** What a room of each type usually holds, most useful first. */
 export const ROOM_FURNITURE: Partial<Record<RoomType, FurnitureKind[]>> = {
   living: ["sofa_3", "sofa_2", "armchair", "coffee_table", "tv_unit", "rug", "floor_lamp", "bookcase", "side_table", "wall_art", "pendant_light", "plant", "ottoman", "cabinet", "console_table", "daybed", "table_lamp", "mirror", "piano", "corner_sofa", "fireplace", "grand_piano"],
-  kitchen: ["kitchen_run", "fridge", "cooker", "kitchen_island", "bar_stool", "dining_set_4", "dining_set_round", "pendant_light", "wall_shelf"],
-  kitchen_dining: ["kitchen_run", "fridge", "cooker", "dining_set_6", "dining_set_4", "dining_set_round", "dining_set_8", "kitchen_island", "bar_stool", "sideboard", "pendant_light", "rug", "wall_art", "dining_set_10", "corner_sofa"],
+  kitchen: ["kitchen_run", "fridge", "cooker", "kitchen_island", "bar_stool", "dining_set_4", "dining_set_round", "kitchenware", "pendant_light", "wall_shelf"],
+  kitchen_dining: ["kitchen_run", "fridge", "cooker", "dining_set_6", "dining_set_4", "dining_set_round", "dining_set_8", "kitchen_island", "bar_stool", "kitchenware", "sideboard", "pendant_light", "rug", "wall_art", "dining_set_10", "corner_sofa"],
   dining: ["dining_set_6", "dining_set_4", "dining_set_8", "dining_set_round", "dining_table", "dining_chair", "bench", "sideboard", "cabinet", "pendant_light", "rug", "wall_art", "mirror", "plant", "dining_set_10"],
   bedroom: ["bed_double", "bed_single", "bunk_bed", "bedside_table", "table_lamp", "wardrobe", "chest_of_drawers", "dressing_table", "rug", "pendant_light", "wall_art", "mirror", "desk", "bench", "cot"],
   primary_bedroom: ["bed_king", "bed_double", "bedside_table", "table_lamp", "wardrobe", "chest_of_drawers", "dressing_table", "armchair", "bench", "rug", "pendant_light", "wall_art", "mirror", "floor_lamp"],
-  bathroom: ["bath", "shower", "toilet", "basin", "mirror", "wall_light", "basket", "freestanding_bath", "double_basin"],
-  ensuite: ["shower", "toilet", "basin", "mirror", "wall_light", "double_basin", "freestanding_bath"],
-  wc: ["toilet", "basin", "mirror"],
+  bathroom: ["bath", "shower", "toilet", "basin", "mirror", "bathroom_cabinet", "towel_rail", "wall_light", "basket", "freestanding_bath", "double_basin"],
+  ensuite: ["shower", "toilet", "basin", "mirror", "bathroom_cabinet", "towel_rail", "wall_light", "double_basin", "freestanding_bath"],
+  wc: ["toilet", "basin", "mirror", "towel_rail"],
   utility: ["washing_machine", "worktop", "shelving", "basket"],
   office: ["desk", "bookcase", "armchair", "shelving", "floor_lamp", "table_lamp", "rug", "wall_art", "wall_shelf"],
   storage: ["shelving", "basket"],
@@ -240,6 +243,7 @@ export const COLOURED_PART: Partial<Record<FurnitureKind, "fabric" | "fronts" | 
   coat_stand: "wood",
   room_divider: "wood",
   wall_shelf: "wood",
+  bathroom_cabinet: "wood",
 };
 
 /** Pieces with a worktop of their own. */

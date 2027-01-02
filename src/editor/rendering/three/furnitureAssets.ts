@@ -3,7 +3,9 @@ import { mountOf } from "@/domain/furniture/catalog";
 import { toPlan } from "@/domain/furniture/geometry";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
-import type { Furniture } from "@/domain/plan/types";
+import { DEFAULT_INTERIOR_STYLE } from "@/domain/design/renderRequest";
+import { isSanitary, METAL_LOOK, metalIn } from "@/domain/interior/fittings";
+import type { Furniture, RoomFittings } from "@/domain/plan/types";
 import { styleOfItem, type StyleArg, type StyleOf } from "@/domain/interior/itemStyles";
 import type { InteriorStyle } from "@/domain/project/schema";
 import { assetCount, assetForItem, assetScale, type FurnitureAsset } from "../assets/manifest";
@@ -22,7 +24,7 @@ import { covered, recoloured } from "./recolour";
 
 export interface FurnitureModels {
   /** A placed copy of the item's model, or null to draw it from boxes. */
-  instance(item: Furniture, style: InteriorStyle | undefined): THREE.Object3D | null;
+  instance(item: Furniture, style: InteriorStyle | undefined, metal?: RoomFittings["metal"]): THREE.Object3D | null;
 }
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -152,9 +154,25 @@ export function onFurnitureModelsLoaded(fn: () => void): () => void {
 /** The pieces of a plan's furniture, for loading their models. */
 export const placedItems = (placements: FurniturePlacement[] | undefined) => (placements ?? []).map((p) => p.item);
 
+const metals = new Map<string, THREE.Material>();
+/** A model's material in a room's metal, where it's metal; shared by every piece made of it. */
+function inMetal(material: THREE.Material, metal: NonNullable<RoomFittings["metal"]>): THREE.Material {
+  if (material.userData.part !== "metal" || material.userData.painted) return material;
+  const key = `${material.uuid}/${metal}`;
+  if (!metals.has(key)) {
+    const { shade, roughness, metalness } = METAL_LOOK[metal];
+    const copy = material.clone() as THREE.MeshStandardMaterial;
+    copy.color.set(shade);
+    Object.assign(copy, { roughness, metalness });
+    copy.userData.sharedAsset = true;
+    metals.set(key, copy);
+  }
+  return metals.get(key)!;
+}
+
 /** The library as `buildHouse` uses it: a copy of a loaded model, scaled and turned like the item. */
 export const furnitureModels: FurnitureModels = {
-  instance(item, style) {
+  instance(item, style, metal) {
     const asset = assetForItem(item, styleOfItem(style, item));
     const template = asset && templates.get(asset.glb);
     if (!asset || !template) return null;
@@ -173,6 +191,13 @@ export const furnitureModels: FurnitureModels = {
       };
       each((o) => (o.material = Array.isArray(o.material) ? o.material.map(paint) : paint(o.material)));
     }
+    // Taps and shower fittings are all the one metal in a room.
+    if (isSanitary(item.kind)) {
+      const look = metal ?? metalIn(undefined, styleOfItem(style, item) ?? DEFAULT_INTERIOR_STYLE);
+      copy.traverse((o) => {
+        if (o instanceof THREE.Mesh) o.material = Array.isArray(o.material) ? o.material.map((m) => inMetal(m, look)) : inMetal(o.material, look);
+      });
+    }
     const holder = new THREE.Group();
     const count = assetCount(item, asset);
     for (let i = 0; i < count; i++) {
@@ -184,7 +209,7 @@ export const furnitureModels: FurnitureModels = {
     holder.scale.set(sx, sy, sz);
     holder.rotation.y = (item.rotation * Math.PI) / 180;
     // What hangs on a wall has its back just clear of it, however deep its frame: sunk in, a picture's canvas would be lost.
-    const at = mountOf(item.kind) === "wall" ? toPlan(item, { x: 0, y: (item.depth - asset.dims[1] * sz) / 2 - 0.004 }) : item.position;
+    const at = mountOf(item.kind) === "wall" ? toPlan(item, { x: 0, y: (item.depth - asset.dims[1] * sz) / 2 - 0.006 }) : item.position;
     holder.position.set(at.x, 0, -at.y);
     holder.userData.furnitureId = item.id;
     return holder;

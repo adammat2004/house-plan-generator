@@ -1,5 +1,5 @@
 import { applyCommand } from "../commands/apply";
-import type { PlanCommand } from "../commands/types";
+import type { PlanCommand, RoomFittingChanges } from "../commands/types";
 import type { FloorMaterial, FloorTone, Id, PlanDocument, Room, RoomInteriorStyle, RoomPaint } from "../plan/types";
 
 /**
@@ -16,6 +16,8 @@ export interface RoomFinishes {
   floorTone?: FloorTone | null;
   /** The room's own interior style; `null` follows the project's. */
   interiorStyle?: RoomInteriorStyle | null;
+  /** Cupboard doors, handles, taps and tiles; only those given change. */
+  fittings?: RoomFittingChanges | null;
 }
 
 /** The command that sets a room's finishes (only the fields given change). */
@@ -25,6 +27,7 @@ export function setRoomFinishesCommand(roomId: Id, finishes: RoomFinishes): Plan
   if (finishes.floorMaterial !== undefined) changes.floorMaterial = finishes.floorMaterial;
   if (finishes.floorTone !== undefined) changes.floorTone = finishes.floorTone;
   if (finishes.interiorStyle !== undefined) changes.interiorStyle = finishes.interiorStyle;
+  if (finishes.fittings !== undefined) changes.fittings = finishes.fittings;
   return { type: "updateRoom", roomId, changes };
 }
 

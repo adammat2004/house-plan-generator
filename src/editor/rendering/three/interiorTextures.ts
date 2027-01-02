@@ -9,7 +9,7 @@ import { finishCanvas, tilePixels } from "../scene/paintFinish";
  * joints you'd see from standing height.
  */
 
-function random(seed: number): () => number {
+export function random(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -20,7 +20,7 @@ function random(seed: number): () => number {
   };
 }
 
-function canvasOf(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] | null {
+export function canvasOf(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] | null {
   if (typeof document === "undefined") return null;
   const canvas = document.createElement("canvas");
   canvas.width = w;
@@ -29,7 +29,7 @@ function canvasOf(w: number, h: number): [HTMLCanvasElement, CanvasRenderingCont
   return g ? [canvas, g] : null;
 }
 
-function textureOf(canvas: HTMLCanvasElement, width: number, height: number, colour = true): THREE.CanvasTexture {
+export function textureOf(canvas: HTMLCanvasElement, width: number, height: number, colour = true): THREE.CanvasTexture {
   const texture = new THREE.CanvasTexture(canvas);
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   if (colour) texture.colorSpace = THREE.SRGBColorSpace;
@@ -200,33 +200,6 @@ export function woodTexture(): THREE.Texture | null {
     }
   }
   return textureOf(canvas, 1, 0.25);
-}
-
-/** Glazed white tiles `w` × `h` m, with grout, each a touch different; in running bond when `brick`. */
-export function tileTexture(w: number, h: number, brick = false): THREE.Texture | null {
-  const [cols, rows] = [4, brick ? 8 : 4];
-  const density = 800;
-  const [tw, th] = [Math.round(w * density), Math.round(h * density)];
-  const made = canvasOf(cols * tw, rows * th);
-  if (!made) return null;
-  const [canvas, g] = made;
-  g.fillStyle = "#a8a297";
-  g.fillRect(0, 0, canvas.width, canvas.height);
-  const rnd = random(13);
-  for (let r = 0; r < rows; r++)
-    for (let c = 0; c < cols; c++) {
-      const v = 222 + Math.floor(rnd() * 16);
-      const x = c * tw + (brick && r % 2 ? tw / 2 : 0);
-      const y = r * th;
-      for (const shift of [0, -canvas.width]) {
-        const shade = g.createLinearGradient(x + shift, y, x + shift, y + th);
-        shade.addColorStop(0, `rgb(${v}, ${v - 1}, ${v - 5})`);
-        shade.addColorStop(1, `rgb(${v - 5}, ${v - 6}, ${v - 10})`);
-        g.fillStyle = shade;
-        g.fillRect(x + shift + 1.2, y + 1.2, tw - 2.4, th - 2.4);
-      }
-    }
-  return textureOf(canvas, cols * w, rows * h);
 }
 
 const PRINTS: string[][] = [

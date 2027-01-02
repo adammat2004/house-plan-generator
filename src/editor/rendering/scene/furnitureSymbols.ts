@@ -244,6 +244,11 @@ function symbolParts(kind: FurnitureKind, w: number, d: number): Local[] {
     case "wall_art":
     case "wall_clock":
       return [rect(-x, -y, x, y, "dark")];
+    case "kitchenware":
+      return [rect(-x, -y, x, y, "metal", 0.03)];
+    case "towel_rail":
+      return [rect(-x, -y, x, y, "linen", 0.01)];
+    case "bathroom_cabinet":
     case "wall_shelf":
       return [rect(-x, -y, x, y, "wood")];
     case "books":

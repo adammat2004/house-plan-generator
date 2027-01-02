@@ -9,7 +9,7 @@ import { createInteriorJobs, type JobStorage } from "@/editor/state/interiorJobs
 import { createEditorActions, createEditorStores } from "@/editor/state/stores";
 import { addWall, apply, level, newHouse, rooms } from "../helpers";
 
-const DESIGN: RoomDesign = { style: "cosy", walls: "forest", floor: { material: "boards", tone: "dark" }, looks: [{ kind: "bed_double", design: null, colour: "navy", worktop: null }], extras: [{ kind: "plant", count: 1, design: null, colour: null, worktop: null }], leaveOut: ["bedside_table"], note: "A snug green room." };
+const DESIGN: RoomDesign = { style: "cosy", walls: "forest", floor: { material: "boards", tone: "dark" }, fittings: [], looks: [{ kind: "bed_double", design: null, colour: "navy", worktop: null }], extras: [{ kind: "plant", count: 1, design: null, colour: null, worktop: null }], leaveOut: ["bedside_table"], note: "A snug green room." };
 
 function threeRooms() {
   let doc = newHouse(8, 14);

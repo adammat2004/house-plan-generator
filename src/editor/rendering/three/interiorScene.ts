@@ -3,12 +3,16 @@ import { standingHeights } from "../assets/manifest";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Rect } from "@/domain/geometry/vector";
-import type { Point2 } from "@/domain/plan/types";
+import type { Point2, WorktopMaterial } from "@/domain/plan/types";
 import type { InteriorStyle } from "@/domain/project/schema";
+import { METAL_LOOK, TILE_SHADE } from "@/domain/interior/fittings";
+import { WORKTOP_SWATCH } from "@/domain/interior/furnitureColours";
 import { modelFurnitureColour } from "../scene/style";
 import type { Plate } from "./plates";
 import type { Curtain, Detail, DetailTone, RoomInterior, WallFace } from "./interiorModel";
-import { artTexture, tileTexture, woodTexture } from "./interiorTextures";
+import { artTexture, woodTexture } from "./interiorTextures";
+import { crockeryColour, fixtureShape } from "./fixtures";
+import { tileSurface, worktopPicture, type WallTile } from "./tileTextures";
 
 /**
  * The rooms' insides as meshes: what `interiorModel` works out from the plan,
@@ -17,11 +21,12 @@ import { artTexture, tileTexture, woodTexture } from "./interiorTextures";
  * inside and leave the rest on in the open "dollhouse" too.
  */
 
-const TONES: Record<Exclude<DetailTone, "front" | "wood">, THREE.MeshStandardMaterialParameters> = {
+const TONES: Record<Exclude<DetailTone, "front" | "wood" | "counter">, THREE.MeshStandardMaterialParameters> = {
   trim: { color: "#f3f1ec", roughness: 0.5 },
   tile: { color: "#ffffff", roughness: 0.18 },
   splash: { color: "#ffffff", roughness: 0.15 },
   worktop: { color: "#8f8a82", roughness: 0.35 },
+  sink: { color: "#f4f2ec", roughness: 0.18 },
   metal: { color: "#a9a59d", roughness: 0.32, metalness: 0.85 },
   dark: { color: "#33302c", roughness: 0.5, metalness: 0.3 },
   black_glass: { color: "#0e0f10", roughness: 0.08, metalness: 0 },
@@ -167,6 +172,35 @@ function soffit(shape: NonNullable<Plate["shape"]>, z: number): THREE.BufferGeom
   return g;
 }
 
+const metalLook = (metal: string | undefined): THREE.MeshStandardMaterialParameters => {
+  const look = METAL_LOOK[metal as keyof typeof METAL_LOOK];
+  return look ? { color: look.shade, roughness: look.roughness, metalness: look.metalness } : TONES.metal;
+};
+
+/** What a box of a tone is made of: its colour, and the picture on it where it has one. */
+function materialOf(tone: DetailTone, style: InteriorStyle | undefined, colour: string | undefined, finish: string | undefined, metres: Textures["keep"]): THREE.MeshStandardMaterialParameters {
+  const wood = () => {
+    const map = metres("wood", woodTexture);
+    return map ? { map } : {};
+  };
+  if (tone === "front") return { color: colour ?? modelFurnitureColour(style, "cabinet"), roughness: 0.55 };
+  if (tone === "wood") return { color: colour ?? modelFurnitureColour(style, "wood"), roughness: 0.6, ...wood() };
+  if (tone === "counter") {
+    const top = (finish ?? "white_stone") as WorktopMaterial;
+    const { shade, roughness } = WORKTOP_SWATCH[top];
+    if (top === "oak") return { color: shade, roughness, ...wood() };
+    const map = top === "steel" ? null : metres(`worktop/${top}`, () => worktopPicture(top));
+    return map ? { map, roughness } : { color: shade, roughness, ...(top === "steel" ? { metalness: 0.85 } : {}) };
+  }
+  if (tone === "metal") return metalLook(finish);
+  if (tone === "splash" && finish === "glass") return { color: "#b9c8c2", roughness: 0.06 };
+  if ((tone === "tile" || tone === "splash") && finish) {
+    const { map, bumpMap, bumpScale, roughness } = tileSurface(finish as WallTile, metres);
+    return map ? { map, roughness, ...(bumpMap ? { bumpMap, bumpScale } : {}) } : { color: TILE_SHADE[finish as WallTile], roughness };
+  }
+  return { ...TONES[tone], ...(colour ? { color: colour } : {}) };
+}
+
 export function buildInteriorScene(
   rooms: readonly RoomInterior[],
   ceilings: ReadonlyArray<Plate & { z: number }>,
@@ -194,7 +228,7 @@ export function buildInteriorScene(
   }
   for (const [color, parts] of skins) add(merged(parts, std({ color, roughness: 0.92 }), false));
 
-  const boxes = new Map<string, { tone: DetailTone; style?: InteriorStyle; colour?: string; parts: THREE.BufferGeometry[] }>();
+  const boxes = new Map<string, { tone: DetailTone; style?: InteriorStyle; colour?: string; finish?: string; parts: THREE.BufferGeometry[] }>();
   const put = (d: Detail) => {
     if (d.tone === "mirror") {
       // By itself, as each shows something different.
@@ -205,19 +239,25 @@ export function buildInteriorScene(
     if (d.rect.maxX - d.rect.minX < 1e-4 || d.rect.maxY - d.rect.minY < 1e-4 || d.z1 - d.z0 < 1e-4) return;
     const styled = d.tone === "front" || d.tone === "wood";
     const style = styled ? (d.style ?? opts.style) : undefined;
-    const key = `${d.tone}/${d.colour ?? style ?? ""}`;
-    if (!boxes.has(key)) boxes.set(key, { tone: d.tone, style, colour: d.colour, parts: [] });
-    boxes.get(key)!.parts.push(box(d.rect, d.z0, d.z1, d.tone === "wood"));
+    const key = `${d.tone}/${d.colour ?? style ?? ""}/${d.finish ?? ""}`;
+    if (!boxes.has(key)) boxes.set(key, { tone: d.tone, style, colour: d.colour, finish: d.finish, parts: [] });
+    boxes.get(key)!.parts.push(box(d.rect, d.z0, d.z1, d.tone === "wood" || (d.tone === "counter" && d.finish === "oak")));
   };
   for (const room of rooms) {
     room.fittings.forEach(put);
     if (opts.furnished) room.decor.filter((d) => d.tone !== "art").forEach(put);
   }
-  for (const { tone, style, colour, parts } of boxes.values()) {
-    const map = tone === "tile" ? metres("tile", () => tileTexture(0.2, 0.2)) : tone === "splash" ? metres("splash", () => tileTexture(0.2, 0.075, true)) : tone === "wood" ? metres("wood", woodTexture) : null;
-    const base =
-      tone === "front" ? { color: colour ?? modelFurnitureColour(style, "cabinet"), roughness: 0.55 } : tone === "wood" ? { color: modelFurnitureColour(style, "wood"), roughness: 0.6 } : TONES[tone];
-    add(merged(parts, std({ ...base, ...(map ? { map } : {}) }), tone !== "trim" && tone !== "glass"));
+  for (const { tone, style, colour, finish, parts } of boxes.values()) add(merged(parts, std(materialOf(tone, style, colour, finish, metres)), tone !== "trim" && tone !== "glass"));
+
+  if (opts.furnished) {
+    const shapes = new Map<string, { look: THREE.MeshStandardMaterialParameters; parts: THREE.BufferGeometry[] }>();
+    for (const f of rooms.flatMap((r) => r.fixtures)) {
+      const style = f.kind === "ribs" ? (f.style ?? opts.style) : undefined;
+      const key = f.kind === "ribs" ? `ribs/${f.colour ?? style ?? ""}` : f.kind === "crockery" ? `crockery/${crockeryColour(f.n)}` : f.metal;
+      if (!shapes.has(key)) shapes.set(key, { look: f.kind === "ribs" ? materialOf("front", style, f.colour, undefined, metres) : f.kind === "crockery" ? { color: crockeryColour(f.n), roughness: 0.3, side: THREE.DoubleSide } : { ...metalLook(f.metal), side: THREE.DoubleSide }, parts: [] });
+      shapes.get(key)!.parts.push(fixtureShape(f));
+    }
+    for (const { look, parts } of shapes.values()) add(merged(parts, std(look)));
   }
 
   // What stands on a piece rests on its top as drawn, which differs between designs.
