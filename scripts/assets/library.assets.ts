@@ -29,7 +29,7 @@ const OUT = "public/assets/library";
 const MANIFEST = "src/editor/rendering/assets/furnitureLibrary.json";
 const SHEETS = "test-results/library";
 /** Kinds whose given height is of the main part (a mattress, a table), so what stands above it keeps its own. */
-const OWN_HEIGHT = /^(bed_|dining_set|desk|tv_unit)/;
+const OWN_HEIGHT = /^(bed_|dining_set|desk|tv_unit|basin|double_basin|bath$|freestanding_bath|shower)/;
 
 const round = (v: number) => Math.round(v * 1000) / 1000;
 

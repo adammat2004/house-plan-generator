@@ -10,6 +10,7 @@ import { roundToPrecision } from "../geometry/numeric";
 import { levelKeepOut } from "../geometry/stairs";
 import type { Rect } from "../geometry/vector";
 import { FURNITURE_COLOUR_SWATCH, takesFloorTone, WORKTOP_SWATCH } from "../interior/furnitureColours";
+import { FITTING_CHOICES, fittingPickSchema, fittingsFrom, wholeFittings } from "../interior/fittings";
 import { PAINT_SWATCH } from "../interior/paint";
 import { levelOf } from "../plan/levels";
 import { isGeneratedRoomName, ROOM_TYPE_LABEL, suggestRoomName } from "../plan/rooms";
@@ -43,6 +44,7 @@ export const roomPhotoSchema = z.object({
     material: z.enum(FLOOR_MATERIALS).describe("timber is herringbone or parquet; boards is straight wood boards or laminate."),
     tone: z.enum(FLOOR_TONES).nullable().describe("Only for wood and vinyl: pale, grey or dark. Null for ordinary oak, or any other material."),
   }),
+  fittings: z.array(fittingPickSchema).describe(`In a kitchen or a bathroom, the fitted parts you can see, each as the nearest choice; empty elsewhere. doors are the cupboard doors, metal the taps and handles, wallUnits what hangs over the worktop, tiles and tileHeight a bathroom's walls. ${FITTING_CHOICES}.`),
   windows: z
     .array(z.object({ wall: z.enum(PHOTO_WALLS), along: z.number(), widthM: z.number(), size: z.enum(["small", "standard", "tall", "full_height"]) }))
     .describe("Each window or glazed door you can see. along: where its middle is, as for furniture: x for one in the back or front wall, y for one in a side wall."),
@@ -375,7 +377,7 @@ export function buildRoomFromPhoto(document: PlanDocument, roomId: Id, reading: 
   const use = reading.roomType as RoomType;
   const changesUse = use !== "other" && !(SAME_USE[use] ?? [use]).includes(room.type) && !(use === "kitchen" && room.type === "kitchen_dining");
   const tone = takesFloorTone(reading.floor.material) ? reading.floor.tone : null;
-  const changes: RoomChanges = { wallColour: reading.walls, floorMaterial: reading.floor.material, floorTone: tone, interiorStyle: reading.style };
+  const changes: RoomChanges = { wallColour: reading.walls, floorMaterial: reading.floor.material, floorTone: tone, interiorStyle: reading.style, fittings: wholeFittings(fittingsFrom(reading.fittings)) };
   if (changesUse) {
     changes.type = use;
     if (isGeneratedRoomName(room.name, room.type) || room.name === ROOM_TYPE_LABEL[room.type]) changes.name = suggestRoomName(level, roomId, use);

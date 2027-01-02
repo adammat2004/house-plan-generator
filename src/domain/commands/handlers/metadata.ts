@@ -1,11 +1,20 @@
 import { LIMITS } from "../../plan/defaults";
-import { CIRCULATION_KINDS, EXTERNAL_WALL_PREFERENCES, FLOOR_MATERIALS, FLOOR_TONES, INTERIOR_STYLES, ROOM_TYPES, PAINT_COLOURS } from "../../plan/schema";
-import type { Id, Level, Room } from "../../plan/types";
+import { CIRCULATION_KINDS, EXTERNAL_WALL_PREFERENCES, FLOOR_MATERIALS, FLOOR_TONES, INTERIOR_STYLES, ROOM_TYPES, PAINT_COLOURS, roomFittingsSchema } from "../../plan/schema";
+import type { Id, Level, Room, RoomFittings } from "../../plan/types";
 import { fail } from "../ops";
-import type { RoomChanges } from "../types";
+import type { RoomChanges, RoomFittingChanges } from "../types";
 
 const MAX_AREA = 10_000;
-type OptionalKey = "targetArea" | "minArea" | "maxArea" | "floorMaterial" | "floorTone" | "wallColour" | "interiorStyle" | "externalWall" | "locked" | "circulation";
+type OptionalKey = "targetArea" | "minArea" | "maxArea" | "floorMaterial" | "floorTone" | "wallColour" | "interiorStyle" | "fittings" | "externalWall" | "locked" | "circulation";
+
+/** A room's fitted parts with some changed, always in the same order; null when nothing is left of its own. */
+function mergedFittings(roomId: Id, now: RoomFittings | undefined, changes: RoomFittingChanges): RoomFittings | null {
+  const all: Record<string, unknown> = { ...now, ...changes };
+  const own = Object.fromEntries(Object.keys(roomFittingsSchema.shape).flatMap((key) => (all[key] == null ? [] : [[key, all[key]]])));
+  const read = roomFittingsSchema.safeParse(own);
+  if (!read.success || Object.keys(changes).some((key) => !(key in roomFittingsSchema.shape))) fail("invalid-value", "Unknown fitting.", [roomId]);
+  return Object.keys(own).length ? read.data : null;
+}
 
 export function updateRoom(level: Level, roomId: Id, changes: RoomChanges): Level {
   const room = level.rooms[roomId];
@@ -46,6 +55,7 @@ export function updateRoom(level: Level, roomId: Id, changes: RoomChanges): Leve
   setOptional("wallColour", changes.wallColour);
   if (changes.interiorStyle != null && !(INTERIOR_STYLES as readonly string[]).includes(changes.interiorStyle)) fail("invalid-value", "Unknown interior style.", [roomId]);
   setOptional("interiorStyle", changes.interiorStyle);
+  if (changes.fittings !== undefined) setOptional("fittings", changes.fittings && mergedFittings(roomId, room.fittings, changes.fittings));
   if (changes.externalWall != null && !(EXTERNAL_WALL_PREFERENCES as readonly string[]).includes(changes.externalWall)) {
     fail("invalid-value", "Unknown external wall preference.", [roomId]);
   }

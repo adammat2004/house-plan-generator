@@ -6,7 +6,7 @@ import { freshHome, getDoc, openRoomPicker } from "./support";
  * room's answer is let go by the test, so there's always time to do
  * something else meanwhile.
  */
-const DESIGN = { style: "cosy", walls: "forest", floor: { material: "boards", tone: "dark" }, looks: [], extras: [], leaveOut: [], note: "Deep green and snug." };
+const DESIGN = { style: "cosy", walls: "forest", floor: { material: "boards", tone: "dark" }, fittings: [], looks: [], extras: [], leaveOut: [], note: "Deep green and snug." };
 
 async function openInside(page: Page) {
   await freshHome(page);

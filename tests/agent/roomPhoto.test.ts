@@ -26,6 +26,7 @@ const kitchen = (patch: Partial<RoomPhotoReading> = {}): RoomPhotoReading => ({
     piece("worktop", 0.95, 0.6, { against: "right", widthM: 2.4, colour: "navy", top: "marble" }),
     piece("kitchen_island", 0.4, 0.5, { faces: "back", widthM: 2, colour: "oak", top: "marble" }),
   ],
+  fittings: [],
   notMatched: ["bar stools"],
   ...patch,
 });
@@ -36,6 +37,7 @@ const living = (patch: Partial<RoomPhotoReading> = {}): RoomPhotoReading => ({
   depthM: 4.5,
   style: "scandinavian",
   walls: "sage",
+  fittings: [],
   floor: { material: "timber", tone: null },
   windows: [],
   furniture: [

@@ -410,6 +410,7 @@ export function carryInterior(from: PlanDocument, to: PlanDocument, idPrefix: st
       ...(floor ? { floorMaterial: floor } : {}),
       ...(room.floorTone ? { floorTone: room.floorTone } : {}),
       ...(room.interiorStyle ? { interiorStyle: room.interiorStyle } : {}),
+      ...(room.fittings ? { fittings: room.fittings } : {}),
     };
     const coloured = furnitureInRoom(level, room.id).filter((f) => f.colour || f.top || f.design);
     const dressed = Object.keys(changes).length > 0 || coloured.length > 0;

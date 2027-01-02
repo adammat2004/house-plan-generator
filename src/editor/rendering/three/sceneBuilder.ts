@@ -405,8 +405,8 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
   // Furniture from the asset library where its model has loaded; the rest stays boxes.
   const modelled = new Set<string>();
   const styleOf = placementStyles(model.furniture, appearance.interiorStyle);
-  for (const { item, z, cap, style, among, ceiling = Infinity } of models ? (model.furniture ?? []) : []) {
-    const object = models!.instance(item, style ?? appearance.interiorStyle);
+  for (const { item, z, cap, style, metal, among, ceiling = Infinity } of models ? (model.furniture ?? []) : []) {
+    const object = models!.instance(item, style ?? appearance.interiorStyle, metal);
     if (!object) continue;
     object.position.y = z + (among ? footOf(item, among, ceiling, styleOf) : 0);
     // A light's flex is as long as the room is high: any more of it is above the ceiling.

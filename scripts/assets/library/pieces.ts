@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { Cover, Kit } from "./kit";
 import * as C from "./covers";
 import * as M from "./makers";
+import * as B from "./bathroom";
 
 /**
  * How each design in src/domain/furniture/designs.ts is made: modelled here,
@@ -94,6 +95,9 @@ const looks: Record<string, Look & { front: M.Front }> = {
   steel: { front: "slab", body: C.RUSTIC, leg: "metal", legCover: C.BLACK_METAL, knob: "bar", knobCover: C.BLACK_METAL },
   painted: { front: "shaker", body: C.paint("#e9e4d8"), top: C.OAK, leg: "block", legH: 0.1, knob: "cup", knobCover: C.BRONZE },
   cane: { front: "cane", body: C.WHITEWASH, leg: "taper", knob: "knob" },
+  oak: { front: "reeded", body: C.OAK, leg: "plinth", legCover: C.dark() },
+  sage: { front: "shaker", body: C.paint("#94a38a"), leg: "plinth", legCover: C.dark(), knob: "knob" },
+  forest: { front: "reeded", body: C.paint("#3f5a49"), leg: "plinth", legCover: C.dark(), knob: "knob" },
   reeded: { front: "reeded", body: C.OAK, leg: "plinth", legCover: C.OAK },
   walnut: { front: "slatted", body: C.WALNUT, leg: "splay" },
   classic: { front: "shaker", body: C.DARK_WOOD, leg: "bun", legH: 0.07, knob: "knob", cornice: true },
@@ -158,6 +162,10 @@ const vanity = (w: number, d: number, h: number, look: string, top: Cover, bowl:
     const [y, z] = [rim, -d / 2 + 0.06];
     k.tube([[0, y, z], [0, y + 0.14, z], [0, y + 0.18, z + 0.04], [0, y + 0.16, z + 0.12]], 0.009, look === "reededBlack" ? C.BLACK_METAL : C.BRASS);
   });
+
+const stand = (w: number, d: number, h: number, look: string, top: Cover, bowls: 1 | 2, kind: "round" | "square" | "let-in") =>
+  make(B.washstand(w, d, h, (rim) => unit(look, w, d, rim, doors(bowls === 2 ? 4 : 2), { top, cornice: false }), { bowls, kind }));
+const towel = (colour: string) => C.boucle(colour, "linen");
 
 const fridge = (w: number, d: number, h: number, colour: string, retro: boolean) =>
   make((k) => {
@@ -595,6 +603,86 @@ export const PIECES: Record<string, Piece> = {
   "basin-black": vanity(0.7, 0.46, 0.86, "reededBlack", C.MARBLE, false),
   "basin-painted": vanity(0.7, 0.48, 0.86, "painted", C.MARBLE, false),
   "basin-pale": vanity(0.7, 0.46, 0.9, "pale", C.PALE_OAK, true),
+
+  "basin-pedestal": make(B.pedestal(0.58, 0.46, 0.86)),
+  "basin-wall": make(B.wallBasin(0.55, 0.42, 0.86)),
+  "basin-concrete": make(B.wallBasin(0.7, 0.42, 0.86, C.plaster("#a19e98"), 12)),
+  "basin-walnut": stand(0.75, 0.47, 0.92, "walnut", C.WALNUT, 1, "square"),
+  "basin-sage": stand(0.7, 0.48, 0.86, "sage", C.MARBLE_SLAB, 1, "let-in"),
+  "double-basin-oak": stand(1.4, 0.5, 0.92, "oak", C.OAK, 2, "round"),
+  "double-basin-black": stand(1.4, 0.5, 0.86, "reededBlack", C.MARBLE_SLAB, 2, "let-in"),
+  "double-basin-painted": stand(1.4, 0.52, 0.86, "painted", C.MARBLE_SLAB, 2, "let-in"),
+  "double-basin-walnut": stand(1.4, 0.5, 0.92, "walnut", C.WALNUT, 2, "round"),
+  "double-basin-green": stand(1.4, 0.5, 0.86, "forest", C.MARBLE_SLAB, 2, "let-in"),
+
+  "bath-white": make(B.builtInBath(1.7, 0.75, 0.56, C.ceramic("#f4f2ed", 0.25), "plain")),
+  "bath-framed": make(B.builtInBath(1.7, 0.75, 0.58, C.paint("#8a978c"), "framed")),
+  "bath-boards": make(B.builtInBath(1.7, 0.75, 0.57, C.paint("#eeebe3"), "boards")),
+  "bath-oak": make(B.builtInBath(1.7, 0.75, 0.56, C.PALE_OAK, "boards")),
+  "bath-walnut": make(B.builtInBath(1.7, 0.75, 0.56, C.WALNUT, "boards")),
+  "bath-marble": make(B.builtInBath(1.7, 0.78, 0.56, C.MARBLE_SLAB, "slab")),
+  "bath-concrete": make(B.builtInBath(1.7, 0.78, 0.56, C.plaster("#9b9892"), "slab")),
+  "bath-screen": make(B.builtInBath(1.7, 0.75, 0.56, C.ceramic("#f4f2ed", 0.25), "plain", true)),
+  "tub-oval": make(B.freeBath(1.7, 0.85, 0.58, "oval", C.ceramic("#f7f6f2", 0.14))),
+  "tub-slipper": make(B.freeBath(1.7, 0.82, 0.72, "slipper", C.ceramic("#f7f6f2", 0.14))),
+  "tub-claw": make(B.freeBath(1.7, 0.85, 0.68, "clawfoot", C.ceramic("#f5f3ee", 0.16))),
+  "tub-square": make(B.freeBath(1.7, 0.85, 0.56, "square", C.ceramic("#f7f6f2", 0.16))),
+  "tub-black": make(B.freeBath(1.7, 0.85, 0.58, "oval", C.ceramic("#262729", 0.45))),
+  "tub-green": make(B.freeBath(1.7, 0.85, 0.68, "clawfoot", C.ceramic("#4b6555", 0.3))),
+  "tub-stone": make(B.freeBath(1.7, 0.88, 0.56, "oval", C.plaster("#cfc5b4"), C.plaster("#ddd5c7"))),
+  "tub-copper": make(B.freeBath(1.68, 0.84, 0.66, "slipper", { ...C.metal("#b87350", 0.3), part: "stone" }, { ...C.metal("#d3a489", 0.3), part: "stone" })),
+  "shower-clear": make(B.shower(0.9, 0.9, 2, { frame: C.CHROME, glass: "clear", tray: C.ceramic("#f4f3ef", 0.3) })),
+  "shower-grid": make(B.shower(0.9, 0.9, 2, { frame: { ...C.BLACK_METAL, part: "dark" }, glass: "grid", tray: C.dark("#3b3c3d", 0.6) })),
+  "shower-fluted": make(B.shower(0.9, 0.9, 2, { frame: C.BRASS, glass: "fluted", tray: C.ceramic("#efece5", 0.3) })),
+  "shower-open": make(B.shower(1.3, 0.9, 2, { frame: C.BLACK_METAL, glass: "clear", tray: C.plaster("#a8a49c"), open: true })),
+  "shower-framed": make(B.shower(0.9, 0.9, 2, { frame: C.BRASS, glass: "clear", tray: C.MARBLE_SLAB })),
+  "toilet-original": made("toilet"),
+  "toilet-wall": make(B.toilet(0.42, 0.68, 1, "wall")),
+  "toilet-close": make(B.toilet(0.4, 0.68, 0.8, "close")),
+  "toilet-high": make(B.toilet(0.48, 0.7, 2, "high", C.DARK_WOOD)),
+  "toilet-black": make(B.toilet(0.42, 0.68, 1, "wall", C.ceramic("#242526", 0.3), C.plaster("#6a6a68"))),
+  "toilet-walnut": make(B.toilet(0.42, 0.68, 1, "box", undefined, C.WALNUT)),
+  "towels-ladder": make(B.towelRail(0.5, 0.12, 1.1, "ladder", C.CHROME, [towel("#f3f0e9"), towel("#a9bcc4")])),
+  "towels-black": make(B.towelRail(0.5, 0.12, 1.1, "flat", C.BLACK_METAL, [towel("#e9e6df"), towel("#6c6e6d")])),
+  "towels-bar": make(B.towelRail(0.65, 0.1, 0.6, "bar", C.BRASS, [towel("#efe8da"), towel("#b98d6f")])),
+  "towels-pegs": make(B.towelRail(0.7, 0.1, 0.7, "pegs", C.BRASS, [towel("#f1eee6"), towel("#9dab90")], C.OAK)),
+  "bathcab-mirror": make(B.mirrorCabinet(0.7, 0.14, 0.7, C.ceramic("#ecebe7"), "doors")),
+  "bathcab-oak": make(B.mirrorCabinet(0.6, 0.15, 0.75, C.PALE_OAK, "shelf")),
+  "bathcab-black": make(B.mirrorCabinet(0.5, 0.13, 0.75, C.BLACK_METAL, "framed")),
+  "bathcab-painted": make(B.mirrorCabinet(0.6, 0.15, 0.75, C.paint("#dfe0d8"), "shelf")),
+  "bathcab-walnut": make(B.mirrorCabinet(0.6, 0.14, 0.7, C.WALNUT, "framed")),
+  "washer-plain": make(B.washer(0.6, 0.6, 0.85, C.body("#f2f2f0"))),
+  "washer-graphite": make(B.washer(0.6, 0.6, 0.85, C.body("#55585b", 0.4))),
+  "washer-dryer": make(B.washer(0.6, 0.6, 0.85, C.body("#f2f2f0"), true)),
+  "washer-stack": make(B.laundryStack(0.6, 0.62, 1.7, C.body("#f2f2f0"))),
+
+  "kettle-steel": make(B.kettle(0.22, 0.24, C.STEEL, "modern")),
+  "kettle-black": make(B.kettle(0.26, 0.24, C.body("#26272a", 0.5), "gooseneck", C.WALNUT)),
+  "kettle-cream": make(B.kettle(0.24, 0.25, C.body("#ece3cf", 0.25), "whistling", C.OAK)),
+  "kettle-green": make(B.kettle(0.24, 0.25, C.body("#54705f", 0.25), "whistling", C.OAK)),
+  "kettle-vintage": ph("vintage_electric_kettle", { part: "metal", tris: 7000 }),
+  "toaster-steel": make(B.toaster(0.3, 0.18, 0.19, C.STEEL, 0.02)),
+  "toaster-cream": make(B.toaster(0.3, 0.19, 0.2, C.body("#ece3cf", 0.25), 0.05)),
+  "toaster-blue": make(B.toaster(0.3, 0.19, 0.2, C.body("#a9c2c9", 0.25), 0.05)),
+  "boards-oak": make(B.boards(0.42, 0.16, 0.4, C.OAK, C.PALE_OAK)),
+  "boards-walnut": make(B.boards(0.42, 0.16, 0.4, C.WALNUT, C.MARBLE_SLAB)),
+  "boards-worn": ph("wooden_cutting_board", { part: "wood", tris: 3000 }),
+  "utensils-white": make(B.utensils(0.058, 0.33, C.ceramic("#f1ede4"), C.OAK)),
+  "utensils-black": make(B.utensils(0.058, 0.33, C.ceramic("#2b2c2d", 0.6), C.WALNUT)),
+  "utensils-terracotta": make(B.utensils(0.058, 0.33, C.ceramic("#b9714f", 0.8), C.PALE_OAK)),
+  "fruit-apples": make(B.fruitBowl(0.15, 0.17, C.ceramic("#e9e2d4"), ["#a33a2c", "#8fa04a", "#b5492f"])),
+  "fruit-lemons": make(B.fruitBowl(0.15, 0.17, C.ceramic("#dfe5e4"), ["#e5c23c", "#dcb52f"])),
+  "fruit-oranges": make(B.fruitBowl(0.15, 0.17, C.OAK, ["#d9822b", "#cf7423"])),
+  "jars-glass": make(B.jars(0.34, 0.24, C.PALE_OAK, ["#d9c08f", "#efe6d2", "#7a4b2c"])),
+  "jars-pottery": make(B.jars(0.36, 0.22, C.OAK, ["#ece6d9", "#ece6d9", "#ece6d9"], false)),
+  "knives-oak": make(B.knifeBlock(0.14, 0.2, 0.26, C.WALNUT)),
+  "coffee-steel": make(B.coffeeMachine(0.3, 0.34, 0.3, C.STEEL)),
+  "mixer-red": make(B.mixer(0.38, 0.24, 0.36, C.body("#98322c", 0.22))),
+  "mixer-cream": make(B.mixer(0.38, 0.24, 0.36, C.body("#ece3cf", 0.22))),
+  "microwave-black": make(B.microwave(0.46, 0.34, 0.27, C.body("#3c3e40", 0.35))),
+  "pot-enamel": ph("pot_enamel_01", { part: "ceramic", tris: 6000 }),
+  "ornament-soap": make(B.soapTray(0.24, 0.1, C.MARBLE_SLAB, C.ceramic("#4c5a51"), C.ceramic("#d8cbb4"))),
+  "ornament-towels": make(B.towelPile(0.3, 0.2, [towel("#f1eee6"), towel("#c9b79c"), towel("#f1eee6")])),
 
   "plant-original": made("plant"),
   "plant-fig": make(M.plant("fig", 1.55, C.ceramic("#e9e6df", 0.6), 0.17)),

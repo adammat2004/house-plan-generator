@@ -340,6 +340,7 @@ export const toFurniture = (p: Placement, id: Id): Furniture => ({
   width: p.width,
   depth: p.depth,
   height: p.height,
+  ...(p.design ? { design: p.design } : {}),
 });
 
 /** A layout for one room. Null when the room isn't on the plan. */

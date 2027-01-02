@@ -1775,7 +1775,7 @@ export class HouseViewer {
     this.rooms = [];
     this.overhead = null;
     if (state.display.cutaway) return;
-    this.rooms = buildInteriors(state.plan, state.upTo);
+    this.rooms = buildInteriors(state.plan, state.upTo, state.appearance.interiorStyle);
     this.dress(model, this.rooms);
   }
 

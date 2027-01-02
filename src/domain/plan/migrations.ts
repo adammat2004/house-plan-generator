@@ -74,6 +74,8 @@ const STEPS: Record<number, (raw: Record<string, unknown>) => Record<string, unk
   14: (raw) => ({ ...raw, schemaVersion: 15 }),
   // v15 → v16: an extension may have more than one storey. Every v15 file is a valid v16 one.
   15: (raw) => ({ ...raw, schemaVersion: 16 }),
+  // v16 → v17: a room may choose its fitted parts (cupboard doors, handles, sink, taps, tiles), and things for worktops and bathroom walls joined the furniture. Every v16 file is a valid v17 one.
+  16: (raw) => ({ ...raw, schemaVersion: 17 }),
 };
 
 /** Brings a raw parsed file up to the current schema version. */
