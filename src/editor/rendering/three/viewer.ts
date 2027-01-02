@@ -350,6 +350,9 @@ export class HouseViewer {
   update(state: ViewerState) {
     const prev = this.state;
     this.state = state;
+    const { changes } = this;
+    // Another change before the last one's light was gathered is shown as it comes: waiting each time would show nothing until the end.
+    const settled = this.calm && !!this.look?.shown;
     const key = JSON.stringify([state.display, state.appearance, state.ground]);
     const rebuilt = !prev || prev.plan !== state.plan || prev.upTo !== state.upTo || key !== this.houseKey;
     if (rebuilt) {
@@ -368,7 +371,9 @@ export class HouseViewer {
     // A change to the walls can leave the camera in one, or in the room next door: it goes back to where the room is seen best.
     if (rebuilt && prev && state.inside && this.mode === "interior" && this.standingIn(state.inside.roomId) === false) this.setCamera("interior", state.inside.roomId);
     if (!state.stepIn) this.pointAt(null);
-    this.redraw();
+    const same = prev && this.changes === changes && prev.selectedRoomId === state.selectedRoomId && prev.inside === state.inside;
+    // In a room the light is gathered over many frames, and much that the viewer hears of has nothing to do with it.
+    if (!this.room || !same) this.redraw(settled && !this.inside.dragging && !state.inside?.adding);
     if (prev?.problem !== state.problem) this.overlay.problem(state.problem ?? null);
     if (this.extensionDrag && !(state.editParts && (state.selectedPart?.kind === "extension" || state.selectedPart?.kind === "ground"))) this.endExtensionDrag(false);
     if (!state.editParts && this.partDrag) this.cancelPartDrag();
@@ -398,9 +403,13 @@ export class HouseViewer {
   resize() {
     const w = Math.max(this.container.clientWidth, 1);
     const h = Math.max(this.container.clientHeight, 1);
-    this.renderer.setSize(w, h);
+    const size = this.renderer.getSize(new THREE.Vector2());
+    const resized = size.x !== w || size.y !== h;
+    if (resized) {
+      this.renderer.setSize(w, h);
+      this.labelRenderer.setSize(w, h);
+    }
     this.redraw();
-    this.labelRenderer.setSize(w, h);
     this.camera.aspect = w / h;
     // Shift the picture left by half the covered width, and up by half the covered height, so the house sits in the visible part.
     const shift = Math.max(-w / 4, Math.min((this.insets.right - this.insets.left) / 2, w / 4));
@@ -408,6 +417,8 @@ export class HouseViewer {
     if (shift !== 0 || lift !== 0) this.camera.setViewOffset(w, h, shift, lift, w, h);
     else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
+    // A canvas of a new size is blank, and would be seen so until the next frame.
+    if (resized && this.active && this.model) this.draw();
   }
 
   // ── Building ─────────────────────────────────────────────────────────
@@ -1924,13 +1935,22 @@ export class HouseViewer {
   /**
    * Has the view and its shadows drawn again. The picture is left as it is
    * while the camera's still, so call this after changing anything in the
-   * scene other than through `update`.
+   * scene other than through `update`. In a room, `softly` keeps what's on
+   * show until the changed room's light has been gathered, for a change made
+   * at once and not as something moves.
    */
-  redraw() {
+  redraw(softly = false) {
+    this.changes++;
     this.due = 2;
-    this.held.frames = 0;
     this.sun.shadow.needsUpdate = true;
+    if (softly) this.look?.unsettle();
+    this.held.frames = softly ? HOLD - 1 : 0;
   }
+
+  /** Counts the times the view has been asked to be drawn again. */
+  private changes = 0;
+  /** In a room: what's on show is its gathered light, not the view as it's drawn while moving. */
+  private calm = false;
 
   /** Whether the picture on show is already right: nothing has changed since it was drawn, and nobody has moved. */
   private resting(): boolean {
@@ -1970,7 +1990,7 @@ export class HouseViewer {
 
   /** In a room, a view that's holding still gathers real light over the next second or so, then rests. True when that's the frame. */
   private gather(): boolean {
-    if (!this.room || !this.look || this.look.failed || !this.textures.detail || this.stale.length) return false;
+    if (!this.room || !this.look || this.look.failed || !this.textures.detail || (this.stale.length && !this.calm)) return false;
     const c = this.camera;
     const view = [...c.position.toArray(), ...c.quaternion.toArray(), c.fov].map((v) => v.toFixed(4)).join();
     if (view !== this.held.view) this.held = { frames: 0, view };
@@ -1978,7 +1998,11 @@ export class HouseViewer {
     this.held.frames++;
     if (this.held.frames < HOLD) return false;
     // Once it's finished the canvas keeps the picture: nothing to draw until something changes.
-    return this.look.settled || this.look.expose(this.scene, c, this.look.gathered + this.batch);
+    if (this.look.settled) return true;
+    if (!this.look.expose(this.scene, c, this.look.gathered + this.batch)) return false;
+    if (this.look.shown) this.calm = true;
+    this.free();
+    return true;
   }
 
   /** Draws a frame; on a machine that can't keep up, without the finer shading. */
@@ -1986,10 +2010,16 @@ export class HouseViewer {
     if (this.cameraRoom() !== this.room) this.light();
     // Without a graphics card the extra shading would cost too many frames.
     if (this.gather()) return;
+    this.calm = false;
     const inside = this.room && this.look && !this.look.failed && this.textures.detail && this.look.render(this.scene, this.camera);
     if (inside) this.renderer.setRenderTarget(null);
     else if (this.picture) this.picture.render(this.scene, this.camera);
     else this.renderer.render(this.scene, this.camera);
+    this.free();
+  }
+
+  /** Frees the houses replaced since the last frame. */
+  private free() {
     for (const old of this.stale.splice(0)) clearGroup(old, this.textures);
   }
 
