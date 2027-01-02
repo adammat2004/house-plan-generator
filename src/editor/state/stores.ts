@@ -564,12 +564,12 @@ let noticeCounter = 0;
 /**
  * Whether the chat column is folded to a rail: as the user left it, else
  * folded where the house fills the screen (Outside) or the canvas needs all its width (a room's variations, two
- * plans compared, the plan and 3D side by side).
+ * plans compared, the plan and 3D side by side), or the room you stand in does.
  */
 export const chatFolded = (s: Pick<SessionState, "chatFolded" | "outsideChat" | "mode" | "workspace" | "designView" | "show3d" | "view3d">) =>
   s.mode === "exterior" && inRefine(s)
     ? !s.outsideChat
-    : (s.chatFolded ?? (s.workspace === "design" && (s.designView === "variations" || (s.designView === "plan" && s.show3d && s.view3d.split))));
+    : (s.chatFolded ?? (insideOf(s) !== null || (s.workspace === "design" && (s.designView === "variations" || (s.designView === "plan" && s.show3d && s.view3d.split)))));
 
 /** Whether a version is what's on show: its plan, and its look when it has one. */
 export const versionOnShow = (version: PlanVersion, document: PlanDocument, appearance: Appearance | undefined) =>
@@ -590,6 +590,10 @@ export const in3d = (s: Pick<SessionState, "workspace" | "designView" | "show3d"
 
 /** Whether the 3D view covers the whole canvas, leaving no plan to work on. */
 export const only3d = (s: Pick<SessionState, "workspace" | "designView" | "show3d" | "view3d">) => in3d(s) && !s.view3d.split;
+
+/** The room being stood in, in Inside's 3D view; null anywhere else. */
+export const insideOf = (s: Pick<SessionState, "mode" | "workspace" | "designView" | "show3d" | "view3d">): Id | null =>
+  s.mode === "interior" && only3d(s) && s.view3d.camera === "interior" ? s.view3d.interiorRoomId : null;
 
 /** Whether the plan on show can be changed now: in Refine, with the plan in view, on a device that edits. */
 export const canEditPlan = (s: Pick<SessionState, "workspace" | "designView" | "readOnly" | "show3d" | "view3d">) => !s.readOnly && inRefine(s) && !only3d(s);

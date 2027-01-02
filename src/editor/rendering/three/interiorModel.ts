@@ -37,6 +37,8 @@ export interface Detail {
   style?: InteriorStyle;
   /** The shade of a piece with its own colour. */
   colour?: string;
+  /** The piece of furniture it's part of, and moves with. */
+  of?: Id;
 }
 
 /** A pair of curtains' panel: hanging along a wall face, folding into the room. */
@@ -84,6 +86,8 @@ export interface Rug {
   shape: MultiPolygon;
   z: number;
   style?: InteriorStyle;
+  /** The piece of furniture it's laid under. */
+  of?: Id;
 }
 
 export interface RoomInterior {
@@ -353,19 +357,19 @@ function roomInterior(level: Level, roomId: Id, styles: Map<Id, InteriorStyle>):
   const boundsOf = (ring: Point2[]): Rect => ({ minX: Math.min(...ring.map((p) => p.x)), maxX: Math.max(...ring.map((p) => p.x)), minY: Math.min(...ring.map((p) => p.y)), maxY: Math.max(...ring.map((p) => p.y)) });
   for (const item of items) {
     const own = styles.get(item.id);
-    if (item.kind !== "wardrobe" || !assetForItem(item, own)) decor.push(...fitOut(item, own));
+    if (item.kind !== "wardrobe" || !assetForItem(item, own)) decor.push(...fitOut(item, own).map((d) => ({ ...d, of: item.id })));
     const edge = wallBehind(item, ctx.edges);
     const ring = furnitureRug(item);
     if (ring && !ownRug(boundsOf(ring))) {
       const shape = ctx.clear.flatMap((floor) => intersection({ outer: ring, holes: [] }, floor));
-      if (shape.length) rugs.push({ shape, z: base, ...(own ? { style: own } : {}) });
+      if (shape.length) rugs.push({ shape, z: base, of: item.id, ...(own ? { style: own } : {}) });
     }
     // A sofa with no table before it still has a rug to put your feet on.
     if (!ring && SOFA.has(item.kind) && !items.some((i) => i.kind === "coffee_table")) {
       const r = local(item, -item.width / 2 - 0.15, item.width / 2 + 0.15, -item.depth / 2 - 1.45, -item.depth / 2 + 0.25);
       const outer = ownRug(r) ? [] : [{ x: r.minX, y: r.minY }, { x: r.maxX, y: r.minY }, { x: r.maxX, y: r.maxY }, { x: r.minX, y: r.maxY }];
       const shape = outer.length ? ctx.clear.flatMap((floor) => intersection({ outer, holes: [] }, floor)) : [];
-      if (shape.length) rugs.push({ shape, z: base, ...(own ? { style: own } : {}) });
+      if (shape.length) rugs.push({ shape, z: base, of: item.id, ...(own ? { style: own } : {}) });
     }
     const bare = !laden.has(item.id);
     if (bare && item.kind === "bedside_table") lamps.push({ kind: "table", at: item.position, z: base + item.height, on: item, ...(own ? { style: own } : {}) });
@@ -545,4 +549,17 @@ export function buildInteriors(plan: PlanDocument, upTo?: Id | null): RoomInteri
 /** The room a point in the house is in, by plan position and height. */
 export function roomAround(rooms: readonly RoomInterior[], p: Point2, z: number): RoomInterior | null {
   return rooms.find((r) => z > r.floorZ - 0.1 && z < r.ceilingZ + 0.1 && r.clear.some((poly) => pointInPolygon(poly, p))) ?? null;
+}
+
+/** The rooms with what goes along with some pieces of furniture left out, or with nothing but that. */
+export function dressingOf(rooms: readonly RoomInterior[], ids: ReadonlySet<Id>, only: boolean): RoomInterior[] {
+  const keep = (id: Id | undefined) => (id !== undefined && ids.has(id)) === only;
+  return rooms.map((r) => ({
+    ...r,
+    ...(only ? { fittings: [], lights: [], curtains: [] } : {}),
+    decor: r.decor.filter((d) => keep(d.of)),
+    rugs: r.rugs.filter((x) => keep(x.of)),
+    lamps: r.lamps.filter((l) => keep(l.on?.id)),
+    vases: r.vases.filter((v) => keep(v.on?.id)),
+  }));
 }

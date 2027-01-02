@@ -14,7 +14,7 @@ import { assistant, design, editor, editorStores, interiorJobs, renders, useProj
 import { PHOTO_ONLY_REQUEST, takeStartMessage } from "../state/startMessage";
 import { saveStatusStore, setSaveStatus } from "../state/saveStatus";
 import { stepAvailable } from "../state/steps";
-import { DEFAULT_VIEW3D, in3d, inRefine, projectAutosaveSource, projectDocument } from "../state/stores";
+import { DEFAULT_VIEW3D, in3d, inRefine, insideOf, projectAutosaveSource, projectDocument } from "../state/stores";
 import { toolController } from "../tools/instance";
 import { worldToScreen } from "../viewport/viewport";
 import { roomBounds } from "@/domain/design/analysis";
@@ -47,11 +47,12 @@ import { usePhoneLayout, useReadOnlySync } from "./shell/phone";
 import { ChatColumn, OutsideAsk } from "./workspace/ChatColumn";
 import { ExteriorPanel } from "./workspace/ExteriorPanel";
 import { InteriorPanel } from "./workspace/InteriorPanel";
+import { RoomDressing } from "./workspace/RoomDressing";
 import { ReadOnlyNote } from "./shell/ReadOnlyNote";
 import { generateFromRooms, goToStep, modeAvailable, openMode, selectTool } from "./shell/tools";
 import { PlanBar, TopBar } from "./shell/TopBar";
 import { useKeyboardShortcuts } from "./useKeyboardShortcuts";
-import { furnitureStats3d, handleOnScreen, lookFrom3d, partOnScreen, wallPointOnScreen, whenFurnitureReady } from "../rendering/three/registry";
+import { furnitureStats3d, handleOnScreen, insideOnScreen, lookFrom3d, partOnScreen, wallPointOnScreen, whenFurnitureReady } from "../rendering/three/registry";
 import { planSpriteCount } from "../rendering/konva/stageRegistry";
 
 const PlanCanvas = dynamic(() => import("./PlanCanvas"), {
@@ -81,6 +82,8 @@ declare global {
       wallPointOnScreen: (wallId: string, along: number, height: number) => { x: number; y: number } | null;
       /** Where a handle of the extension picked in the 3D view is on the page; null when none is. */
       handleOnScreen: (grip: Parameters<typeof handleOnScreen>[0]) => { x: number; y: number } | null;
+      /** Where a click in the room stood in would land on a piece, a door to another room, the walls or the floor; null when it isn't in view. */
+      insideOnScreen: (thing: Parameters<typeof insideOnScreen>[0]) => { x: number; y: number } | null;
       /** Aims the 3D camera from `eye` at `at` (plan metres, z up); false with no 3D view. */
       lookFrom3d: (eye: { x: number; y: number; z: number }, at: { x: number; y: number; z: number }) => boolean;
     };
@@ -139,6 +142,7 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
   const workspace = useSessionState((s) => s.workspace);
   const refining = useSessionState(inRefine);
   const showing3d = useSessionState(in3d);
+  const inRoom = useSessionState((s) => insideOf(s) !== null);
   const split = useSessionState((s) => s.view3d.split);
   const readOnly = useSessionState((s) => s.readOnly);
   const mode = useSessionState((s) => s.mode);
@@ -246,6 +250,7 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
       partOnScreen,
       wallPointOnScreen,
       handleOnScreen,
+      insideOnScreen,
       lookFrom3d,
       roomCentre: (roomId) => {
         const b = roomBounds(editor.activeLevel(), roomId);
@@ -392,7 +397,7 @@ export default function EditorApp({ projectId, start }: EditorAppProps) {
           <div className="right-stack" data-chrome="right" data-chrome-min="340">
             {mode === "interior" && <FurnishRenderButton />}
             {phone && <AiDesignerPanel />}
-            <InspectorCard roomFocusKey={roomFocusKey} />
+            {inRoom ? <RoomDressing /> : <InspectorCard roomFocusKey={roomFocusKey} />}
             <InteriorPanel />
           </div>
         )}

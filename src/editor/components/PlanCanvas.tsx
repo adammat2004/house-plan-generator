@@ -7,6 +7,7 @@ import { editor, editorStores, useSessionState } from "../state/editor";
 import { inRefine, type SessionState } from "../state/stores";
 import { toolController } from "../tools/instance";
 import type { PointerInput } from "../tools/controller";
+import { enterRoom } from "./workspace/inside";
 import { resizeViewport } from "../viewport/viewport";
 
 const CURSORS = {
@@ -190,6 +191,11 @@ export default function PlanCanvas() {
         pendingMove.current = input(e);
         flushMove();
         toolController.pointerUp();
+      }}
+      onDoubleClick={() => {
+        // In Inside, a room clicked twice is gone into.
+        const s = editorStores.session.getState();
+        if (s.mode === "interior" && s.tool === "select" && s.selection?.kind === "room") enterRoom(s.selection.id);
       }}
       onPointerCancel={(e) => {
         trackTouch(e, "up");

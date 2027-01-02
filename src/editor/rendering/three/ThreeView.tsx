@@ -6,7 +6,8 @@ import { isBasement, levelOf, storeysWord } from "@/domain/plan/levels";
 import { DEFAULT_APPEARANCE } from "@/domain/project/schema";
 import { editor, editorStores, useDocumentState, useSessionState } from "../../state/editor";
 import { usePhoneLayout } from "../../components/shell/phone";
-import { committedOrStaged } from "../../state/stores";
+import { committedOrStaged, insideOf } from "../../state/stores";
+import { enterRoom, insideStore, pickInside, putDown, showPart } from "../../components/workspace/inside";
 import { checkPart, commitPart, copyExtension, copyGround, pickElement, pickExtension, pickGround, pickOpening, pickWall, pickWing } from "../../components/workspace/outsideParts";
 import { drawStore, setSketch } from "../../components/workspace/drawOnHouse";
 import { placeAt, placeOver, placingStore } from "../../components/workspace/placing";
@@ -20,6 +21,16 @@ const isPart = (kind: string): kind is (typeof PARTS)[number] => (PARTS as reado
 
 /** Where north is for the sun: until it's set, up the plot, so turning the house turns it in the light. */
 const northOf = (site: Site | undefined) => site?.north ?? (site?.place?.turn ? 360 - site.place.turn : undefined);
+
+/** The same object until something in it changes: the viewer is told of every change to the session. */
+let inside: NonNullable<ViewerState["inside"]> | null = null;
+function insideState(s: ReturnType<typeof editorStores.session.getState>): ViewerState["inside"] {
+  const roomId = insideOf(s);
+  if (!roomId) return (inside = null);
+  const next = { roomId, editable: !s.readOnly, furnitureId: s.selection?.kind === "furniture" ? s.selection.id : null, adding: insideStore.getState().adding };
+  if (!inside || (Object.keys(next) as Array<keyof typeof next>).some((k) => inside![k] !== next[k])) inside = next;
+  return inside;
+}
 
 /** Current store state, as the viewer needs it. */
 function viewerState(): ViewerState {
@@ -37,7 +48,7 @@ function viewerState(): ViewerState {
     upTo: v.upTo,
     display: { roof: v.display.roof, cutaway: v.display.cutaway, dimensions: v.display.dimensions, landscape: v.display.landscape && !underground, furniture: v.display.furniture, site: editorStores.project.getState().site },
     appearance: editorStores.project.getState().appearance ?? DEFAULT_APPEARANCE,
-    lighting: v.lighting,
+    lighting: insideOf(s) ? insideStore.getState().light : v.lighting,
     shadows: v.shadows,
     sunAzimuth: v.sunAzimuth,
     north: northOf(editorStores.project.getState().site),
@@ -47,6 +58,8 @@ function viewerState(): ViewerState {
     editParts: s.mode === "exterior" && !s.readOnly,
     selectedPart: s.selection && isPart(s.selection.kind) ? { kind: s.selection.kind, id: s.selection.id } : null,
     drawing: s.mode === "exterior" && drawStore.getState().drawing,
+    inside: insideState(s),
+    stepIn: s.mode === "interior" && !v.split && insideOf(s) === null,
     placing: s.mode === "exterior" && placingStore.getState().placing ? placingStore.getState() : null,
   };
 }
@@ -54,7 +67,7 @@ function viewerState(): ViewerState {
 /**
  * Hosts the three.js viewer and keeps it in step with the plan, the
  * project's appearance and the 3D view settings. Clicking a floor selects
- * that room everywhere; in Exterior, clicks pick outside walls and porches,
+ * that room everywhere, and in Inside goes into it; in Exterior, clicks pick outside walls and porches,
  * chimneys and dormers, which drag along the walls.
  */
 export default function ThreeView({ active }: { active: boolean }) {
@@ -69,6 +82,7 @@ export default function ThreeView({ active }: { active: boolean }) {
   const panelOpen = useSessionState((s) => s.view3d.panelOpen);
   const phone = usePhoneLayout();
   const outside = useSessionState((s) => s.mode === "exterior");
+  const inRoom = useSessionState((s) => insideOf(s) !== null);
   // What a screen reader hears instead of the picture.
   const summary = useDocumentState((s) => {
     const a = assessHouse(s.history.present);
@@ -89,7 +103,9 @@ export default function ThreeView({ active }: { active: boolean }) {
           if (pick?.kind === "extension") return pickExtension(pick.id);
           if (pick?.kind === "ground") return pickGround(pick.id);
           if (pick?.kind === "wing") return pickWing(plan, pick.id);
-          // A room picked in 3D is picked on the plan too, on its own floor.
+          // In Inside a click on a room goes into it; elsewhere it's picked on the plan too, on its own floor.
+          const s = editorStores.session.getState();
+          if (pick && s.mode === "interior" && !s.view3d.split && s.view3d.camera !== "walk") return enterRoom(pick.id);
           const level = pick ? levelOf(plan, pick.id) : undefined;
           if (level) editor.setActiveLevel(level.id);
           editor.select(pick ? { kind: "room", id: pick.id } : null);
@@ -115,6 +131,13 @@ export default function ThreeView({ active }: { active: boolean }) {
         placeOver,
         placeAt,
         drawn: setSketch,
+        inside: {
+          pickFurniture: pickInside,
+          touch: showPart,
+          enter: enterRoom,
+          move: (furnitureId, position, rotation) => editor.dispatch({ type: "updateFurniture", furnitureId, changes: { position, rotation } }).ok,
+          add: putDown,
+        },
       });
     } catch (error) {
       // No WebGL (old browser, disabled GPU): explain rather than break the editor.
@@ -149,7 +172,7 @@ export default function ThreeView({ active }: { active: boolean }) {
         v.update(viewerState());
       }
     };
-    const unsubscribe = [editorStores.documents.subscribe(sync), editorStores.session.subscribe(sync), editorStores.project.subscribe(sync), drawStore.subscribe(sync), placingStore.subscribe(sync)];
+    const unsubscribe = [editorStores.documents.subscribe(sync), editorStores.session.subscribe(sync), editorStores.project.subscribe(sync), drawStore.subscribe(sync), placingStore.subscribe(sync), insideStore.subscribe(sync)];
     const observer = new ResizeObserver(() => v.resize());
     observer.observe(el);
     return () => {
@@ -195,14 +218,14 @@ export default function ThreeView({ active }: { active: boolean }) {
       const box = host.current?.getBoundingClientRect();
       const edge = panel?.getBoundingClientRect();
       const gutter = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--gutter")) || 24;
-      // So does what's beside it on the right, such as the design's summary in Finish.
-      const beside = document.querySelector<HTMLElement>("[data-testid=review-panel]")?.getBoundingClientRect();
+      // So does what's beside it on the right, such as the design's summary in Finish or a room's panel in Inside.
+      const beside = document.querySelector<HTMLElement>(inRoom ? ".right-stack > .inspector-card" : "[data-testid=review-panel]")?.getBoundingClientRect();
       const left = panelOpen && box && edge?.width ? Math.max(0, edge.right - box.left + gutter) : 0;
       const right = box && beside?.width ? Math.max(0, box.right - beside.left + gutter) : 0;
       viewer.current?.setInsets(left, right);
     });
     return () => cancelAnimationFrame(frame);
-  }, [panelOpen, phone, outside, active]);
+  }, [panelOpen, phone, outside, active, inRoom]);
 
   if (failed) {
     return (
@@ -215,5 +238,5 @@ export default function ThreeView({ active }: { active: boolean }) {
       </div>
     );
   }
-  return <div ref={host} className="three-host" data-testid="three-view" aria-label={`${summary} Drag to orbit, scroll to zoom; in Walk, use the arrow or WASD keys.`} role="img" />;
+  return <div ref={host} className="three-host" data-testid="three-view" aria-label={`${summary} Drag to orbit, scroll to zoom; in Walk and inside a room, use the arrow or WASD keys.`} role="img" />;
 }

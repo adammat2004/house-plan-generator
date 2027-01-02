@@ -8,6 +8,7 @@ import { AerialIcon, CloseIcon, FitIcon, InteriorIcon, OrbitIcon, WalkIcon } fro
 import { editor, useDocumentState, useSessionState } from "../../state/editor";
 import type { CameraMode, LightingPreset, View3DState } from "../../state/stores";
 import { MATERIAL_LABEL } from "../inspector/RoomInspector";
+import { enterRoom } from "../workspace/inside";
 import { aim, LIGHTING_LABEL, set3d } from "./actions";
 import { ExteriorLook } from "./ExteriorLook";
 
@@ -63,6 +64,7 @@ function CameraTab() {
   const camera = useSessionState((s) => s.view3d.camera);
   const selection = useSessionState((s) => s.selection);
   const floors = useFloorsOfRooms();
+  const inside = useSessionState((s) => s.mode === "interior" && !s.view3d.split);
   return (
     <>
       <div className="camera-grid" role="radiogroup" aria-label="Camera">
@@ -88,6 +90,8 @@ function CameraTab() {
                   type="button"
                   className={selection?.kind === "room" && selection.id === r.id ? "is-active" : undefined}
                   onClick={() => {
+                    // In Inside the room can be worked on from in there; anywhere else it's only looked round.
+                    if (inside) return enterRoom(r.id);
                     editor.select({ kind: "room", id: r.id });
                     aim("interior", r.id);
                   }}

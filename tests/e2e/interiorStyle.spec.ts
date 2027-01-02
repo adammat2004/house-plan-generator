@@ -36,6 +36,7 @@ test("a room furnished in its own style shows in 2D with a floor tint, and in 3D
 
   await page.keyboard.press("Shift+Digit2");
   await expect(page.getByTestId("three-view").locator("canvas")).toBeVisible();
+  await page.getByTestId("open-3d-panel").click();
   await page.getByTestId("present-tab-show").click();
   const stats = await page.evaluate(() => window.__floorPlanEditor!.furniture3d());
   expect(stats!.models).toBeGreaterThan(0);

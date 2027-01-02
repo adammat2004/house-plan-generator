@@ -118,12 +118,7 @@ export function StyleCard({ beforePlan }: { beforePlan: boolean }) {
           {INTERIOR_STYLES.map((s) => (
             <li key={s}>
               <button type="button" className="taste-option" aria-pressed={s === interior} onClick={() => answerStyle(s)} data-testid={`style-${s}`}>
-                <span className="taste-swatch" aria-hidden="true">
-                  {["cabinet", "fabric", "rug", "wood"].map((part) => (
-                    // The style's own furniture colours, as the rooms will have them.
-                    <span key={part} style={{ background: modelFurnitureColour(s, part) }} />
-                  ))}
-                </span>
+                <StyleSwatch style={s} />
                 {INTERIOR_STYLE_LABEL[s]}
               </button>
             </li>
@@ -143,6 +138,17 @@ export function StyleCard({ beforePlan }: { beforePlan: boolean }) {
         </ul>
       )}
     </section>
+  );
+}
+
+/** A style's own furniture colours, as the rooms will have them. */
+export function StyleSwatch({ style }: { style: InteriorStyle }) {
+  return (
+    <span className="taste-swatch" aria-hidden="true">
+      {["cabinet", "fabric", "rug", "wood"].map((part) => (
+        <span key={part} style={{ background: modelFurnitureColour(style, part) }} />
+      ))}
+    </span>
   );
 }
 

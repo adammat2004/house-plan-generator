@@ -2,12 +2,19 @@
 
 import { useEffect } from "react";
 import { editor, useActiveLevel, useDocumentState, useSessionState } from "../../state/editor";
-import { inRefine } from "../../state/stores";
+import { inRefine, insideOf } from "../../state/stores";
+import { useInside } from "../workspace/inside";
 import { TOOLS } from "./tools";
 
 const SNAP_LABEL = { endpoint: "Endpoint", junction: "Junction", wall: "On wall", centre: "Centred", grid: "Grid", free: "Free" } as const;
 
 const OUTLINE_HINT = "Drag outside walls to move them, Alt-drag for a bay, or drag a corner square to cut a notch.";
+
+/** Standing in a room: what the pointer and the keys do there. */
+const ROOM_HINT = "Drag to look, W A S D to walk, click to change things";
+const LOOK_HINT = "Drag to look round. Tap a door to go through it";
+const PIECE_HINT = "Drag it to move it. Shift+R turns it, Delete takes it out";
+const ADD_HINT = "Click where it should go. Esc puts it back";
 
 /**
  * A quiet line above the dock: a problem with what's being drawn, or what the
@@ -23,8 +30,11 @@ export function StatusHint() {
   const selection = useSessionState((s) => s.selection);
   const level = useActiveLevel();
   const outsideWall = selection?.kind === "wall" && level.walls[selection.id]?.role === "external";
+  const inRoom = useSessionState((s) => insideOf(s) !== null);
+  const readOnly = useSessionState((s) => s.readOnly);
+  const adding = useInside((s) => s.adding !== null);
   const reshaping = refining && tool === "select" && (outsideWall || selection?.kind === "house");
-  const hint = reshaping ? OUTLINE_HINT : tool !== "select" ? TOOLS.find((t) => t.id === tool)?.hint : undefined;
+  const hint = reshaping ? OUTLINE_HINT : tool !== "select" ? TOOLS.find((t) => t.id === tool)?.hint : inRoom ? (readOnly ? LOOK_HINT : adding ? ADD_HINT : selection?.kind === "furniture" ? PIECE_HINT : ROOM_HINT) : undefined;
   const outlineProblem = useSessionState((s) => s.outlineDraft?.problem ?? null);
   const stairsProblem = useSessionState((s) => s.stairsDraft?.message ?? null);
   const message = previewIssue?.message ?? (openingDraft && !openingDraft.valid ? openingDraft.message : null) ?? outlineProblem ?? stairsProblem;

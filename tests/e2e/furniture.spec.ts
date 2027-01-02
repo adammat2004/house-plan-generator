@@ -71,6 +71,7 @@ test.describe("Furniture", () => {
     await expect(page.getByTestId("three-view").locator("canvas")).toBeVisible();
     const shown = () => page.evaluate(() => (window.__floorPlanEditor!.getSession() as { view3d: { display: { furniture: boolean } } }).view3d.display.furniture);
     expect(await shown()).toBe(true);
+    await page.getByTestId("open-3d-panel").click();
     await page.getByTestId("present-tab-show").click();
     await page.getByTestId("display-furniture").click();
     expect(await shown()).toBe(false);
@@ -150,6 +151,7 @@ test.describe("Furniture", () => {
     await page.screenshot({ path: "test-results/visual/furniture-concept-plan.png" });
     await page.keyboard.press("Shift+Digit2");
     await expect(page.getByTestId("three-view").locator("canvas")).toBeVisible();
+    await page.getByTestId("open-3d-panel").click();
     await page.getByTestId("present-tab-show").click();
     // Pieces in the asset library are drawn from their 3D models, cut off in the cutaway like the walls.
     const stats = await page.evaluate(() => window.__floorPlanEditor!.furniture3d());

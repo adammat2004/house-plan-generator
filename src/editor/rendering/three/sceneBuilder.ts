@@ -453,6 +453,7 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
     if ((box.kind === "roof" && !box.openingId && !box.groundId) || box.kind === "parapet") mesh.userData.roof = true;
     if (box.section) mesh.userData.section = box.section;
     if (box.openingId) mesh.userData.openingId = box.openingId;
+    if (box.furnitureId) mesh.userData.furnitureId = box.furnitureId;
     // An inside door, which the view from a room shuts.
     if (box.kind === "door" && box.wallId && !model.externalWallIds?.has(box.wallId)) mesh.userData.leaf = true;
     if (box.furnitureId) mesh.userData.furnitureId = box.furnitureId;

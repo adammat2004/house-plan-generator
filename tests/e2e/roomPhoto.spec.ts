@@ -60,7 +60,7 @@ test("a photo builds the picked room, as one change that can be edited and undon
   await expect.poll(() => page.evaluate(() => (window as unknown as { __floorPlanEditor: { getSession: () => { show3d: boolean; view3d: { camera: string } } } }).__floorPlanEditor.getSession())).toMatchObject({ show3d: true, view3d: { camera: "interior" } });
 
   // What came from the photo is changed like anything else.
-  await page.getByTestId("inspector").getByTestId("floor-tone-pale").click();
+  await page.getByTestId("room-dressing").getByTestId("floor-tone-pale").click();
   expect((await read()).floorTone).toBe("pale");
   await page.getByTestId("undo").click();
   await page.getByTestId("undo").click();
