@@ -74,7 +74,7 @@ test("the assistant changes the plan, lists what it did, and undoes it", async (
   await page.getByTestId("versions-menu").click();
   await page.getByTestId("version").click();
   expect(await names()).toContain("Reading nook");
-  await page.keyboard.press("Control+z");
+  await page.keyboard.press("ControlOrMeta+z");
   expect(await names()).not.toContain("Reading nook");
 });
 

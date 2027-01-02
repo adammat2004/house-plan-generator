@@ -53,10 +53,7 @@ class ShadePass extends GTAOPass {
     base._renderOverride.call(this, renderer, material, target, clearColour, clearAlpha);
     // Then the leaves, on their own layer, over the same depth.
     const cutouts = this.hidden.filter((o) => o.userData.cutout);
-    const map = cutouts.length ? ((cutouts[0] as THREE.Mesh).material as THREE.MeshStandardMaterial).alphaMap : null;
-    if (!map) return;
-    for (const o of cutouts) o.visible = true;
-    this.cutout.uniforms.alphaMap.value = map;
+    if (!cutouts.length) return;
     const layers = this.camera.layers.mask;
     const { autoClear } = renderer;
     const { autoUpdate } = renderer.shadowMap;
@@ -67,13 +64,23 @@ class ShadePass extends GTAOPass {
     this.scene.overrideMaterial = this.cutout;
     this.scene.background = null;
     renderer.setRenderTarget(target);
-    renderer.render(this.scene, this.camera);
+    // One shape of leaf at a time.
+    const maps = new Map<THREE.Texture, THREE.Object3D[]>();
+    for (const o of cutouts) {
+      const map = ((o as THREE.Mesh).material as THREE.MeshStandardMaterial).alphaMap;
+      if (map) maps.set(map, [...(maps.get(map) ?? []), o]);
+    }
+    for (const [map, of] of maps) {
+      this.cutout.uniforms.alphaMap.value = map;
+      for (const o of of) o.visible = true;
+      renderer.render(this.scene, this.camera);
+      for (const o of of) o.visible = false;
+    }
     this.scene.overrideMaterial = overrideMaterial;
     this.scene.background = background;
     renderer.shadowMap.autoUpdate = autoUpdate;
     renderer.autoClear = autoClear;
     this.camera.layers.mask = layers;
-    for (const o of cutouts) o.visible = false;
   }
 
   dispose() {

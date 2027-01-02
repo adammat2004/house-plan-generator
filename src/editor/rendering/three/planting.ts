@@ -30,20 +30,24 @@ const TUFTS = 70;
 const TUFT_LIMIT = 42000;
 
 /** A spray of leaves: what they look like, and (in white) their shape. */
-function leafTextures(): { map: THREE.Texture; alphaMap: THREE.Texture; dense: THREE.Texture } | null {
+function leafTextures(): { map: THREE.Texture; alphaMap: THREE.Texture; dense: THREE.Texture; spray: THREE.Texture; sprayShape: THREE.Texture } | null {
   if (typeof document === "undefined") return null;
   const make = () => {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = LEAF;
     return canvas.getContext("2d");
   };
-  const [colour, shape, dense] = [make(), make(), make()];
-  if (!colour || !shape || !dense) return null;
+  const [colour, shape, dense, spray, sprayShape] = [make(), make(), make(), make(), make()];
+  if (!colour || !shape || !dense || !spray || !sprayShape) return null;
   const rnd = random(211);
   colour.fillStyle = "#6f8350";
   colour.fillRect(0, 0, LEAF, LEAF);
   shape.fillStyle = "#000";
   shape.fillRect(0, 0, LEAF, LEAF);
+  spray.fillStyle = "#6f8350";
+  spray.fillRect(0, 0, LEAF, LEAF);
+  sprayShape.fillStyle = "#000";
+  sprayShape.fillRect(0, 0, LEAF, LEAF);
   dense.fillStyle = "#36452a";
   dense.fillRect(0, 0, LEAF, LEAF);
   const outline = (g: CanvasRenderingContext2D, l: number, w: number) => {
@@ -93,6 +97,40 @@ function leafTextures(): { map: THREE.Texture; alphaMap: THREE.Texture; dense: T
       shape.fill();
     });
   }
+  // A tree's leaves are bigger and grow along twigs that fork out from a branch, with the light showing between.
+  const both = (x: number, y: number, angle: number, l: number, w: number, tone: number) => {
+    at(spray, x, y, angle, () => paint(spray, l, w, tone));
+    at(sprayShape, x, y, angle, () => {
+      outline(sprayShape, l, w);
+      sprayShape.fillStyle = "#fff";
+      sprayShape.fill();
+    });
+  };
+  for (let i = 0; i < 17; i++) {
+    const out = (i % 3) * 0.14 * c;
+    let [angle, x, y] = [i * 2.4 + rnd() * 0.5, c, c];
+    [x, y] = [c + Math.cos(angle) * out, c + Math.sin(angle) * out];
+    const long = c * (0.5 + rnd() * 0.36) - out * 0.4;
+    const bend = (rnd() - 0.5) * 0.12;
+    const steps = Math.round(long / 34);
+    const shade = rnd() * 0.7 - 0.5;
+    for (let k = 0; k < steps; k++) {
+      const [nx, ny] = [x + Math.cos(angle) * 34, y + Math.sin(angle) * 34];
+      for (const [g, ink] of [[spray, "#6b5f42"], [sprayShape, "#fff"]] as const) {
+        g.strokeStyle = ink;
+        g.lineWidth = 7 - (k / steps) * 4;
+        g.beginPath();
+        g.moveTo(x, y);
+        g.lineTo(nx, ny);
+        g.stroke();
+      }
+      [x, y, angle] = [nx, ny, angle + bend];
+      for (const side of k === steps - 1 ? [0] : [-1, 1]) {
+        const l = (78 + rnd() * 34) * (1 - (k / steps) * 0.25);
+        if (Math.hypot(x - c, y - c) + l * 0.8 < c) both(x, y, angle + side * (0.75 + rnd() * 0.45), l, l * (0.3 + rnd() * 0.08), shade + rnd() * 0.7);
+      }
+    }
+  }
   // And a solid mass of them, for the inside of a hedge.
   for (let i = 0; i < 2200; i++) {
     const [x, y, angle, l, tone] = [rnd() * LEAF, rnd() * LEAF, rnd() * 6.3, 36 + rnd() * 22, rnd() - 0.75];
@@ -106,7 +144,7 @@ function leafTextures(): { map: THREE.Texture; alphaMap: THREE.Texture; dense: T
   };
   const solid = texture(dense, true);
   solid.wrapS = solid.wrapT = THREE.RepeatWrapping;
-  return { map: texture(colour, true), alphaMap: texture(shape, false), dense: solid };
+  return { map: texture(colour, true), alphaMap: texture(shape, false), dense: solid, spray: texture(spray, true), sprayShape: texture(sprayShape, false) };
 }
 
 /** Adds one square card of leaves: where it is, which way it faces, the way light should fall on it and its shade. */
@@ -389,6 +427,8 @@ export class Planting {
   private readonly farTrees: Array<ReturnType<typeof treeGeometry>>;
   private readonly tuft = tuftGeometry();
   private readonly leaf: THREE.MeshStandardMaterial;
+  /** A tree's leaves, bigger than a shrub's. */
+  private readonly crown: THREE.MeshStandardMaterial;
   private readonly hedgeLeaf: THREE.MeshStandardMaterial;
   private readonly hedgeCore: THREE.MeshStandardMaterial;
   private readonly bush: THREE.BufferGeometry;
@@ -405,20 +445,21 @@ export class Planting {
     this.trees = TREES.map((form) => treeGeometry(form, 1000));
     this.farTrees = TREES.slice(0, 3).map((form) => treeGeometry(form, 220));
     this.bush = bushGeometry();
-    const cards = (color: string) =>
+    const cards = (color: string, big = false) =>
       evenSided(
         new THREE.MeshStandardMaterial({
           color,
           vertexColors: true,
           roughness: 0.75,
           side: THREE.DoubleSide,
-          ...(this.leaves ? { map: this.leaves.map, alphaMap: this.leaves.alphaMap, alphaTest: 0.4 } : {}),
+          ...(this.leaves ? { map: big ? this.leaves.spray : this.leaves.map, alphaMap: big ? this.leaves.sprayShape : this.leaves.alphaMap, alphaTest: 0.4 } : {}),
         }),
       );
     this.leaf = cards("#efeed6");
+    this.crown = cards("#efeed6", true);
     this.hedgeLeaf = cards("#d2d8b4");
-    this.hedgeCore = new THREE.MeshStandardMaterial({ color: "#8a9a74", roughness: 1, map: this.leaves?.dense ?? null });
-    for (const m of [this.leaf, this.hedgeLeaf, this.hedgeCore, this.wood, this.blade, this.soil, this.petal]) m.userData.sharedAsset = true;
+    this.hedgeCore = new THREE.MeshStandardMaterial({ color: "#aebd90", roughness: 1, map: this.leaves?.dense ?? null });
+    for (const m of [this.leaf, this.crown, this.hedgeLeaf, this.hedgeCore, this.wood, this.blade, this.soil, this.petal]) m.userData.sharedAsset = true;
   }
 
   /** Marks a mesh as planting: shared, not to be clicked, and cut out where it's leaves. */
@@ -452,7 +493,7 @@ export class Planting {
     }
     return [...plots.values()].flatMap((of) => {
       const { leaves, wood } = this.trees[of[0].userData.form as number];
-      return [[leaves, this.leaf, true] as const, [wood, this.wood, false] as const].map(([geometry, material, cutout]) => {
+      return [[leaves, this.crown, true] as const, [wood, this.wood, false] as const].map(([geometry, material, cutout]) => {
         const mesh = this.plant(new THREE.InstancedMesh(geometry, material, of.length), cutout);
         mesh.castShadow = mesh.receiveShadow = true;
         mesh.userData.stand = of;
@@ -473,7 +514,7 @@ export class Planting {
       if (kind === "palm") made = { ...palmGeometry(), leaf: this.petal };
       else {
         const { form, colour } = SPECIMENS[kind];
-        const leaf = evenSided(this.leaf.clone());
+        const leaf = evenSided((kind === "cypress" ? this.leaf : this.crown).clone());
         leaf.color.setRGB(...colour);
         leaf.userData.sharedAsset = true;
         made = { ...treeGeometry(form, kind === "cypress" ? 2400 : 1300), leaf };
@@ -534,7 +575,7 @@ export class Planting {
     };
     // Fewer sprigs per metre on a big plot, so its hedges cost no more than a small one's.
     const round = shapes.reduce((sum, p) => sum + [p.outer, ...p.holes].reduce((s, ring) => s + ring.reduce((l, a, i) => l + Math.hypot(ring[(i + 1) % ring.length].x - a.x, ring[(i + 1) % ring.length].y - a.y), 0), 0), 0);
-    const density = 46 * Math.min(1, 170 / Math.max(round, 1));
+    const density = 60 * Math.min(1, 170 / Math.max(round, 1));
     const top = height - 0.05;
     for (const polygon of shapes) {
       for (const ring of [polygon.outer, ...polygon.holes]) {
@@ -741,9 +782,9 @@ export class Planting {
     }
     this.farTrees.forEach(({ leaves, wood }, k) => {
       if (!spots[k].length) return;
-      const mesh = new THREE.InstancedMesh(leaves, this.leaf, spots[k].length);
+      const mesh = new THREE.InstancedMesh(leaves, this.crown, spots[k].length);
       spots[k].forEach((m, i) => mesh.setMatrixAt(i, m));
-      for (const [geometry, material] of [[leaves, this.leaf], [wood, this.wood]] as const) sets.push({ geometry, material, matrices: mesh.instanceMatrix, colours: null });
+      for (const [geometry, material] of [[leaves, this.crown], [wood, this.wood]] as const) sets.push({ geometry, material, matrices: mesh.instanceMatrix, colours: null });
     });
     return sets;
   }
@@ -762,7 +803,7 @@ export class Planting {
     for (const g of [...this.shrubs, this.bush, this.grasses, this.flower.green, this.flower.heads]) g.dispose();
     this.dug?.soil.forEach((g) => g.dispose());
     this.tuft.dispose();
-    for (const m of [this.leaf, this.hedgeLeaf, this.hedgeCore, this.wood, this.blade, this.soil, this.petal]) m.dispose();
-    for (const t of this.leaves ? [this.leaves.map, this.leaves.alphaMap, this.leaves.dense] : []) t.dispose();
+    for (const m of [this.leaf, this.crown, this.hedgeLeaf, this.hedgeCore, this.wood, this.blade, this.soil, this.petal]) m.dispose();
+    for (const t of this.leaves ? [this.leaves.map, this.leaves.alphaMap, this.leaves.dense, this.leaves.spray, this.leaves.sprayShape] : []) t.dispose();
   }
 }

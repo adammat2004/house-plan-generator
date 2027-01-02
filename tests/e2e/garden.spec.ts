@@ -72,7 +72,7 @@ test("a patio, driveway and garage are added, moved, resized and removed in Exte
   await expect.poll(async () => (await one(page, "patio")).depth).toBeGreaterThan(before.depth + 0.3);
   const after = await one(page, "patio");
   expect(after.position.y - after.depth / 2).toBeCloseTo(before.position.y - before.depth / 2, 2);
-  await page.keyboard.press("Control+z");
+  await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(async () => (await one(page, "patio")).depth).toBe(before.depth);
 
   // Its own body drags it about the garden.
@@ -108,12 +108,12 @@ test("a balcony is added upstairs with doors onto it, restyled and removed in Ex
   expect(await added()).toEqual(["door"]);
   await page.getByTestId("element-balcony").getByText("Glass", { exact: true }).click();
   await expect.poll(async () => Object.values((await upstairs()).elements!)[0]).toMatchObject({ balustrade: "glass" });
-  await page.keyboard.press("Control+z");
+  await page.keyboard.press("ControlOrMeta+z");
   // Removed, its doors go too, and the window they took the place of comes back.
   await page.getByTestId("delete-element").click();
   await expect.poll(async () => (await upstairs()).openings).toEqual(openings);
-  await page.keyboard.press("Control+z");
-  await page.keyboard.press("Control+z");
+  await page.keyboard.press("ControlOrMeta+z");
+  await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(async () => Object.keys((await upstairs()).elements ?? {}).length).toBe(0);
   expect((await upstairs()).openings).toEqual(openings);
 });
