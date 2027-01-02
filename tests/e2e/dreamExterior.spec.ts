@@ -20,8 +20,8 @@ test("a pool, a pool house and gates are added to the garden and given another l
   await addOutside(page, "gates");
   await expect.poll(async () => Object.keys((await ground(page)).grounds ?? {}).length).toBe(3);
   // The look and the size it brings are one step back.
-  await page.keyboard.press("Control+z");
-  await page.keyboard.press("Control+z");
+  await page.keyboard.press("ControlOrMeta+z");
+  await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(async () => of((await ground(page)).grounds, "garden_room")?.style ?? "studio").toBe("studio");
 });
 

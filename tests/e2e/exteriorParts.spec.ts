@@ -39,7 +39,7 @@ test("porches, chimneys and dormers are dragged onto and along the house in Exte
   await dragBetween(page, at, { x: at.x + 160, y: at.y });
   await expect.poll(async () => (await parts(page))[0].offset).toBeGreaterThan(before.offset + 0.5);
   expect((await parts(page))[0].wallId).toBe(before.wallId);
-  await page.keyboard.press("Control+z");
+  await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(async () => (await parts(page))[0].offset).toBe(before.offset);
 
   // Dragged out of the panel and let go over the roof, a chimney lands on the nearest wall.
