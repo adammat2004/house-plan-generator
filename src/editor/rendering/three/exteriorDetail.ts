@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { GLAZED_DOOR } from "@/domain/exterior/catalog";
+import { pointInPolygon } from "@/domain/geometry/polygons";
 import type { Box } from "./houseModel";
 import { worldUVs } from "./materialTextures";
 import type { P3, RoofSurfaces } from "./roofModel";
@@ -104,17 +105,37 @@ function bar(a: THREE.Vector3, b: THREE.Vector3, r: number, sides: number, open 
 
 const at3 = (p: P3) => new THREE.Vector3(p.x, p.z, -p.y);
 
-/** Gutters along the eaves, tiles over the ridges and hips, and boards up the gable ends. */
-export function dressRoof(out: Details, surfaces: RoofSurfaces, trim: THREE.Material, ridge: THREE.Material | null, middle: { x: number; y: number }, scale = 1) {
+/** What a thatched roof is finished with: its own straw, and its size in metres. */
+export interface Straw {
+  material: THREE.Material;
+  size: readonly [number, number];
+}
+
+/** A round roll of straw from one point to another, the stalks running over it. */
+function roll(straw: Straw, a: THREE.Vector3, b: THREE.Vector3, r: number): THREE.BufferGeometry {
+  const g = bar(a, b, r, 14);
+  const uv = g.attributes.uv;
+  const [along, round] = [a.distanceTo(b) / straw.size[0], (Math.PI * 2 * r) / straw.size[1]];
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i) * along, uv.getX(i) * round);
+  return g;
+}
+
+/** Gutters along the eaves, tiles over the ridges and hips, and boards up the gable ends. Thatch has none of these: it ends in a thick edge of straw and is capped with a roll of it. */
+export function dressRoof(out: Details, surfaces: RoofSurfaces, trim: THREE.Material, ridge: THREE.Material | null, middle: { x: number; y: number }, scale = 1, straw: Straw | null = null) {
   for (const f of surfaces.fascias) {
     const length = Math.hypot(f.b.x - f.a.x, f.b.y - f.a.y);
     if (length < 0.3) continue;
     // Outside is on the right going a → b.
     const n = { x: (f.b.y - f.a.y) / length, y: -(f.b.x - f.a.x) / length };
-    const r = 0.06 * scale;
-    const z = f.z1 - 0.035;
+    const r = (straw ? 0.15 : 0.06) * scale;
+    const z = straw ? f.z1 - r * 0.8 : f.z1 - 0.035;
     const [a, b] = [f.a, f.b].map((p) => at3({ x: p.x + n.x * r, y: p.y + n.y * r, z }));
-    out.add(trim, bar(a, b, r, 12));
+    if (straw) {
+      // Rounds off the fascia, and the corners where two edges meet.
+      const inward = new THREE.Vector3(-n.x, 0, n.y).multiplyScalar(r * 0.75);
+      for (const end of [a, b]) out.add(straw.material, new THREE.SphereGeometry(r, 12, 8).translate(...end.add(inward).toArray()));
+      out.add(straw.material, roll(straw, a, b, r));
+    } else out.add(trim, bar(a, b, r, 12));
   }
   if (ridge) {
     const { slopes } = surfaces;
@@ -137,6 +158,11 @@ export function dressRoof(out: Details, surfaces: RoofSurfaces, trim: THREE.Mate
             if (zj(inside.x, inside.y) <= zi(inside.x, inside.y) + 1e-6) continue;
             const [a, b] = [at3({ ...p, z: zi(p.x, p.y) - 0.045 * scale }), at3({ ...q, z: zi(q.x, q.y) - 0.045 * scale })];
             const r = 0.1 * scale;
+            if (straw) {
+              out.add(straw.material, roll(straw, a, b, r * 1.7));
+              for (const end of [a, b]) out.add(straw.material, new THREE.SphereGeometry(r * 1.7, 12, 8).translate(end.x, end.y, end.z));
+              break;
+            }
             out.add(ridge, bar(a, b, r, 14));
             // Where one tile laps the next.
             const span = a.distanceTo(b);
@@ -166,6 +192,16 @@ export function dressRoof(out: Details, surfaces: RoofSurfaces, trim: THREE.Mate
     if (flat < 0.1 || q.z - p.z < 0.05) continue;
     const alongX = Math.abs(q.x - p.x) > Math.abs(q.y - p.y);
     const n = alongX ? { x: 0, y: Math.sign(p.y - middle.y) } : { x: Math.sign(p.x - middle.x), y: 0 };
+    // A gable the roof carries on past is under it, and has its boards further out.
+    const past = { x: (p.x + q.x) / 2 + n.x * 0.1, y: (p.y + q.y) / 2 + n.y * 0.1 };
+    const over = surfaces.slopes.some((s) => Math.abs(s.a * past.x + s.b * past.y + s.c - (p.z + q.z) / 2) < 0.3 && s.polygons.some((polygon) => pointInPolygon(polygon, past)));
+    if (over) continue;
+    if (straw) {
+      const r = 0.13 * scale;
+      const [a, b] = [p, q].map((e) => at3({ x: e.x + n.x * r * 0.4, y: e.y + n.y * r * 0.4, z: e.z - r * 0.6 }));
+      out.add(straw.material, roll(straw, a, b, r));
+      continue;
+    }
     const [board, depth] = [0.17 * scale, 0.05];
     const length = Math.hypot(flat, q.z - p.z);
     const dir = at3(q).sub(at3(p)).normalize();

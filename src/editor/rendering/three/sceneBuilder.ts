@@ -472,6 +472,7 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
     const n = pieces.length * 2;
     return { x: pieces.reduce((t, { rect }) => t + rect.minX + rect.maxX, 0) / n, y: pieces.reduce((t, { rect }) => t + rect.minY + rect.maxY, 0) / n };
   };
+  const strawOf = (roof: Finish) => (roof === coverings.get("thatch") && roof.size ? { material: roof.material, size: roof.size } : null);
   // The house's roof as one, then each wing's and extension's own in its covering.
   const sections = new Map<string, RoofPiece[]>();
   for (const piece of model.roofs ?? []) {
@@ -481,7 +482,7 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
   for (const pieces of sections.values()) {
     const { section, finish } = pieces[0];
     const mesh = roofMesh(pieces, coveringOf(pieces[0]), frame, finish ? facing(finish.exterior, finish.colour) : house, section ? null : soffit);
-    if (textures.detail) dressRoof(details, roofSurfaces(pieces), frame, ridgeOf(pieces[0].roofFinish ?? appearance.roof), middleOf(pieces));
+    if (textures.detail) dressRoof(details, roofSurfaces(pieces), frame, ridgeOf(pieces[0].roofFinish ?? appearance.roof), middleOf(pieces), 1, strawOf(coveringOf(pieces[0])));
     mesh.traverse((o) => Object.assign(o.userData, { roof: true, ...(section ? { section } : {}) }));
     group.add(mesh);
   }
@@ -500,7 +501,7 @@ export function buildHouse(group: THREE.Group, model: HouseModel, opts: BuildOpt
     const mesh = roofMesh(pieces, coveringOf(pieces[0]), frame, finish ? facing(finish.exterior, finish.colour) : groundId ? house : light);
     if (textures.detail) {
       const small = new Details();
-      dressRoof(small, roofSurfaces(pieces), frame, ridgeOf(pieces[0].form ? sectionRoofFinish(pieces[0].form, undefined, appearance.roof) : appearance.roof), middleOf(pieces), 0.6);
+      dressRoof(small, roofSurfaces(pieces), frame, ridgeOf(pieces[0].form ? sectionRoofFinish(pieces[0].form, undefined, appearance.roof) : appearance.roof), middleOf(pieces), 0.6, strawOf(coveringOf(pieces[0])));
       mesh.add(small.group());
     }
     if (elementId || groundId) mesh.traverse((o) => Object.assign(o.userData, elementId ? { elementId } : { groundId }));
@@ -1250,8 +1251,11 @@ const DAYLIGHT: Record<Lighting, { look: SkyLook; fill: number; sun: string; sun
     fill: 0.85, sun: "#fff0da", sunPower: 4, haze: [80, 370], exposure: 1,
   },
   evening: {
-    look: { zenith: "#3a2f6b", horizon: "#f3a07a", trees: "#3d3550", ground: "#6d5a62", sun: "#ffb277", cloud: 0.45, cloudColour: "#e58fa0", glow: 1.1, power: 1 },
-    fill: 1.5, sun: "#ffb98a", sunPower: 4.4, haze: [60, 370], exposure: 1.2,
+    look: {
+      zenith: "#3f5c97", horizon: "#ffb27c", away: { horizon: "#a9a6c6", cloud: "#a79bb8" },
+      trees: "#3f4740", ground: "#6b675a", sun: "#ffb46e", cloud: 0.45, cloudColour: "#f7b7a0", glow: 1.1, power: 1,
+    },
+    fill: 1.15, sun: "#ffcda0", sunPower: 5.2, haze: [60, 370], exposure: 1.22,
   },
   night: {
     look: { zenith: "#1b2539", horizon: "#4d5a72", trees: "#161c22", ground: "#22272c", sun: "#b9c6dc", cloud: 0.4, cloudColour: "#434d62", glow: 0.15, power: 1 },
@@ -1260,7 +1264,7 @@ const DAYLIGHT: Record<Lighting, { look: SkyLook; fill: number; sun: string; sun
 };
 /** Under cloud everything is lit from the whole sky, softly. */
 const covered = (look: SkyLook, night: boolean): SkyLook =>
-  night ? { ...look, cloud: 1, cloudColour: "#1b2130", glow: 0 } : { ...look, zenith: "#a9b4be", horizon: "#d5d9db", cloud: 1, cloudColour: "#cfd4d8", glow: 0.12, sun: "#ffffff" };
+  night ? { ...look, cloud: 1, cloudColour: "#1b2130", glow: 0 } : { ...look, away: undefined, zenith: "#a9b4be", horizon: "#d5d9db", cloud: 1, cloudColour: "#cfd4d8", glow: 0.12, sun: "#ffffff" };
 
 export function applyLighting(target: LightTarget, model: HouseModel | null, state: LightOptions, textures: TextureCache) {
   const preset = LIGHTS[state.lighting];
@@ -1297,7 +1301,7 @@ export function applyLighting(target: LightTarget, model: HouseModel | null, sta
     target.sun.color.set(day.sun);
     target.sun.intensity = day.sunPower * (overcast ? 0.18 : 1);
     target.scene.background = null;
-    target.scene.fog = new THREE.Fog(new THREE.Color(look.trees).lerp(new THREE.Color(look.horizon), 0.55), ...day.haze);
+    target.scene.fog = new THREE.Fog(new THREE.Color(look.trees).lerp(new THREE.Color(look.horizon).lerp(new THREE.Color(look.away?.horizon ?? look.horizon), 0.5), 0.55), ...day.haze);
     target.renderer.toneMappingExposure = day.exposure;
   }
   const cam = target.sun.shadow.camera;
@@ -1314,7 +1318,7 @@ export function applyLighting(target: LightTarget, model: HouseModel | null, sta
   if ((state.lighting === "night" || (state.lighting === "evening" && textures.detail)) && model) {
     for (const floor of model.floors) {
       if (floor.area < 3) continue;
-      const lamp = new THREE.PointLight("#ffcf8a", textures.detail ? 7 : 4, 7, 1.6);
+      const lamp = new THREE.PointLight("#ffcf8a", textures.detail ? (state.lighting === "evening" ? 13 : 7) : 4, 7, 1.6);
       lamp.position.set(floor.label.x, (floor.z ?? 0) + 2.1, -floor.label.y);
       target.nightLights.add(lamp);
     }

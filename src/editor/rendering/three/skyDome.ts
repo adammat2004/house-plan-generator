@@ -10,6 +10,8 @@ import * as THREE from "three";
 export interface SkyLook {
   zenith: string;
   horizon: string;
+  /** The horizon and the clouds with the sun behind you, where they differ: low sun only warms its own side of the sky. */
+  away?: { horizon: string; cloud: string };
   /** The far line of trees. */
   trees: string;
   /** What lies below the horizon, seen only in reflections and past the edge of the ground. */
@@ -34,7 +36,7 @@ void main() {
 }`;
 
 const FRAGMENT = /* glsl */ `
-uniform vec3 zenith, horizon, trees, ground, sunColour, cloudColour, sunDir;
+uniform vec3 zenith, sunward, away, trees, ground, sunColour, cloudSunward, cloudAway, sunDir;
 uniform float cloud, glow, power, disc;
 varying vec3 vDir;
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -52,6 +54,9 @@ void main() {
   vec3 d = normalize(vDir);
   float up = max(d.y, 0.0);
   float toSun = max(dot(d, sunDir), 0.0);
+  float side = smoothstep(-0.55, 0.95, dot(normalize(d.xz + 1e-5), normalize(sunDir.xz + 1e-5)));
+  vec3 horizon = mix(away, sunward, side);
+  vec3 cloudColour = mix(cloudAway, cloudSunward, side);
   vec3 col = mix(horizon, zenith, 1.0 - pow(1.0 - up, 3.2));
   col += sunColour * glow * (0.10 * pow(toSun, 6.0) + 0.22 * pow(toSun, 60.0));
   col += sunColour * disc * glow * 9.0 * smoothstep(0.99955, 0.9998, toSun);
@@ -89,11 +94,13 @@ export class SkyDome {
       new THREE.ShaderMaterial({
         uniforms: {
           zenith: colour(),
-          horizon: colour(),
+          sunward: colour(),
+          away: colour(),
           trees: colour(),
           ground: colour(),
           sunColour: colour(),
-          cloudColour: colour(),
+          cloudSunward: colour(),
+          cloudAway: colour(),
           sunDir: { value: new THREE.Vector3(0, 1, 0) },
           cloud: { value: 0.3 },
           glow: { value: 1 },
@@ -116,11 +123,13 @@ export class SkyDome {
   set(look: SkyLook, sun: THREE.Vector3) {
     const u = this.mesh.material.uniforms;
     u.zenith.value.set(look.zenith);
-    u.horizon.value.set(look.horizon);
+    u.sunward.value.set(look.horizon);
+    u.away.value.set(look.away?.horizon ?? look.horizon);
     u.trees.value.set(look.trees);
     u.ground.value.set(look.ground);
     u.sunColour.value.set(look.sun);
-    u.cloudColour.value.set(look.cloudColour);
+    u.cloudSunward.value.set(look.cloudColour);
+    u.cloudAway.value.set(look.away?.cloud ?? look.cloudColour);
     u.cloud.value = look.cloud;
     u.glow.value = look.glow;
     u.power.value = look.power;
